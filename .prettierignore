@@ -1,0 +1,27 @@
+node_modules/
+dist/
+build/
+.next/
+.turbo/
+coverage/
+pnpm-lock.yaml
+*.tsbuildinfo
+
+# Migrações e metadados gerados pelo drizzle-kit — reformatá-los brigaria com o gerador
+# (o snapshot/journal é reescrito a cada `db:generate`). Não são código editável à mão.
+apps/api/drizzle/
+
+# Gerado e reescrito pelo Next.js a cada build — formatá-lo geraria diff eterno.
+next-env.d.ts
+
+# Definições de agentes: texto editorial, não código. Não devem ser reformatadas pelo Prettier.
+# `AGENTS.md` e `.codex/` são o equivalente de `CLAUDE.md`/`.claude/` para o Codex.
+.claude/
+.codex/
+# Termos de Uso e Política de Privacidade (páginas públicas): texto jurídico, não se reformata.
+apps/web/content/legal/
+# Artigos padrão da Base de Conhecimento: o manifest.json guarda o sha256 de cada arquivo e dos
+# trechos; reformatar mudaria o hash e obrigaria a regenerar os vetores (build-default-knowledge).
+apps/api/assets/knowledge/articles/
+CLAUDE.md
+AGENTS.md

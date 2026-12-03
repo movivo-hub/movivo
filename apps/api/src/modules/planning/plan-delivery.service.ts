@@ -1,0 +1,176 @@
+import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { and, eq, inArray } from 'drizzle-orm';
+
+import { nutritionPlans, trainingPlans, users } from '../../core/database/schema';
+import { TenantDatabase } from '../../core/database/tenant-database.service';
+import { QUEUE } from '../jobs/jobs.config';
+import { PlanDocumentRegistry, type PlanDocumentKind } from '../jobs/plan-document.registry';
+import { QueueManager } from '../jobs/queue-manager.service';
+import {
+  WHATSAPP_BUBBLE_SEPARATOR,
+  type WhatsappDocument,
+  type WhatsappOutboundJob,
+} from '../jobs/whatsapp-outbound.contract';
+import { PlanViewService } from './plan-view.service';
+import { nutritionPlanPdf, protocolPdfFileName, trainingPlanPdf } from './protocol-pdf';
+
+export function protocolsReadyBubbles(firstName: string | null): string[] {
+  return [
+    [
+      firstName
+        ? `${firstName}, seu protocolo de treino e dieta estão prontos.`
+        : 'Seu protocolo de treino e dieta estão prontos.',
+      'Se algo não combinar com a sua rotina ou preferências pessoais, é só nos avisar que a gente faz os ajustes para você.',
+    ].join('\n\n'),
+  ];
+}
+
+export const PROTOCOLS_READY_DOCUMENTS: readonly WhatsappDocument[] = [
+  {
+    plan: 'treino',
+    caption: '*Protocolo de treino*: sua semana e cada sessão em detalhe.',
+  },
+  {
+    plan: 'alimentacao',
+    caption: '*Protocolo alimentar*: metas do dia, refeições e orientações.',
+  },
+];
+
+export function protocolUpdatedBubbles(
+  domain: 'TRAINING' | 'NUTRITION',
+  firstName: string | null,
+): string[] {
+  const what = domain === 'TRAINING' ? 'protocolo de treino' : 'protocolo alimentar';
+  return [
+    firstName
+      ? `${firstName}, ajustamos seu ${what} com base no seu acompanhamento.`
+      : `Ajustamos seu ${what} com base no seu acompanhamento.`,
+    'O PDF abaixo substitui o anterior: a partir de agora, siga só este. Se algo não encaixar na sua rotina, é só responder aqui.',
+  ];
+}
+
+export function protocolUpdatedDocument(domain: 'TRAINING' | 'NUTRITION'): WhatsappDocument {
+  return domain === 'TRAINING'
+    ? {
+        plan: 'treino',
+        caption: '*Protocolo de treino atualizado*: substitui a versão anterior.',
+      }
+    : {
+        plan: 'alimentacao',
+        caption: '*Protocolo alimentar atualizado*: substitui a versão anterior.',
+      };
+}
+
+@Injectable()
+export class PlanDelivery implements OnModuleInit {
+  constructor(
+    private readonly db: TenantDatabase,
+    private readonly queues: QueueManager,
+    private readonly plans: PlanViewService,
+    private readonly planDocuments: PlanDocumentRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.planDocuments.register({ render: (userId, kind) => this.renderPdf(userId, kind) });
+  }
+
+  async renderPdf(userId: string, kind: PlanDocumentKind) {
+    const plan = await this.plans.read(userId);
+    if (!plan) return null;
+    const student = await this.plans.readStudent(userId);
+    const fullName = student.fullName?.trim() || plan.firstName;
+    if (kind === 'prova') return null;
+    if (kind === 'treino') {
+      return plan.training
+        ? {
+            buffer: await trainingPlanPdf(plan, student),
+            fileName: protocolPdfFileName(kind, fullName),
+          }
+        : null;
+    }
+    return plan.nutrition
+      ? {
+          buffer: await nutritionPlanPdf(plan, student),
+          fileName: protocolPdfFileName(kind, fullName),
+        }
+      : null;
+  }
+
+  async sendWhenComplete(userId: string, idempotencyKey?: string): Promise<boolean> {
+    const active = await this.db.runAsSystem(async (tx) => {
+      const [training] = await tx
+        .select({ id: trainingPlans.id })
+        .from(trainingPlans)
+        .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')))
+        .limit(1);
+      const [nutrition] = await tx
+        .select({ id: nutritionPlans.id })
+        .from(nutritionPlans)
+        .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')))
+        .limit(1);
+      return training !== undefined && nutrition !== undefined;
+    });
+    return active ? this.sendProtocols(userId, idempotencyKey) : false;
+  }
+
+  async sendAfterPublish(
+    userId: string,
+    domain: 'TRAINING' | 'NUTRITION',
+    idempotencyKey?: string,
+  ): Promise<boolean> {
+    return (await this.hadPreviousPlan(userId, domain))
+      ? this.sendUpdate(userId, domain, idempotencyKey)
+      : this.sendWhenComplete(userId, idempotencyKey);
+  }
+
+  async sendUpdate(
+    userId: string,
+    domain: 'TRAINING' | 'NUTRITION',
+    idempotencyKey?: string,
+  ): Promise<boolean> {
+    const dedupeId = `plan-updated_${domain}_${userId}_${idempotencyKey ?? Date.now()}`;
+    const job: WhatsappOutboundJob = {
+      userId,
+      type: 'CONVERSATION_MESSAGE',
+      dedupeId,
+      text: protocolUpdatedBubbles(domain, await this.firstName(userId)).join(
+        WHATSAPP_BUBBLE_SEPARATOR,
+      ),
+      documents: [protocolUpdatedDocument(domain)],
+    };
+    await this.queues.enqueue(QUEUE.whatsappOutbound, 'plan-updated', job, { jobId: dedupeId });
+    return true;
+  }
+
+  async sendProtocols(userId: string, idempotencyKey?: string): Promise<boolean> {
+    const dedupeId = `plan-ready_${userId}_${idempotencyKey ?? Date.now()}`;
+    const job: WhatsappOutboundJob = {
+      userId,
+      type: 'CONVERSATION_MESSAGE',
+      dedupeId,
+      text: protocolsReadyBubbles(await this.firstName(userId)).join(WHATSAPP_BUBBLE_SEPARATOR),
+      documents: PROTOCOLS_READY_DOCUMENTS,
+    };
+    await this.queues.enqueue(QUEUE.whatsappOutbound, 'plan-ready', job, { jobId: dedupeId });
+    return true;
+  }
+
+  private async hadPreviousPlan(userId: string, domain: 'TRAINING' | 'NUTRITION') {
+    const table = domain === 'TRAINING' ? trainingPlans : nutritionPlans;
+    const rows = await this.db.runAsSystem((tx) =>
+      tx
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.userId, userId), inArray(table.status, ['ACTIVE', 'SUPERSEDED'])))
+        .limit(2),
+    );
+    return rows.length >= 2;
+  }
+
+  private async firstName(userId: string): Promise<string | null> {
+    const [user] = await this.db.runAsSystem((tx) =>
+      tx.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1),
+    );
+    return user?.name?.trim().split(/\s+/)[0] || null;
+  }
+}

@@ -1,0 +1,43 @@
+# Configuração do gitleaks para o secret-scan do CI (job `secret-scan`, US-0.7).
+#
+# `useDefault = true` mantém TODAS as regras padrão do gitleaks (AWS, GCP, tokens
+# genéricos, chaves privadas etc.). A allowlist abaixo silencia apenas dois falsos
+# positivos concretos, por regex específica — nunca por caminho amplo, para não
+# criar um ponto cego onde um segredo real passaria despercebido.
+
+title = "MOVIVO — gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Falsos positivos verificados (valor sintético de teste e nome de arquivo em comentário)."
+regexTarget = "match"
+regexes = [
+  # apps/api/src/core/config/load-env.spec.ts — senha SINTÉTICA de teste, nunca real.
+  # A convenção de QA (Mariana) proíbe dado real em teste; este valor é fixo e público.
+  '''senha-sintetica-\d+''',
+  # apps/web/src/app/globals.css e afins — o gitleaks confunde o NOME de um relatório
+  # citado em comentário (ex.: "09-relatorio-sofia.md") com uma chave genérica.
+  '''\d{2}-relatorio-[a-z]+\.md''',
+  # apps/api/src/core/config/env.schema.spec.ts — PEM SINTÉTICO de teste do JWT
+  # (US-1.4): o corpo é o literal "teste", nunca uma chave real. O par RS256 real
+  # vive só em secrets/desenvolvimento/ (ignorado pelo Git). O `\n` aqui é o backslash-n do source.
+  '''-----BEGIN (PRIVATE|PUBLIC) KEY-----\\nteste\\n-----END''',
+  # apps/api/src/modules/ai-coach/llm/* (US-2.2) — "default=HEALTH" é o fail-safe da
+  # classe de dado do LLMRouter citado em comentários/docs, não um par chave=segredo.
+  # O generic-api-key do gitleaks casa o padrão key=value; é um termo de domínio fixo.
+  '''default=HEALTH''',
+  # apps/api/test/account.int-spec.ts — senha SINTÉTICA de teste (fluxo de troca de
+  # senha da conta), nunca real. Mesma convenção de QA das demais entradas acima.
+  '''Nova-Senha-Forte-123''',
+  # apps/api/src/modules/subscription/payment/real-gateways.spec.ts — chave de
+  # idempotência SINTÉTICA usada no teste do Stripe; não é credencial de API.
+  '''trial_sub-1_day7''',
+  # apps/api/src/core/database/default-ai-config.ts — UUID fixo que identifica cada
+  # FAQ e regra padrão (faqKey/ruleKey); é chave de registro, não credencial.
+  '''(faqKey|ruleKey): '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}''',
+  # apps/api/src/modules/admin/system/staff-admin.service.spec.ts — senha SINTÉTICA
+  # do teste de aceite de convite, nunca real.
+  '''senhaforte123''',
+]

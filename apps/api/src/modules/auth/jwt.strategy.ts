@@ -1,0 +1,98 @@
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ControlCenterRole } from '@movivo/shared';
+import { PassportStrategy } from '@nestjs/passport';
+import jwt from 'jsonwebtoken';
+import {
+  ExtractJwt,
+  Strategy,
+  type SecretOrKeyProvider,
+  type StrategyOptionsWithoutRequest,
+} from 'passport-jwt';
+
+import { AppConfigService, parseDurationSeconds } from '../../core/config';
+import { type TenantRole } from '../../core/database';
+import { TokenDenylistService } from './token-denylist.service';
+import { AuthService } from './auth.service';
+
+export interface AuthenticatedUser {
+  userId: string;
+  role: TenantRole;
+  jti: string;
+  expiresAt?: number;
+}
+
+interface JwtPayload {
+  sub: string;
+  role: TenantRole;
+  jti: string;
+  iat: number;
+  exp: number;
+}
+
+export const JWT_STRATEGY = 'jwt';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function buildSecretOrKeyProvider(keys: ReadonlyMap<string, string>): SecretOrKeyProvider {
+  return (_req: unknown, rawToken: string, done: (err: unknown, key?: string) => void) => {
+    try {
+      const decoded = jwt.decode(rawToken, { complete: true });
+      const kid = decoded?.header.kid;
+      const key = kid ? keys.get(kid) : undefined;
+      if (!key) {
+        done(new UnauthorizedException('Chave de assinatura desconhecida.'), undefined);
+        return;
+      }
+      done(null, key);
+    } catch (error) {
+      done(error as Error, undefined);
+    }
+  };
+}
+
+@Injectable()
+export class JwtStrategy extends PassportStrategy(Strategy, JWT_STRATEGY) {
+  constructor(
+    private readonly config: AppConfigService,
+    @Inject(TokenDenylistService) private readonly denylist: TokenDenylistService,
+    private readonly auth: AuthService,
+  ) {
+    const jwtConfig = config.jwt;
+    const keys = new Map<string, string>([[jwtConfig.keyId, jwtConfig.publicKey]]);
+    if (jwtConfig.previousPublicKey) {
+      keys.set(jwtConfig.previousPublicKey.keyId, jwtConfig.previousPublicKey.key);
+    }
+
+    const options: StrategyOptionsWithoutRequest = {
+      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      ignoreExpiration: false,
+      algorithms: ['RS256'],
+      secretOrKeyProvider: buildSecretOrKeyProvider(keys),
+    };
+    super(options);
+  }
+
+  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      typeof payload?.sub !== 'string' ||
+      !UUID_RE.test(payload.sub) ||
+      typeof payload.jti !== 'string' ||
+      !UUID_RE.test(payload.jti) ||
+      !Object.values(ControlCenterRole).includes(payload.role) ||
+      !Number.isSafeInteger(payload.iat) ||
+      !Number.isSafeInteger(payload.exp) ||
+      payload.iat > now ||
+      payload.exp <= now ||
+      payload.exp <= payload.iat ||
+      payload.exp - payload.iat > parseDurationSeconds(this.config.jwt.accessTtl)
+    ) {
+      throw new UnauthorizedException('Token de acesso malformado ou expirado.');
+    }
+    if (await this.denylist.isRevoked(payload.jti)) {
+      throw new UnauthorizedException('Sessão revogada.');
+    }
+
+    await this.auth.assertActiveSession(payload.sub, payload.role, payload.jti);
+    return { userId: payload.sub, role: payload.role, jti: payload.jti, expiresAt: payload.exp };
+  }
+}

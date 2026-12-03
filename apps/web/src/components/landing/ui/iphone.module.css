@@ -1,0 +1,183 @@
+.mockup {
+  width: var(--phone-w, 320px);
+  container-type: inline-size;
+  flex: none;
+}
+
+.device {
+  --u: calc(100cqw / 427);
+  position: relative;
+  width: 100%;
+  aspect-ratio: 427 / 886;
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  padding: calc(5 * var(--u));
+  border-radius: calc(72 * var(--u));
+  background:
+    linear-gradient(
+      90deg,
+      #2b2d2c 0%,
+      #57595a 1.6%,
+      #2f3130 4%,
+      #1f2120 50%,
+      #2f3130 96%,
+      #57595a 98.4%,
+      #2b2d2c 100%
+    ),
+    #262827;
+  box-shadow:
+    inset 0 0 0 calc(0.8 * var(--u)) rgba(255, 255, 255, 0.16),
+    inset 0 0 0 calc(2.2 * var(--u)) rgba(0, 0, 0, 0.55),
+    0 calc(40 * var(--u)) calc(90 * var(--u)) calc(-20 * var(--u)) rgba(0, 0, 0, 0.75),
+    0 calc(16 * var(--u)) calc(36 * var(--u)) calc(-12 * var(--u)) rgba(0, 0, 0, 0.6);
+}
+
+.screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: calc(12 * var(--u)) solid #050505;
+  border-radius: calc(67 * var(--u));
+  background: #000;
+  container-type: inline-size;
+  isolation: isolate;
+}
+
+.glare {
+  position: absolute;
+  inset: calc(5 * var(--u));
+  border-radius: calc(67 * var(--u));
+  background: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(255, 255, 255, 0) 28%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.button {
+  position: absolute;
+  width: calc(3.2 * var(--u));
+  border-radius: calc(1.5 * var(--u));
+  background: linear-gradient(90deg, #1d1f1e, #4a4c4b 60%, #2a2c2b);
+}
+
+.action,
+.volumeUp,
+.volumeDown {
+  left: calc(-2.6 * var(--u));
+}
+
+.action {
+  top: calc(118 * var(--u));
+  height: calc(32 * var(--u));
+}
+
+.volumeUp {
+  top: calc(176 * var(--u));
+  height: calc(62 * var(--u));
+}
+
+.volumeDown {
+  top: calc(254 * var(--u));
+  height: calc(62 * var(--u));
+}
+
+.power {
+  top: calc(212 * var(--u));
+  right: calc(-2.6 * var(--u));
+  height: calc(98 * var(--u));
+}
+
+.status {
+  --pt: calc(100cqw / 393);
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr calc(126 * var(--pt)) 1fr;
+  align-items: center;
+  height: calc(54 * var(--pt));
+  padding-top: calc(4 * var(--pt));
+  color: var(--status-color, #fff);
+  pointer-events: none;
+}
+
+.statusDark {
+  color: var(--status-color, #000);
+}
+
+.time {
+  justify-self: center;
+  padding-left: calc(10 * var(--pt));
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', Roboto,
+    sans-serif;
+  font-size: calc(17 * var(--pt));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.island {
+  width: calc(126 * var(--pt));
+  height: calc(37 * var(--pt));
+  margin-top: calc(-4 * var(--pt));
+  border-radius: calc(20 * var(--pt));
+  background: #000;
+}
+
+.indicators {
+  display: flex;
+  justify-self: center;
+  align-items: center;
+  gap: calc(6 * var(--pt));
+  padding-right: calc(6 * var(--pt));
+}
+
+.signal,
+.wifi {
+  height: calc(11.5 * var(--pt));
+  fill: currentColor;
+}
+
+.signal {
+  width: calc(17.5 * var(--pt));
+}
+
+.wifi {
+  width: calc(15.5 * var(--pt));
+}
+
+.battery {
+  width: calc(27 * var(--pt));
+  height: calc(13 * var(--pt));
+  fill: currentColor;
+}
+
+.batteryShell {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.38;
+}
+
+.batteryCap {
+  fill-opacity: 0.4;
+}
+
+.homeIndicator {
+  position: absolute;
+  bottom: calc(100cqw / 393 * 8);
+  left: 50%;
+  z-index: 3;
+  width: calc(100cqw / 393 * 134);
+  height: calc(100cqw / 393 * 5);
+  border-radius: 3px;
+  background: #000;
+  transform: translateX(-50%);
+}

@@ -1,0 +1,24 @@
+.figure {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+}
+
+.caption {
+  font-size: 0.6875rem;
+  letter-spacing: 0.02em;
+  color: var(--color-text-muted-dark);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .phone {
+    animation: phone-in 900ms var(--ease-out) 200ms both;
+  }
+}
+
+@keyframes phone-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+}

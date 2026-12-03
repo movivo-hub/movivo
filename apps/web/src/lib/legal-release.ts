@@ -1,0 +1,16 @@
+import { CONSENT_VERSIONS } from '@movivo/shared';
+
+export const LEGAL_RELEASE: {
+  terms: string | null;
+  privacy: string | null;
+  checkoutApproved: boolean;
+} = {
+  terms: 'terms-2026-10-v2',
+  privacy: 'privacy-2026-10-v2',
+  checkoutApproved: false,
+};
+
+export const legalReleaseMatchesConsent =
+  LEGAL_RELEASE.terms !== null &&
+  LEGAL_RELEASE.privacy !== null &&
+  LEGAL_RELEASE.terms === CONSENT_VERSIONS.TERMS_OF_SERVICE;

@@ -1,0 +1,239 @@
+.modalities {
+  overflow: hidden;
+}
+
+.header {
+  display: grid;
+  gap: var(--space-8);
+  margin-bottom: clamp(48px, 6vw, 96px);
+}
+
+@media (min-width: 1024px) {
+  .header {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+    align-items: end;
+    column-gap: clamp(40px, 5vw, 96px);
+  }
+
+  .header > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.title {
+  max-width: 9ch;
+}
+
+.lead {
+  max-width: 40ch;
+}
+
+.rail {
+  --lift: 28px;
+  padding-top: var(--lift);
+}
+
+.panel[data-lift] {
+  translate: 0 calc(-1 * var(--lift));
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-10) var(--space-3);
+  max-width: calc(var(--container-max) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+@media (min-width: 1024px) {
+  .rail {
+    --lift: clamp(40px, 4vw, 72px);
+  }
+
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(16px, 1.6vw, 28px);
+  }
+}
+
+.panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.media {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  margin-bottom: var(--space-3);
+  background: var(--color-surface-dark);
+}
+
+.photo {
+  object-fit: cover;
+}
+
+.media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(3, 17, 14, 0.35) 0%, rgba(3, 17, 14, 0) 30%);
+  pointer-events: none;
+}
+
+.index {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  z-index: 1;
+  font-size: var(--text-eyebrow);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: var(--color-text-primary-dark);
+}
+
+.name {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 0.9rem + 1.6vw, 2.5rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+.text {
+  max-width: 34ch;
+  font-size: clamp(0.875rem, 0.82rem + 0.3vw, 1.0625rem);
+  line-height: 1.55;
+  color: var(--color-text-secondary-dark);
+}
+
+.note {
+  max-width: 64ch;
+  margin: clamp(48px, 6vw, 80px) auto 0;
+  text-align: center;
+  font-size: var(--text-lead);
+  line-height: 1.5;
+  color: var(--color-text-secondary-dark);
+}
+
+.note strong {
+  color: var(--color-text-primary-dark);
+}
+
+.audience {
+  display: grid;
+  justify-items: center;
+  gap: clamp(32px, 4vw, 56px);
+  margin-top: clamp(96px, 12vw, 176px);
+  padding-top: clamp(56px, 7vw, 96px);
+  border-top: var(--border-dark);
+}
+
+.audienceTitle {
+  max-width: 18ch;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 1.1rem + 2.6vw, 3.5rem);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.compare {
+  display: grid;
+  gap: var(--space-10);
+  width: 100%;
+  max-width: 1080px;
+}
+
+@media (min-width: 768px) {
+  .compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto repeat(4, auto);
+    gap: 0;
+  }
+
+  .compareCol {
+    grid-row: 1 / span 5;
+    display: grid;
+    grid-template-rows: subgrid;
+  }
+
+  .compareList {
+    grid-row: 2 / span 4;
+    grid-template-rows: subgrid;
+  }
+
+  .compareCol + .compareCol {
+    border-left: var(--border-dark);
+  }
+
+  .compareCol .compareHead,
+  .compareCol li {
+    padding-inline: clamp(24px, 3vw, 48px);
+  }
+}
+
+.compareCol {
+  display: grid;
+  align-content: start;
+}
+
+.compareHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid rgba(37, 226, 126, 0.45);
+  font-size: var(--text-eyebrow);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-pulso);
+}
+
+.compareCol[data-side='no'] .compareHead {
+  border-bottom-color: rgba(255, 106, 61, 0.45);
+  color: var(--color-coral);
+}
+
+.compareIcon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.compareList {
+  display: grid;
+}
+
+.compareList li {
+  display: flex;
+  align-items: center;
+  padding-block: var(--space-5);
+  border-bottom: var(--border-dark);
+  font-size: var(--text-body);
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: var(--color-text-primary-dark);
+}
+
+.compareCol[data-side='no'] li {
+  color: var(--color-text-secondary-dark);
+}
+
+.fitNote {
+  max-width: 60ch;
+  font-size: var(--text-small);
+  text-align: center;
+  color: var(--color-text-muted-dark);
+}
