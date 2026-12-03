@@ -745,16 +745,6 @@ export const INFRA_SCRIPTS: readonly TerminalScript[] = [
     ],
   },
   {
-    id: 'vps-activate-asaas-production',
-    kind: 'TERMINAL',
-    name: 'Ativar a conta Asaas de produção',
-    description:
-      'Troca a conta do Asaas na VPS e desfaz configuração e segredos se a API não subir.',
-    file: 'infra/vps/activate-asaas-production.sh',
-    command: 'bash infra/vps/activate-asaas-production.sh',
-    notRunnableReason: ON_THE_VPS,
-  },
-  {
     id: 'vps-cloudflare-origin',
     kind: 'TERMINAL',
     name: 'Certificado de origem do Cloudflare',
