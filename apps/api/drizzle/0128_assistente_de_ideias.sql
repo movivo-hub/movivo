@@ -1,13 +1,7 @@
--- Marketing → Calendário editorial: assistente de ideias com histórico de conversas.
--- Duas origens: PANEL (Gemini, pelo painel) e CONNECTOR (Claude/ChatGPT pelo conector MCP).
--- O conector entra por OAuth 2.1: apps cadastrados (registro dinâmico) e autorizações dadas por
--- uma pessoa da equipe. Tokens só como hash SHA-256: o valor nunca fica no banco.
-
 CREATE TABLE "mcp_oauth_clients" (
 	"client_id" text PRIMARY KEY NOT NULL,
 	"client_name" text NOT NULL,
 	"redirect_uris" text[] NOT NULL,
-	-- Só para clientes confidenciais (client_secret_post/basic). Público (PKCE puro) fica nulo.
 	"client_secret_hash" char(64),
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "ck_mcp_oauth_clients_name" CHECK (char_length("client_name") BETWEEN 1 AND 120),

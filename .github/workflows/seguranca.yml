@@ -1,0 +1,77 @@
+name: Movivo - Segurança
+
+on:
+  workflow_call:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  segredos:
+    name: Movivo - Segredos no histórico (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (histórico completo)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Instalar gitleaks (binário conferido por checksum)
+        env:
+          VERSAO: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          arquivo="gitleaks_${VERSAO}_linux_x64.tar.gz"
+          curl -sSfLo "$arquivo" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSAO}/${arquivo}"
+          echo "${SHA256}  ${arquivo}" | sha256sum --check --strict
+          tar -xzf "$arquivo" gitleaks
+
+      - name: Procurar senhas e chaves em todo o histórico
+        run: ./gitleaks git --config .gitleaks.toml --no-banner --redact --exit-code 1 .
+
+  codigo:
+    name: Movivo - Código inseguro (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep:1.90.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Regras OWASP, TypeScript e segredos (falha em severidade alta)
+        env:
+          SEMGREP_SEND_METRICS: 'off'
+        run: >-
+          semgrep
+          --config p/default
+          --config p/typescript
+          --config p/owasp-top-ten
+          --config p/secrets
+          --severity ERROR
+          --error
+
+  dependencias:
+    name: Movivo - Dependências vulneráveis (pnpm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente
+        uses: ./.github/actions/preparar
+        with:
+          instalar: 'false'
+
+      - name: Falha em vulnerabilidade alta ou crítica
+        run: pnpm audit --audit-level=high

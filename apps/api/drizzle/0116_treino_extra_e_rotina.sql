@@ -1,5 +1,3 @@
--- Teste do WhatsApp de 2026-11-25: o aluno pede um treino a mais na semana (ação ADD_SESSION) ou
--- muda a rotina pelo chat (evento RoutineChangeRequested, que refaz o protocolo).
 ALTER TABLE "coaching_proposals" DROP CONSTRAINT "ck_coaching_proposals_action";--> statement-breakpoint
 ALTER TABLE "coaching_proposals" ADD CONSTRAINT "ck_coaching_proposals_action" CHECK ("coaching_proposals"."action_type" in ('RESCHEDULE_WEEK', 'ADD_SESSION', 'SUBSTITUTE_EXERCISE', 'SHORTEN_SESSION', 'ADJUST_WEEKLY_VOLUME', 'PUBLISH_TRAINING_PLAN', 'PUBLISH_NUTRITION_PLAN', 'ADJUST_ENERGY_TARGET', 'ADJUST_MEAL_GUIDANCE', 'DEFINE_STRATEGY', 'RECORD_PREFERENCE', 'RECORD_CONSTRAINT', 'SEND_MESSAGE', 'ASK_STUDENT'));--> statement-breakpoint
 ALTER TABLE "domain_events" DROP CONSTRAINT "ck_domain_events_type";--> statement-breakpoint

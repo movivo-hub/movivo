@@ -78,7 +78,7 @@ export function AvatarMenu({
           className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-verde-pulso text-label font-semibold text-petroleo"
         >
           {avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- vem de outra origem (API), fora do domínio otimizado pelo next/image.
+            // eslint-disable-next-line @next/next/no-img-element
             <img src={avatarUrl} alt="" className="size-full object-cover" />
           ) : (
             initials

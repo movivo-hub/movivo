@@ -141,7 +141,7 @@ describe('outbound WhatsApp — confirmação no submit (US-2.5)', () => {
   it('boota sem credencial EvolutionAPI e envia a confirmação (PAR-Q liberado)', async () => {
     const { phone: to } = await submitAnamnesis();
     const msg = await waitFor(() =>
-      sent.find((m) => m.to === to && /seu processo na MOVIVO já começou/i.test(m.text)),
+      sent.find((m) => m.to === to && /Suas respostas foram recebidas com sucesso/i.test(m.text)),
     );
     expect(msg.text).not.toMatch(/CREF/);
   }, 30_000);
@@ -149,6 +149,6 @@ describe('outbound WhatsApp — confirmação no submit (US-2.5)', () => {
   it('PAR-Q de risco recebe a variante de cuidado (sem prometer plano)', async () => {
     const { phone: to } = await submitAnamnesis(['Q2']);
     const msg = await waitFor(() => sent.find((m) => m.to === to && /revisar/i.test(m.text)));
-    expect(msg.text).not.toMatch(/seu processo na MOVIVO já começou/i);
+    expect(msg.text).not.toMatch(/Suas respostas foram recebidas com sucesso/i);
   }, 30_000);
 });

@@ -486,7 +486,7 @@ function WhatsappPanel() {
         </div>
       ) : status === 'CONNECTING' && whatsapp.qrCodeBase64 ? (
         <div className="flex flex-col items-center gap-3 rounded-xl bg-secondary/50 p-4">
-          {/* eslint-disable-next-line @next/next/no-img-element -- QR em base64 gerado na hora */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={whatsapp.qrCodeBase64}
             alt="QR Code para conectar o WhatsApp"

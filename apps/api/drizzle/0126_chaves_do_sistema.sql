@@ -1,7 +1,3 @@
--- Sistema → Integrações & Chaves: chaves de integração trocadas pela tela.
--- Só o texto cifrado (cifra de aplicação / Vault Transit) é gravado: a regra abaixo recusa
--- qualquer valor que não esteja no envelope cifrado, então nem um bug grava chave em claro.
--- Segredo de infraestrutura (banco, Redis, JWT, cifra) NÃO vive aqui.
 CREATE TABLE "system_secrets" (
 	"key" text PRIMARY KEY NOT NULL,
 	"value_cipher" text NOT NULL,
@@ -16,7 +12,6 @@ CREATE TABLE "system_secrets" (
 );--> statement-breakpoint
 ALTER TABLE "system_secrets" ADD CONSTRAINT "system_secrets_updated_by_staff_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."staff"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 
--- Resultado do último teste das chaves que vêm do servidor (arquivo/ambiente), sem valor.
 CREATE TABLE "system_secret_tests" (
 	"key" text PRIMARY KEY NOT NULL,
 	"ok" boolean NOT NULL,

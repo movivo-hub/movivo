@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Janela única de migração: backup/restauração devem passar antes de executar.
 set -euo pipefail
 [[ "$(id -u)" == 0 ]] || { echo 'Execute como root.' >&2; exit 1; }
 secure=/mnt/movivo-secure

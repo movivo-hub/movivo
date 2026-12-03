@@ -129,7 +129,7 @@ function ProtocolAmendment({
     if (initialKind === 'NUTRITION' && !hasNutrition && nutritionFailureId) {
       void nutritionDraft.start(nutritionFailureId);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na chegada à ficha
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const amend = useMemo(() => (kind ? { studentId, kind } : undefined), [studentId, kind]);
 

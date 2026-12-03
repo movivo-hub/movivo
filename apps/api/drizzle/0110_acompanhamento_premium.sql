@@ -1,5 +1,3 @@
--- Acompanhamento premium: observações do aluno, estudo do dia, snapshots de sessão, compromissos,
--- contatos iniciados pela MOVIVO e auditoria de qualidade das mensagens dos agentes.
 CREATE TABLE "student_reports" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "user_id" uuid NOT NULL,

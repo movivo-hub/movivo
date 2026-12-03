@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# MOVIVO — Teste de restauração dos backups (Postgres, EvolutionAPI, uploads)
-# =============================================================================
-# Dono: Henrique (Platform/SRE)
-#
-# Backup que nunca foi restaurado não é backup. Este script pega o dump MAIS
-# RECENTE de cada banco, decifra e restaura num Postgres descartável (mesma
-# imagem da produção, sem rede, dados em tmpfs), confere o resultado e destrói
-# o container. Não toca em nenhum serviço nem volume de produção.
-#
-# Disparado pelo movivo-restore-test.timer (domingo 04:30 BRT, depois do backup
-# das 03:30). Resultado em /opt/movivo/backups/restore-test.status e no journal.
-# Sai com código != 0 se: o último backup estiver velho demais, a chave não
-# decifrar, o pg_restore falhar ou o banco restaurado vier vazio/sem RLS.
-# =============================================================================
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/opt/movivo/backups}"
@@ -28,7 +13,6 @@ umask 077
 log() { echo "[restore-test] $*"; }
 
 RESTORE_SUMMARY=""
-# Roda no EXIT (com `set -e` ativo no corpo): $? é o código real da execução.
 finish() {
   local rc=$?
   docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
@@ -56,7 +40,6 @@ assert_fresh() {
   (( age_h <= MAX_AGE_HOURS )) || { echo "ERRO: $(basename "$file") tem ${age_h}h (limite ${MAX_AGE_HOURS}h) — o backup diário parou?" >&2; return 1; }
 }
 
-# restore_db <rótulo> <container-vivo> <superusuário> <banco> <tmpfs> <arquivo> [roles extras…]
 restore_db() {
   local label="$1" live="$2" su="$3" db="$4" tmpfs="$5" file="$6"; shift 6
   local image
@@ -79,7 +62,6 @@ restore_db() {
     docker exec "$CONTAINER" psql -U "$su" -d "$db" -qAtc "CREATE ROLE ${role} NOLOGIN"
   done
 
-  # Sem --clean: o banco de teste nasce vazio. --exit-on-error: qualquer erro reprova.
   decrypt "$file" | docker exec -i "$CONTAINER" pg_restore -U "$su" -d "$db" --exit-on-error --no-password
 
   local q_tables="select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema') and table_type='BASE TABLE'"

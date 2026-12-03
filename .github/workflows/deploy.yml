@@ -1,21 +1,4 @@
-# =============================================================================
-# MOVIVO — Deploy de produção (GitHub Actions → GHCR → VPS Hostinger)
-# =============================================================================
-# Dono: Henrique (Platform/SRE)
-#
-# Só manual (workflow_dispatch) até a VPS nova e o environment `production` estarem
-# configurados; depois volta a rodar em todo push no main:
-#   1. images  constrói api e web com os Dockerfiles do repo e publica no GHCR
-#              com tag = SHA curto (a mesma que o infra/vps/deploy.sh usa).
-#   2. deploy  roda infra/vps/deploy.sh <sha> contra a VPS: a VPS só faz pull.
-#
-# Secrets do environment `production` (ver docs/operacoes/deploy-producao.md):
-#   VPS_SSH_KEY      chave ed25519 dedicada ao Actions (authorized_keys do deploy)
-#   VPS_KNOWN_HOSTS  linha(s) do `ssh-keyscan` da VPS — nunca desligar a checagem
-# O GITHUB_TOKEN do job basta para publicar e puxar do GHCR.
-# =============================================================================
-
-name: Deploy
+name: Movivo - Deploy
 
 on:
   workflow_dispatch:
@@ -23,15 +6,41 @@ on:
 permissions:
   contents: read
 
-# Um deploy por vez e nenhum cancelado no meio (migração em curso não se interrompe).
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
 jobs:
-  images:
-    name: image (${{ matrix.app }})
+  conferir:
+    name: Movivo - Conferir CI verde
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+    steps:
+      - name: Só a main vai para produção
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Deploy só sai da main (pedido em ${GITHUB_REF_NAME})."
+          exit 1
+
+      - name: O CI deste commit precisa estar verde
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusao="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=Movivo%20-%20Resultado" \
+            --jq '[.check_runs[].conclusion] | if index("success") then "success" else (first // "ausente") end')"
+          if [ "$conclusao" != success ]; then
+            echo "::error::O Movivo - CI do commit ${GITHUB_SHA::7} não está verde (${conclusao})."
+            exit 1
+          fi
+          echo "CI verde no commit ${GITHUB_SHA::7}."
+
+  imagens:
+    name: Movivo - Imagem (${{ matrix.app }})
+    needs: conferir
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -40,28 +49,26 @@ jobs:
         app: [api, web]
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Tag
+      - name: Tag curta do commit (a mesma que o deploy.sh usa)
         id: tag
         run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - name: Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login no GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # NEXT_PUBLIC_* é gravado no bundle no build: trocar domínio = nova imagem.
-      # A imagem da API ignora esses build args.
-      # A project key do PostHog (phc_) é pública por desenho; vem de Variables do repositório.
-      # Vazia, a analytics fica desligada (sem erro). Host vazio cai no default do app (env.ts).
-      - name: Build e push
-        uses: docker/build-push-action@v7
+      - name: Construir e publicar
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
@@ -79,17 +86,20 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 
-  deploy:
-    name: deploy
-    needs: images
+  publicar:
+    name: Movivo - Publicar na VPS
+    needs: imagens
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: production
     permissions:
       contents: read
       packages: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Chave SSH da VPS
         env:
@@ -101,17 +111,12 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      # Só config (CORS, portas, nomes de modelo) — nenhum segredo real, todo valor
-      # sensível é um ponteiro `_FILE` pro Docker Secret. Não é versionado (regra do
-      # .gitignore §12.7 cobre qualquer *.env) — por isso vem de secret do Actions,
-      # não do checkout. Mudou infra/vps/api.env no seu Mac? Atualize o secret também:
-      #   gh secret set API_ENV_PRODUCTION --env production < infra/vps/api.env
       - name: Configuração da API (api.env)
         env:
           API_ENV_PRODUCTION: ${{ secrets.API_ENV_PRODUCTION }}
         run: printf '%s\n' "$API_ENV_PRODUCTION" > infra/vps/api.env
 
-      - name: Deploy
+      - name: Publicar
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: infra/vps/deploy.sh "${GITHUB_SHA::7}"

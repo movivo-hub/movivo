@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Troca a conta Asaas da VPS com rollback de configuração e segredos se a API falhar.
 set -euo pipefail
 set +x
 umask 077
@@ -32,8 +31,6 @@ ssh -o BatchMode=yes -T "$VPS" 'bash -se' <<'REMOTE'
 set -Eeuo pipefail
 cd /opt/movivo
 trap 'rm -f secrets/.asaas_api_key.next secrets/.asaas_webhook_secret.next .api.env.asaas.next' EXIT
-# O api-tls compartilha a rede da API: recriar a API sem recriá-lo deixa a API pública em 502.
-# O Nginx guarda o endereço do upstream, então também precisa recarregar (mesmo passo do deploy.sh).
 resync_proxy() {
   docker compose --env-file .env -f compose.yml -f compose.override.yml up -d --no-deps --force-recreate --wait --wait-timeout 60 api-tls >/dev/null
   docker compose --env-file .env -f compose.yml -f compose.override.yml exec -T nginx nginx -s reload
@@ -45,7 +42,6 @@ case "$current_url" in
 esac
 if cmp -s secrets/asaas_api_key secrets/.asaas_api_key.next; then
   if [[ "$current_url" == https://api.asaas.com/v3 ]]; then
-    # Já está na conta real: só garante que o proxy aponta para a API atual (reparo idempotente).
     resync_proxy
     echo 'Asaas de produção já ativo; proxy TLS ressincronizado.'
     exit 0

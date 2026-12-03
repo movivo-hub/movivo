@@ -1,8 +1,3 @@
--- Fichas padrão (versão 1) de cada agente: já vêm carregadas em produção.
--- Só insere quando o agente ainda NÃO tem nenhuma versão; nunca altera nem substitui o que a equipe
--- já publicou pelo painel. Texto-fonte versionado em docs/fichas-agentes/ (evolução = novas versões
--- pelo painel, nunca editando esta migração depois de aplicada).
--- created_by e published_by ficam nulos: é uma carga do sistema, não de uma pessoa.
 INSERT INTO "agent_profiles"
   ("agent", "version", "status", "content", "change_note", "eval_run_ids", "published_at")
 SELECT 'COORDINATOR', 1, 'PUBLISHED', $af$# Coordenador do Protocolo

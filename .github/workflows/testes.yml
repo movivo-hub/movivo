@@ -1,0 +1,198 @@
+name: Movivo - Testes
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  unitarios:
+    name: Movivo - Unitários (${{ matrix.pacote.nome }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        pacote:
+          - { nome: api, filtro: '@movivo/api', pasta: apps/api }
+          - { nome: web, filtro: '@movivo/web', pasta: apps/web }
+          - { nome: shared, filtro: '@movivo/shared', pasta: packages/shared }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente
+        uses: ./.github/actions/preparar
+        with:
+          compilar-shared: 'true'
+
+      - name: Testes com cobertura (o total não pode cair)
+        run: pnpm --filter "${{ matrix.pacote.filtro }}" run test:cov
+
+      - name: Resumo da cobertura
+        if: always()
+        env:
+          PASTA: ${{ matrix.pacote.pasta }}
+          NOME: ${{ matrix.pacote.nome }}
+        run: |
+          resumo="${PASTA}/coverage/coverage-summary.json"
+          [ -f "$resumo" ] || exit 0
+          {
+            echo "### Cobertura de ${NOME}"
+            echo '| Linhas | Comandos | Funções | Caminhos (if/else) |'
+            echo '|---|---|---|---|'
+            jq -r '.total | "| \(.lines.pct)% | \(.statements.pct)% | \(.functions.pct)% | \(.branches.pct)% |"' "$resumo"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Caminhos do relatório relativos à raiz do repositório
+        env:
+          PASTA: ${{ matrix.pacote.pasta }}
+        run: sed -i "s#^SF:#SF:${PASTA}/#" "${PASTA}/coverage/lcov.info"
+
+      - name: Guardar relatório de cobertura
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-${{ matrix.pacote.nome }}
+          path: ${{ matrix.pacote.pasta }}/coverage/lcov.info
+          retention-days: 7
+          if-no-files-found: error
+
+  cobertura-codigo-novo:
+    name: Movivo - Cobertura do código novo (100%)
+    needs: unitarios
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (com histórico, para comparar com a main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.13'
+
+      - name: Instalar diff-cover
+        run: pip install --disable-pip-version-check diff-cover==11.0.5
+
+      - name: Baixar relatórios de cobertura
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cobertura-*
+          path: cobertura
+
+      - name: Toda linha nova ou alterada precisa estar coberta por teste
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          status=0
+          diff-cover cobertura/*/lcov.info \
+            --compare-branch="$BASE" \
+            --fail-under=100 \
+            --format markdown:cobertura-codigo-novo.md || status=$?
+          cat cobertura-codigo-novo.md
+          {
+            echo '### Cobertura do código novo'
+            cat cobertura-codigo-novo.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  integracao:
+    name: Movivo - Integração (Postgres, Redis e Vault)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente
+        uses: ./.github/actions/preparar
+        with:
+          compilar-shared: 'true'
+
+      - name: Gerar segredos descartáveis
+        run: bash scripts/gen-local-secrets.sh
+
+      - name: Preparar arquivos .env (a partir dos .example)
+        run: |
+          cp .env.example .env
+          cp apps/api/.env.example apps/api/.env
+          cat >> apps/api/.env <<EOF
+          DATABASE_SSL=true
+          DATABASE_SSL_CA_FILE=${GITHUB_WORKSPACE}/secrets/desenvolvimento/internal_tls/ca.crt
+          MIGRATION_DATABASE_SSL=true
+          MIGRATION_DATABASE_SSL_CA_FILE=${GITHUB_WORKSPACE}/secrets/desenvolvimento/internal_tls/ca.crt
+          REDIS_TLS_ENABLED=true
+          REDIS_TLS_CA_FILE=${GITHUB_WORKSPACE}/secrets/desenvolvimento/internal_tls/ca.crt
+          HEALTH_CIPHER_PROVIDER=VAULT
+          HEALTH_CIPHER_KEY_ID=health-2026-q4
+          HEALTH_CIPHER_KEYRING_FILE=${GITHUB_WORKSPACE}/secrets/desenvolvimento/health_cipher_keyring
+          VAULT_ADDR=https://localhost:8200
+          VAULT_TOKEN_FILE=${GITHUB_WORKSPACE}/secrets/desenvolvimento/vault_token
+          VAULT_CA_FILE=${GITHUB_WORKSPACE}/secrets/desenvolvimento/internal_tls/ca.crt
+          VAULT_TRANSIT_KEY=movivo-health
+          EOF
+
+      - name: Subir Postgres, Redis e Vault
+        env:
+          COMPOSE_PROFILES: ''
+        run: pnpm run infra:up
+
+      - name: Aplicar as migrações
+        run: pnpm --filter @movivo/api run db:migrate
+
+      - name: Dados sintéticos (sem dado real)
+        run: pnpm --filter @movivo/api run db:seed
+
+      - name: Testes de integração
+        run: pnpm --filter @movivo/api run test:int
+
+      - name: Diagnóstico dos contêineres
+        if: failure()
+        run: docker compose ps && docker compose logs --tail=120
+
+      - name: Derrubar os contêineres
+        if: always()
+        run: pnpm run infra:down
+
+  e2e:
+    name: Movivo - E2E (navegador)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente
+        uses: ./.github/actions/preparar
+        with:
+          compilar-shared: 'true'
+
+      - name: Variáveis públicas do site
+        run: cp apps/web/.env.example apps/web/.env.local
+
+      - name: Instalar o Chromium do Playwright
+        run: pnpm --filter @movivo/web exec playwright install --with-deps chromium
+
+      - name: Testes E2E
+        run: pnpm --filter @movivo/web run test:e2e
+
+      - name: Guardar relatório do Playwright
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorio-playwright
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 7

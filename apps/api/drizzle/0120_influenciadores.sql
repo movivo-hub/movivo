@@ -1,6 +1,3 @@
--- Marketing → Influenciadores: cadastro, cupons (e seus usos no checkout), contratos com
--- entregas, comissões pagas e e-mails enviados pela plataforma. Mais o código do link de
--- afiliado e o cupom do link no primeiro toque do cadastro.
 ALTER TABLE "anamnesis_sessions" ADD COLUMN "referral_code" varchar(40);--> statement-breakpoint
 ALTER TABLE "anamnesis_sessions" ADD COLUMN "coupon_code" varchar(24);--> statement-breakpoint
 CREATE INDEX "idx_anamnesis_sessions_referral_code" ON "anamnesis_sessions" USING btree ("referral_code") WHERE "referral_code" IS NOT NULL;--> statement-breakpoint

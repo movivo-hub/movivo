@@ -1,4 +1,3 @@
--- Memória do aluno: fatos curtos e cifrados que os agentes usam para acompanhar de perto.
 CREATE TABLE "student_memories" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "user_id" uuid NOT NULL,

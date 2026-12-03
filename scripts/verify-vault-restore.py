@@ -23,7 +23,6 @@ def main():
     parser.add_argument("--snapshot", type=Path)
     args = parser.parse_args()
     root = args.root.resolve()
-    # Na VPS os segredos ficam direto em <root>/secrets; no repo local, em secrets/desenvolvimento.
     secrets_dir = root / ("secrets/desenvolvimento" if args.environment == "local" else "secrets")
     custody = Path.home() / ".local/share/movivo-security" / args.environment / "vault-init.json"
     scratch = "movivo-restore-check-" + uuid.uuid4().hex
@@ -49,7 +48,6 @@ def main():
         return run(command, allowed=allowed)
 
     def put(name, value):
-        # These paths are static; secrets travel only through stdin into private tmpfs.
         run(["docker", "exec", "-i", scratch, "sh", "-c",
              "umask 077; cat > /tmp/" + name],
             value if isinstance(value, bytes) else value.encode())
@@ -60,7 +58,6 @@ def main():
         initialization = json.loads(custody.read_text())
         app_token = (secrets_dir / "vault_token").read_text().strip()
         context = ssl.create_default_context(cafile=str(secrets_dir / "internal_tls/ca.crt"))
-        # Python 3.13+ liga VERIFY_X509_STRICT (exige AKI); a CA interna não o tem. Cadeia e nome seguem verificados.
         context.verify_flags &= ~ssl.VERIFY_X509_STRICT
 
         def live(path, token, data=None, binary=False):
@@ -83,7 +80,6 @@ def main():
                   'cluster_addr = "http://127.0.0.1:8201"\n'
                   'storage "raft" { path = "/vault/data" node_id = "restore-check" }\n'
                   'listener "tcp" { address = "127.0.0.1:8200" tls_disable = true }\n')
-        # No host mounts, published ports or persistent volumes. HTTP is isolated loopback.
         run(["docker", "run", "-d", "--name", scratch, "--network", "none",
              "--read-only", "--user", "0:0", "--cap-drop", "ALL", "--memory", "512m", "--memory-swap", "512m",
              "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
@@ -186,7 +182,6 @@ def main():
             "original_unseal_and_app_acl": True, "transit_fixture_roundtrip": True,
             "snapshot_latest_version": latest_version, "snapshot_latest_fixture_roundtrip": True}))
     except Exception as error:
-        # Driver responses can contain tokens, ciphertext or operator material.
         print(json.dumps({"passed": False, "stage": stage, "reason": str(error) if isinstance(error, RuntimeError) else type(error).__name__}))
         return 1
     finally:

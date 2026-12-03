@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Provisionamento idempotente. Nunca imprime chaves, tokens ou conteúdo de saúde."""
 import argparse
 import base64
 import json
@@ -77,7 +76,6 @@ def certificates(secrets_dir, custody):
     if not keyring.exists():
         private_write(keyring, json.dumps({"health-2026-q4": base64.b64encode(
             secrets.token_bytes(32)).decode()}).encode())
-        # Parent secrets/ is private; the read-only mount is available only to API.
         keyring.chmod(0o644)
     keyring_custody = custody / "health-keyring.json"
     if keyring_custody.exists() and keyring_custody.read_bytes() != keyring.read_bytes():
@@ -93,8 +91,6 @@ def certificates(secrets_dir, custody):
 
 def provision_vault(secrets_dir, custody, snapshot=None):
     context = ssl.create_default_context(cafile=str(secrets_dir / "internal_tls/ca.crt"))
-    # Python 3.13+ liga VERIFY_X509_STRICT, que exige Authority Key Identifier; a CA interna foi
-    # emitida sem ele. A cadeia, a validade e o nome continuam verificados.
     context.verify_flags &= ~ssl.VERIFY_X509_STRICT
     address = "https://127.0.0.1:8200"
 
@@ -121,8 +117,6 @@ def provision_vault(secrets_dir, custody, snapshot=None):
     if not initialized:
         if init_file.exists():
             raise RuntimeError("Vault vazio com custódia anterior: restaure o snapshot; não reinicialize.")
-        # ponytail: um operador no MVP; distribuir custódia e usar auto-unseal KMS
-        # ao migrar para múltiplas instâncias. A custódia nunca é montada na API/Vault.
         initialization = request("sys/init", {"secret_shares": 1, "secret_threshold": 1})
         private_write(init_file, json.dumps(initialization).encode())
     if not init_file.exists():
@@ -165,7 +159,6 @@ def provision_vault(secrets_dir, custody, snapshot=None):
                           "no_default_policy": True, "orphan": True, "period": "24h",
                           "display_name": "movivo-api-transit"}, root_token)
         app_token = created["auth"]["client_token"]
-        # Write in place: Docker Secrets bind the inode; replacement requires recreation.
         with token_file.open("w") as stream:
             stream.write(app_token)
         token_file.chmod(0o644)
@@ -192,7 +185,6 @@ def main():
     parser.add_argument("--snapshot", type=Path)
     args = parser.parse_args()
     root = args.root.resolve()
-    # Na VPS os segredos ficam direto em <root>/secrets; no repo local, em secrets/desenvolvimento.
     secrets_dir = root / ("secrets/desenvolvimento" if args.environment == "local" else "secrets")
     custody = Path.home() / ".local/share/movivo-security" / args.environment
     os.umask(0o077)
@@ -206,7 +198,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        # Driver/API exceptions may contain credentials; never print their causes.
         diagnosis = str(error) if isinstance(error, RuntimeError) else type(error).__name__
         if isinstance(error, urllib.error.HTTPError):
             diagnosis += f" (HTTP {error.code})"

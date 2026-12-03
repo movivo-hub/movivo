@@ -1,5 +1,3 @@
-# Apenas metadados validados e categorias fixas saem do processo. Texto bruto,
-# URI, headers, cliente e caminhos nunca são escritos no stdout/stderr persistido.
 {
     line = $0
     severity = "error"

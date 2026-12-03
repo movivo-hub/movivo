@@ -1,28 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# MOVIVO — Backup cifrado (Postgres + EvolutionAPI + uploads)
-# =============================================================================
-# Dono: Henrique (Platform/SRE)
-#
-# Instalado na VPS em /opt/movivo/bin/ e disparado pelo movivo-backup.timer
-# (03:30 BRT). Decisão de 2026-09-24: sem storage externo — a cópia fora da VPS
-# é o backup semanal da Hostinger. Retenção local: 7 dias de diários + 4 semanais
-# (domingo, em weekly/) ≈ 35 dias — prazo a citar na Política de Privacidade.
-# Cada dump é verificado logo após a escrita (decifra + pg_restore --list); o
-# teste de restauração completo é o movivo-restore-test.sh (semanal).
-#
-# Formato: pg_dump custom (-Fc) → AES-256 (openssl, PBKDF2) com a chave em
-# /opt/movivo/secrets/backup_encryption_key. O dump contém dado de saúde já
-# cifrado pelo pgcrypto, mas também PII em claro (telefone, nome) — por isso a
-# segunda camada.
-#
-# Restaurar (exemplo, banco principal — roteiro completo em
-# docs/operacoes/deploy-producao.md):
-#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-#     -pass file:/opt/movivo/secrets/backup_encryption_key \
-#     -in movivo-AAAAMMDD-HHMMSS.dump.enc \
-#   | docker exec -i movivo-postgres pg_restore -U postgres -d movivo --clean --if-exists
-# =============================================================================
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/opt/movivo/backups}"
@@ -39,8 +15,6 @@ encrypt() {
   openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:${KEY_FILE}" -out "$1"
 }
 
-# Prova que o arquivo decifra com a chave atual e que o pg_restore consegue
-# ler o índice do dump — pega arquivo truncado/corrompido no mesmo dia.
 verify_dump() {
   local container="$1" file="$2" entries
   entries="$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:${KEY_FILE}" -in "$file" \
@@ -50,7 +24,6 @@ verify_dump() {
 
 dump_db() {
   local container="$1" user="$2" db="$3" out="${BACKUP_DIR}/${3}-${stamp}.dump.enc"
-  # pipefail: se o pg_dump falhar, o arquivo parcial é apagado e o job falha.
   if docker exec "$container" pg_dump -U "$user" -d "$db" -Fc | encrypt "${out}.tmp"; then
     mv "${out}.tmp" "$out"
     if verify_dump "$container" "$out"; then
@@ -70,8 +43,6 @@ status=0
 dump_db movivo-postgres postgres movivo || status=1
 dump_db movivo-evolution-postgres evolution evolution || status=1
 
-# Vault Raft snapshot is barrier-encrypted; wrap with the separate backup key too.
-# Unseal/root custody stays outside this archive and the application volumes.
 vault_out="${BACKUP_DIR}/vault-${stamp}.snapshot.enc"
 vault_tmp="$(mktemp "${BACKUP_DIR}/.vault-snapshot.XXXXXX")"
 if python3 /opt/movivo/bin/provision-security.py --root /opt/movivo \
@@ -91,7 +62,6 @@ else
   rm -f "${uploads_out}.tmp"; status=1
 fi
 
-# Cópia semanal (domingo) com retenção maior — só se o backup do dia deu certo.
 if [[ "$status" -eq 0 && "$(date +%u)" == 7 ]]; then
   install -d -m 700 "$WEEKLY_DIR"
   cp -p "${BACKUP_DIR}"/*-"${stamp}".*.enc "$WEEKLY_DIR"/

@@ -941,7 +941,7 @@ function SessionEditor({
   );
   useEffect(() => {
     if (hasIssues) onOpenChange(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só reage ao surgimento do problema
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasIssues]);
   const summary = strength
     ? `${strength.focus} · ${strength.exercises.length} ${strength.exercises.length === 1 ? 'exercício' : 'exercícios'}`

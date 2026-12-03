@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# Remove cache e imagens Docker sem uso; volumes e containers ficam intactos.
-# Tags antigas de movivo-api/movivo-web são removidas, preservando a versão atual,
-# a anterior (rollback) e qualquer imagem referenciada por container, mesmo parado.
-# Uso: movivo-docker-prune.sh [--dry-run]
 set -euo pipefail
 
 readonly REGISTRY=ghcr.io/movivo-hub
 readonly RETENTION=168h
-# Imagem recém-construída pode ter sido baixada por um deploy ainda sem .env atualizado.
 readonly GRACE_SECONDS="${MOVIVO_PRUNE_GRACE_SECONDS:-7200}"
 
-# stdin: linhas "P <id>" (protegidos) e depois "I <ref> <id> <criada_epoch> <bytes>".
-# stdout: "KEEP <ref> <motivo>", "REMOVE <ref> <id> <bytes>" e "ESTIMATE <bytes> <imagens>".
-# Tags de um mesmo ID compartilham decisão; o estimado conta cada ID uma única vez
-# e é teto: camadas compartilhadas com imagens mantidas não são liberadas.
 select_images() {
   local current="$1" previous="$2" now="$3" grace="$4"
   awk -v cur="$current" -v prev="$previous" -v now="$now" -v grace="$grace" -v scope="${REGISTRY}/movivo-" '
@@ -91,7 +82,6 @@ prune_versioned_images() {
   fi
 
   while read -r ref; do
-    # Remove só a tag; o Docker recusa apagar imagem em uso por container.
     docker rmi "$ref" >/dev/null || { echo "[movivo/docker-prune] falha ao remover ${ref}" >&2; failures=$((failures + 1)); }
   done < <(awk '$1 == "REMOVE" { print $2 }' <<<"$report")
   [[ $failures -eq 0 ]] || fail "${failures} tag(s) não removidas"
@@ -111,11 +101,8 @@ main() {
   prune_versioned_images "$dry_run"
   [[ "$dry_run" == 0 ]] || return 0
 
-  # Cache sem uso pode ser reconstruído pelo BuildKit. A retenção de sete dias
-  # evita jogar fora o cache dos deploys recentes.
   docker builder prune --all --force --filter "until=${RETENTION}"
 
-  # Sem --all: remove apenas imagens dangling; nunca imagens de infraestrutura.
   docker image prune --force --filter "until=${RETENTION}"
 
   echo "[movivo/docker-prune] depois"

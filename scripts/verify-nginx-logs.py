@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Self-check de confiança: segredo arbitrário nunca atravessa o coletor."""
 import json
 import pathlib
 import subprocess

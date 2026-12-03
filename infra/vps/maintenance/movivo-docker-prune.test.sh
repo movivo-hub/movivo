@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Self-check da seleção de imagens do prune: bash infra/vps/maintenance/movivo-docker-prune.test.sh
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,10 +39,8 @@ expect "KEEP ghcr.io/outra/movivo-api:ccccccc fora-do-escopo"
 expect "REMOVE ${api}:ccccccc sha256:old1 300"
 expect "REMOVE ${api}:ddddddd sha256:old1 300"
 expect "REMOVE ${REGISTRY}/movivo-web:ccccccc sha256:web1 50"
-# old1 (duas tags) conta uma vez: 300 + 50
 expect "ESTIMATE 350 2"
 
-# Sem versão atual, falha antes de qualquer chamada ao Docker.
 env_file="$(mktemp)"
 trap 'rm -f "$env_file"' EXIT
 printf 'COMPOSE_PROFILES=app\nMOVIVO_PREVIOUS_VERSION=bbbbbbb\n' > "$env_file"

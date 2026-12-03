@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Executar NA VPS: ./infra/vps/update-provider-secret.sh openai_api_key < arquivo-privado
-# Só depois do sucesso revogue a chave anterior no console do fornecedor.
 set -euo pipefail
 set +x
 umask 077
@@ -17,7 +15,6 @@ candidate=$(mktemp "secrets/.${key}.candidate.XXXXXX")
 previous=$(mktemp "secrets/.${key}.previous.XXXXXX")
 trap 'rm -f "$candidate" "$previous"' EXIT
 cat > "$candidate"
-# Credencial nunca vira argumento/env; resposta do fornecedor é descartada.
 python3 - "$key" "$candidate" <<'PY'
 import pathlib, sys, urllib.request, urllib.error
 name, filename = sys.argv[1:]
@@ -57,7 +54,7 @@ PY
 [[ -s "secrets/$key" ]] || { echo 'Credencial anterior ausente; use provisionamento inicial.' >&2; exit 1; }
 cp "secrets/$key" "$previous"
 chmod 600 "$previous"
-chmod 644 "$candidate" # Bind mount lido pelo UID sem privilégio; diretório pai é 0700.
+chmod 644 "$candidate"
 mv "$candidate" "secrets/$key"
 healthy() {
   for ((attempt=0; attempt<60; attempt++)); do
@@ -66,7 +63,6 @@ healthy() {
   done
   return 1
 }
-# O api-tls compartilha a rede da API e o Nginx guarda o endereço do upstream: sem isto a API pública cai em 502.
 resync_proxy() {
   docker compose --env-file .env -f compose.yml -f compose.override.yml up -d --no-deps --force-recreate --wait --wait-timeout 60 api-tls >/dev/null 2>&1 \
     && docker compose --env-file .env -f compose.yml -f compose.override.yml exec -T nginx nginx -s reload >/dev/null 2>&1

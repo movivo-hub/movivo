@@ -29,7 +29,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="protocolo-light min-h-dvh w-full bg-background text-foreground">
       <header className="flex w-full justify-center bg-petroleo px-6 py-6">
-        {/* eslint-disable-next-line @next/next/no-img-element -- SVG estático de marca, sem otimização de imagem necessária. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/movivo-logo-horizontal.svg" alt="MOVIVO" className="h-12 w-auto" />
       </header>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 py-8">{children}</div>

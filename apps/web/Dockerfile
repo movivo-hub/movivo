@@ -1,23 +1,4 @@
 # syntax=docker/dockerfile:1.7
-# =============================================================================
-# MOVIVO — imagem de produção do frontend (Next.js standalone)
-# =============================================================================
-# Dono: Henrique (Platform/SRE)
-#
-# Build a partir da RAIZ do monorepo:
-#   docker build -f apps/web/Dockerfile \
-#     --build-arg NEXT_PUBLIC_SITE_URL=https://movivo.com.br \
-#     --build-arg NEXT_PUBLIC_API_URL=https://api.movivo.com.br/api/v1 \
-#     --build-arg NEXT_PUBLIC_ADMIN_URL=https://admin.movivo.com.br \
-#     -t movivo-web .
-#
-# ⚠️ Tudo que é NEXT_PUBLIC_* é gravado no bundle NO BUILD (não no runtime):
-# trocar de ambiente = gerar outra imagem. Por isso esses valores são build args,
-# e nenhum deles pode ser segredo (ver apps/web/.env.example).
-#
-# Runtime lê só envs de servidor, ex.: MOVIVO_API_URL=http://api:3001/api/v1
-# (BFF do dashboard falando com a API pela rede interna do Compose).
-# =============================================================================
 
 ARG NODE_VERSION=22.22.0
 ARG PNPM_VERSION=11.15.1
@@ -31,7 +12,6 @@ ENV PNPM_HOME=/pnpm \
 RUN npm install -g "pnpm@${PNPM_VERSION}" && npm cache clean --force
 WORKDIR /app
 
-# -----------------------------------------------------------------------------
 FROM base AS build
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
@@ -61,7 +41,6 @@ ENV NODE_ENV=production \
 RUN pnpm --filter @movivo/shared run build \
  && pnpm --filter @movivo/web run build
 
-# -----------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 ARG MOVIVO_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/movivo-hub/movivo" \
@@ -76,12 +55,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-# O standalone espelha o monorepo (outputFileTracingRoot = raiz): o servidor fica
-# em apps/web/server.js. Estáticos e public/ não entram no trace — copiados à parte.
 COPY --from=build --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build --chown=node:node /app/apps/web/public ./apps/web/public
-# Termos e Política lidos em runtime (apps/web/src/lib/legal-documents.ts) — fora do trace do standalone.
 COPY --from=build --chown=node:node /app/apps/web/content/legal ./apps/web/content/legal
 
 USER node

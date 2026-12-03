@@ -1,4 +1,3 @@
--- Check-in do dia: disposição, sono, corpo, estresse, ânimo e alimentação (uma linha por aluno e dia).
 CREATE TABLE "daily_check_ins" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "user_id" uuid NOT NULL,

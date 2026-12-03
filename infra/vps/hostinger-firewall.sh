@@ -1,30 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# MOVIVO — Firewall de rede da VPS (Hostinger) como código
-# =============================================================================
-# Dono: Henrique (Platform/SRE)
-#
-# Reaplica, de forma atômica, as regras do firewall `movivo-producao` na borda
-# da Hostinger — ANTES do tráfego chegar à VPS:
-#   · TCP 22  de qualquer origem (deploy do GitHub Actions tem IP variável;
-#             a proteção do SSH é chave + fail2ban, não IP)
-#   · ICMP    de qualquer origem (diagnóstico)
-#   · TCP 443 SÓ das faixas IPv4 publicadas pelo Cloudflare
-#   · todo o resto: DROP (padrão do firewall da Hostinger)
-#
-# Por que existe além do UFW: portas publicadas pelo Docker passam POR FORA do
-# UFW (iptables do Docker vem antes). Este firewall fica na rede do provedor e
-# não tem esse furo. E, com 443 restrito ao Cloudflare, ninguém fala com a
-# origem sem passar pelo WAF/DDoS da borda. Porta 80 fica fechada: em Full
-# (strict) o Cloudflare só conversa com a origem em 443.
-#
-# Uso (rode de novo sempre que o Cloudflare mudar a lista de IPs):
-#   bash infra/vps/hostinger-firewall.sh
-# O token vem do Keychain (mesma entrada do MCP, ver scripts/mcp/hostinger-vps.sh)
-# ou de HOSTINGER_API_TOKEN, se exportado.
-#
-# Nunca versione nem cole o token em chat/issue — ele controla a conta inteira.
-# =============================================================================
 set -euo pipefail
 
 if [[ -z "${HOSTINGER_API_TOKEN:-}" ]] && command -v security >/dev/null 2>&1; then

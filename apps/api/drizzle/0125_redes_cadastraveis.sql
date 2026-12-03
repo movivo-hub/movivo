@@ -1,8 +1,3 @@
--- Calendário editorial: as redes passam a ser cadastráveis na tela (Threads, Telegram...).
--- Cada perfil ganha nome, logo, limite de caracteres e ordem; remover uma rede só a esconde
--- (os posts antigos continuam com nome e logo). O GitHub sai: o da MOVIVO é corporativo
--- (repositórios internos), não rede de conteúdo.
-
 ALTER TABLE "social_profiles" ADD COLUMN "name" text;--> statement-breakpoint
 ALTER TABLE "social_profiles" ADD COLUMN "icon" text DEFAULT 'GENERIC' NOT NULL;--> statement-breakpoint
 ALTER TABLE "social_profiles" ADD COLUMN "caption_limit" integer DEFAULT 2200 NOT NULL;--> statement-breakpoint
@@ -23,7 +18,6 @@ WHERE "social_profiles"."network" = v.network;--> statement-breakpoint
 UPDATE "social_profiles" SET "name" = "network" WHERE "name" IS NULL;--> statement-breakpoint
 ALTER TABLE "social_profiles" ALTER COLUMN "name" SET NOT NULL;--> statement-breakpoint
 
--- GitHub: tira dos posts e apaga o perfil (os números dele vão junto, em cascata).
 UPDATE "social_posts" SET "networks" = array_remove("networks", 'GITHUB') WHERE 'GITHUB' = ANY("networks");--> statement-breakpoint
 UPDATE "social_posts" SET "published_links" = "published_links" - 'GITHUB' WHERE "published_links" ? 'GITHUB';--> statement-breakpoint
 UPDATE "social_posts" SET "format" = 'OUTRO' WHERE "format" = 'RELEASE';--> statement-breakpoint

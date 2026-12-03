@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Valida provisionamento sem rede nem credencial real."""
 import contextlib
 import io
 import os

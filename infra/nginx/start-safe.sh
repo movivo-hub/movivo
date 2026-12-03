@@ -1,5 +1,4 @@
 #!/bin/sh
-# Nginx e sanitizador compartilham o ciclo de vida: sem coletor, não há proxy.
 set -eu
 umask 077
 mkdir -p /run/movivo-logs
@@ -20,8 +19,6 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 0' TERM INT
-# Monitorar ambos explicitamente: BusyBox wait -n não observa de forma confiável
-# a morte sinalizada do coletor. Falha de qualquer processo encerra o proxy.
 while kill -0 "$nginx_pid" 2>/dev/null && kill -0 "$collector_pid" 2>/dev/null; do
     sleep 1 &
     wait "$!" || break

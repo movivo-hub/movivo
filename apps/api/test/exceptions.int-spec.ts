@@ -10,8 +10,6 @@ import { Test } from '@nestjs/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { MOVIVO_CLUB_URL } from '@movivo/shared';
-
 import { AppModule } from '../src/app.module';
 import { AgentRunner } from '../src/core/agents/agent-runner';
 import {
@@ -232,7 +230,7 @@ describe('domínio por conselho', () => {
       text: string;
       documents: unknown[];
     };
-    expect(job.text).toContain(MOVIVO_CLUB_URL);
+    expect(job.text).toMatch(/protocolo de treino e dieta estão prontos/);
     expect(job.documents).toHaveLength(2);
   });
 
@@ -453,7 +451,10 @@ describe('sinais de segurança', () => {
       tx.select().from(safetyEvents).where(eq(safetyEvents.userId, userId)),
     );
     const [row] = await db.runAsSystem((tx) =>
-      tx.select().from(exceptionCases).where(eq(exceptionCases.userId, userId)),
+      tx
+        .select()
+        .from(exceptionCases)
+        .where(and(eq(exceptionCases.userId, userId), eq(exceptionCases.kind, 'SAFETY'))),
     );
     expect(row?.domain).toBe('MEDICAL');
     expect((await exceptions.list(actors.CREF, {})).some((c) => c.id === row?.id)).toBe(false);
@@ -473,7 +474,7 @@ describe('sinais de segurança', () => {
     expect(resolved).toMatchObject({ status: 'RESOLVED', resolvedBy: actors.CRM.userId });
   });
 
-  it('sinal clínico: o ADMIN sem CRM ativo vê o caso, mas não encerra o sinal', async () => {
+  it('sinal clínico: o ADMIN encerra mesmo sem CRM; o profissional de outro conselho não', async () => {
     const userId = await studentWithPlan();
     await app
       .get(SafetyService)
@@ -483,12 +484,20 @@ describe('sinais de segurança', () => {
         'RULE',
       );
     const [row] = await db.runAsSystem((tx) =>
-      tx.select().from(exceptionCases).where(eq(exceptionCases.userId, userId)),
+      tx
+        .select()
+        .from(exceptionCases)
+        .where(and(eq(exceptionCases.userId, userId), eq(exceptionCases.kind, 'SAFETY'))),
     );
     expect((await exceptions.list(actors.ADMIN, {})).some((c) => c.id === row?.id)).toBe(true);
     await expect(
-      exceptions.resolve(actors.ADMIN, row?.id ?? '', 'tentando encerrar'),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+      exceptions.resolve(actors.CREF, row?.id ?? '', 'tentando encerrar'),
+    ).rejects.toThrow();
+    await exceptions.resolve(actors.ADMIN, row?.id ?? '', 'Encerrado pelo fundador.');
+    const [event] = await db.runAsSystem((tx) =>
+      tx.select().from(safetyEvents).where(eq(safetyEvents.userId, userId)),
+    );
+    expect(event).toMatchObject({ status: 'RESOLVED', resolvedBy: actors.ADMIN.userId });
   });
 
   it('dor forte em treino é do profissional de Educação Física, não do médico', async () => {
@@ -506,7 +515,10 @@ describe('sinais de segurança', () => {
       'RULE',
     );
     const [row] = await db.runAsSystem((tx) =>
-      tx.select().from(exceptionCases).where(eq(exceptionCases.userId, userId)),
+      tx
+        .select()
+        .from(exceptionCases)
+        .where(and(eq(exceptionCases.userId, userId), eq(exceptionCases.kind, 'SAFETY'))),
     );
     expect(row?.domain).toBe('TRAINING');
     expect((await exceptions.list(actors.CRM, {})).some((c) => c.id === row?.id)).toBe(false);

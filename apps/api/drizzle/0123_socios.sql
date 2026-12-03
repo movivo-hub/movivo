@@ -1,17 +1,9 @@
--- Sócios: pessoas com dados próprios (função, contato, CPF cifrado, vesting), motivo de cada
--- composição e cofre de documentos da empresa (arquivo cifrado no banco).
---
--- A composição societária continua versionada por vigência em "partners": cada linha é a
--- participação de uma pessoa numa composição. A pessoa ("partner_people") é estável entre as
--- composições, então renomear ou atualizar o contato não reescreve o histórico.
-
 CREATE TABLE "partner_people" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
 	"role" text,
 	"email" text,
 	"phone" text,
-	-- CPF cifrado pela cifra de aplicação; a tela só vê os 4 últimos dígitos.
 	"document_encrypted" text,
 	"document_last4" varchar(4),
 	"joined_on" date,
@@ -60,15 +52,10 @@ CREATE INDEX "idx_company_documents_category" ON "company_documents" USING btree
 
 CREATE TABLE "company_document_blobs" (
 	"document_id" uuid PRIMARY KEY NOT NULL,
-	-- Arquivo cifrado (envelope AES-256-GCM / Vault Transit). Apagado quando o documento é excluído.
 	"payload" bytea NOT NULL
 );--> statement-breakpoint
 ALTER TABLE "company_document_blobs" ADD CONSTRAINT "company_document_blobs_document_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."company_documents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 
--- Sócios fundadores (decisão do fundador, 2026-11-29). A composição provisória semeada em
--- 0025 (5 × 20%, com nomes de trabalho) é SUBSTITUÍDA, mantendo a data de registro
--- 2026-07-22: só muda a participação do Rodrigo e sai quem não seguiu no projeto.
--- Só substitui se ninguém alterou a composição pela tela (linha com `created_by`).
 DO $$
 DECLARE
 	has_manual boolean;
@@ -89,7 +76,6 @@ BEGIN
 	END IF;
 END $$;--> statement-breakpoint
 
--- Composições já alteradas pela tela: cada nome vira uma pessoa, ligada às suas linhas.
 INSERT INTO "partner_people" ("name", "notes")
 SELECT DISTINCT p."name", 'Cadastrado a partir do histórico da composição'
 FROM "partners" p
@@ -98,6 +84,4 @@ UPDATE "partners" p SET "person_id" = pp."id"
 FROM "partner_people" pp
 WHERE p."person_id" IS NULL AND pp."name" = p."name";--> statement-breakpoint
 
--- A soma em 10.000 bps é conferida agora (e não no fim da transação de migrações), para não
--- deixar evento pendente do trigger diferido antes de um ALTER TABLE futuro em "partners".
 SET CONSTRAINTS "trg_partners_share_total" IMMEDIATE;

@@ -1,23 +1,8 @@
 #!/usr/bin/env bash
-# =============================================================================
-# MOVIVO — Atalhos interativos do ambiente local que precisam ler um secret.
-# =============================================================================
-# Dono: Henrique Matsuda (Platform/SRE) · US-0.2 / TASK-0.2.4
-#
-# Uso:  bash scripts/infra.sh <comando>
-#       (ou `pnpm run infra:psql`, `infra:pools`, `infra:redis`, ...)
-#
-# Existe porque estes comandos precisam injetar uma senha lida de `secrets/desenvolvimento/` — algo que não
-# cabe num campo "scripts" do package.json de forma portável.
-#
-# A senha é passada por variável de ambiente do `docker compose exec` (processo
-# efêmero) e NUNCA é escrita em arquivo, log ou no compose. Ela não aparece em
-# `docker inspect` porque não é parte da definição do serviço.
-# =============================================================================
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-export MSYS_NO_PATHCONV=1   # Git Bash: não converter /run/secrets/... em C:\...
+export MSYS_NO_PATHCONV=1
 
 read_secret() {
   local path="secrets/desenvolvimento/$1"
@@ -29,21 +14,16 @@ read_secret() {
 }
 
 case "${1:-help}" in
-  # Caminho da APLICAÇÃO: role movivo_app, sempre via PgBouncer na 5433.
   psql)
     exec docker compose exec -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/run/secrets/internal_ca -e PGPASSWORD="$(read_secret postgres_app_password)" \
       pgbouncer psql -h 127.0.0.1 -p 5433 -U movivo_app -d movivo "${@:2}"
     ;;
 
-  # Caminho de MIGRAÇÃO/DDL: role movivo_migrator, direto na 5432.
-  # Nunca use este atalho para simular o comportamento da aplicação — ele
-  # ignora o pooler e tem privilégios que a app não tem.
   psql-admin)
     exec docker compose exec -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/run/secrets/internal_ca -e PGPASSWORD="$(read_secret postgres_migrator_password)" \
       postgres psql -h 127.0.0.1 -p 5432 -U movivo_migrator -d movivo "${@:2}"
     ;;
 
-  # Console administrativo do PgBouncer — confirma pool_mode/estado dos pools.
   pools)
     exec docker compose exec -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/run/secrets/internal_ca -e PGPASSWORD="$(read_secret postgres_migrator_password)" \
       pgbouncer psql -h 127.0.0.1 -p 5433 -U movivo_migrator -d pgbouncer -c 'SHOW POOLS;'
@@ -54,8 +34,6 @@ case "${1:-help}" in
       pgbouncer psql -h 127.0.0.1 -p 5433 -U movivo_migrator -d pgbouncer -c 'SHOW STATS;'
     ;;
 
-  # A senha é lida DENTRO do container, a partir do secret montado — assim ela
-  # não transita pelo shell do host.
   redis-cli)
     exec docker compose exec redis-master sh -c \
       'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" redis-cli --tls --cacert /run/secrets/internal_ca --sni localhost'
@@ -66,9 +44,6 @@ case "${1:-help}" in
       'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" redis-cli --tls --cacert /run/secrets/internal_ca --sni localhost -p 26379 sentinel master movivo-master'
     ;;
 
-  # Contadores operacionais sem payload, título de documento ou PII. Os nomes das
-  # chaves seguem o prefixo central do BullMQ; este comando é diagnóstico local,
-  # não substitui as métricas/alertas definidos no runbook de produção.
   knowledge-status)
     key_prefix="${REDIS_KEY_PREFIX:-}"
     if [ -z "$key_prefix" ] && [ -f .env ]; then

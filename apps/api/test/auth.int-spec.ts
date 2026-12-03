@@ -250,6 +250,11 @@ describe('autenticação autoritativa no servidor', () => {
       for (const wrapper of module.controllers.values()) {
         const controller = wrapper.metatype;
         if (!controller) throw new Error('Controller administrativo sem tipo.');
+        if (controller.name === 'StaffInviteController') {
+          const invite = await base().get(`/${prefix}/auth/invite/${'x'.repeat(43)}`);
+          expect(invite.status).toBe(404);
+          continue;
+        }
         const guards = Reflect.getMetadata(GUARDS_METADATA, controller) as unknown[];
         expect(guards).toContain(JwtAuthGuard);
         const controllerPath = Reflect.getMetadata(PATH_METADATA, controller) as string;

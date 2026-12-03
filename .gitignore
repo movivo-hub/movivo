@@ -1,11 +1,9 @@
 .DS_Store
 .claude/settings.local.json
 
-# Dependências
 node_modules/
 .pnpm-store/
 
-# Build / cache
 dist/
 build/
 out/
@@ -15,17 +13,8 @@ out/
 *.tsbuildinfo
 .eslintcache
 
-# Gerado pelo `next dev`/`next build` a cada execução. Versioná-lo só produziria
-# diff de ruído — o Next o recria e o sobrescreve sem pedir licença.
 next-env.d.ts
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Ambiente e segredos — nunca versionar
-# Regra inegociável ARQUITETURA.md §12.7 · Sato 11-relatorio-sato.md §9.3
-# Dono desta seção: Henrique (US-0.6). Não afrouxar sem revisão de segurança.
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Qualquer arquivo de ambiente, em qualquer diretório. Só *.example entra no Git.
 .env
 .env.*
 *.env
@@ -33,13 +22,10 @@ next-env.d.ts
 !*.env.example
 !.env.*.example
 
-# Docker Secrets locais (gerados por scripts/gen-local-secrets.*) — NUNCA versionar.
-# Padrão `dir/*` + exceções: o Git não reinclui arquivos dentro de um diretório excluído.
 secrets/*
 !secrets/README.md
 !secrets/.gitkeep
 
-# Material criptográfico: chaves privadas, certificados, keystores.
 *.key
 *.pem
 *.crt
@@ -54,43 +40,31 @@ secrets/*
 certs/
 certificates/
 
-# Arquivo de autenticação do PgBouncer (usuário + senha em claro)
 userlist.txt
 
-# Credenciais de cloud / CI que jamais devem entrar no repo
 .npmrc.local
 *.kubeconfig
 kubeconfig
 gha-creds-*.json
 
-# Uploads locais em disco (foto de perfil da conta interna — MVP em VPS única,
-# ver ARQUITETURA.md e AvatarStorageService). Dado de runtime, nunca versionado.
 /apps/api/uploads/
 
-# Testes / cobertura
 coverage/
 
-# Playwright — artefatos gerados a cada execução (US-0.8, Mariana)
 playwright-report/
 test-results/
 blob-report/
 .playwright/
 /apps/web/playwright/.cache/
 
-# Logs
 *.log
 npm-debug.log*
 pnpm-debug.log*
 
-# Editor / SO
 .vscode/*
 !.vscode/extensions.json
 Thumbs.db
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Material de produção de conteúdo (vídeos, roteiros, referências, projetos de
-# edição). Não é produto: o repositório remoto leva só o sistema que vai para a
-# VPS. Esses arquivos ficam apenas na máquina de quem produz.
-# ─────────────────────────────────────────────────────────────────────────────
 /VIDEOS-TUTORIAL/
 /docs/operacoes/roteiro-video-*.md
+__pycache__/

@@ -1,34 +1,6 @@
 #!/bin/bash
-# =============================================================================
-# MOVIVO — Criação das roles de migração e de runtime do PostgreSQL
-# =============================================================================
-# Dono: Henrique (Platform/SRE) · US-0.2 / TASK-0.2.1
-# Requisitos de origem:
-#   · Sprint 0, regra inegociável #8 — `movivo_app` NUNCA com BYPASSRLS e nunca
-#     dona das tabelas.
-#   · ARQUITETURA.md §8 / §12.13 — RLS forçada sob PgBouncer transaction mode.
-#   · 11-relatorio-sato.md §4.3 — separação migrador/aplicação (least privilege).
-#   · SECURITY.md §2 — senhas SÓ via Docker Secret; nada em `environment:`.
-#
-# POR QUE UM .sh E NÃO UM .sql:
-#   as senhas vivem em /run/secrets/* e precisam ser lidas em tempo de execução.
-#   Um .sql não consegue ler arquivo do host. Aqui lemos o secret e o passamos ao
-#   psql como VARIÁVEL (-v), nunca por interpolação de shell dentro do SQL: o
-#   psql aplica o quoting correto com :'var' (literal) e :"var" (identificador),
-#   o que elimina qualquer possibilidade de injeção via conteúdo do secret.
-#
-# A senha NUNCA aparece em `ps`: `psql -v` recebe o valor via argv do psql, que
-# roda dentro do container de init e morre em seguida. Mesmo assim, o valor não
-# é ecoado em nenhum ponto deste script.
-#
-# Este script é executado pelo entrypoint da imagem oficial, que faz `source`
-# nos .sh de /docker-entrypoint-initdb.d/ quando eles não têm bit de execução
-# (é o nosso caso: o repositório é clonado em Windows). Por isso TODO o corpo
-# roda dentro de um subshell: `set -euo pipefail` aqui dentro não vaza para o
-# shell do entrypoint, e um erro nosso ainda aborta o init via `|| exit 1`.
-# =============================================================================
 
-( # ── início do subshell isolado ──────────────────────────────────────────────
+(
 set -euo pipefail
 
 APP_USER="${POSTGRES_APP_USER:-movivo_app}"
@@ -37,8 +9,6 @@ MIGRATOR_USER="${POSTGRES_MIGRATOR_USER:-movivo_migrator}"
 APP_PASSWORD_FILE="${POSTGRES_APP_PASSWORD_FILE:-/run/secrets/postgres_app_password}"
 MIGRATOR_PASSWORD_FILE="${POSTGRES_MIGRATOR_PASSWORD_FILE:-/run/secrets/postgres_migrator_password}"
 
-# Falha rápida e explícita: um banco que sobe sem as roles é pior que um banco
-# que não sobe — o erro só apareceria no boot da API, longe da causa.
 for f in "$APP_PASSWORD_FILE" "$MIGRATOR_PASSWORD_FILE"; do
   if [ ! -s "$f" ]; then
     echo "[movivo/init] ERRO FATAL: secret ausente ou vazio: $f" >&2
@@ -47,9 +17,6 @@ for f in "$APP_PASSWORD_FILE" "$MIGRATOR_PASSWORD_FILE"; do
   fi
 done
 
-# `tr -d` remove um newline final acidental: ele entraria DENTRO da senha e
-# quebraria a autenticação silenciosamente (o gerador já grava sem newline,
-# mas isto protege contra um secret editado à mão).
 APP_PASSWORD="$(tr -d '\r\n' < "$APP_PASSWORD_FILE")"
 MIGRATOR_PASSWORD="$(tr -d '\r\n' < "$MIGRATOR_PASSWORD_FILE")"
 
@@ -164,12 +131,6 @@ ALTER ROLE :"migrator_user" IN DATABASE :"db_name" SET statement_timeout = '0';
 EOSQL
 
 echo "[movivo/init] verificando atributos das roles (guarda de regressão da regra #8)..."
-# A verificação roda AQUI, no init, e não só no relatório: se um dia alguém
-# afrouxar o CREATE ROLE acima, o container falha no boot em vez de subir um
-# banco onde a RLS é decorativa.
-# Nota de psql: a substituição de :'var' NÃO acontece dentro de string
-# dollar-quoted ($$...$$). Por isso o nome da role entra por um GUC de sessão
-# (set_config) e o bloco PL/pgSQL o lê com current_setting().
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   -v app_user="$APP_USER" -v migrator_user="$MIGRATOR_USER" <<'EOSQL'
 SELECT set_config('movivo.app_user', :'app_user', false);
@@ -225,4 +186,3 @@ EOSQL
 echo "[movivo/init] OK — roles criadas; ${APP_USER} sem BYPASSRLS e sem ownership."
 
 ) || exit 1
-# ── fim do subshell isolado ─────────────────────────────────────────────────
