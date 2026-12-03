@@ -71,6 +71,9 @@ overrides:
   # source-map-js <1.2.2 — DoS no processamento de sourcemaps indexados
   # (GHSA-68fv-2mgg-jv7q). @tailwindcss/node fixa 1.2.1; aplicar o patch da mesma linha.
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
+  # cross-spawn >=7.0.0 <7.1.0 — injeção de comando no Windows ao executar arquivos .bat
+  # (CRITICAL). Origem: eslint>cross-spawn (devDependency de lint). Mesmo major (7.x). Datado: 2026-12-03.
+  'cross-spawn@>=7.0.0 <7.1.0': '>=7.1.2 <8'
 allowBuilds:
   # `core-js` entra como dependência transitiva de `posthog-js` (US-0.5). Seu script de
   # postinstall só imprime uma mensagem de financiamento — não produz artefato nenhum.
