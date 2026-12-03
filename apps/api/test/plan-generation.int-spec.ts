@@ -18,6 +18,7 @@ import {
   goalMilestones,
   nutritionPlans,
   planSessions,
+  safetyEvents,
   scheduledSessions,
   studentGoals,
   trainingPlans,

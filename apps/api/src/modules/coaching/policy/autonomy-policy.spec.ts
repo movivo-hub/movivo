@@ -7,6 +7,7 @@ import {
   autonomyPolicyFrom,
   evaluateAction,
   hasAutoRelease,
+  isProtocolChange,
   type PolicyContext,
 } from './autonomy-policy';
 
@@ -432,5 +433,28 @@ describe('protocolo de suplementação da prova (PUBLISH_RACE_FUELING)', () => {
       policy,
     );
     expect(result.verdict).toBe('BLOCK');
+  });
+});
+
+describe('isProtocolChange', () => {
+  const planId = '11111111-1111-4111-8111-111111111111';
+
+  it('publicação de plano e ajustes de volume, energia e refeição mudam o protocolo', () => {
+    expect(isProtocolChange({ type: 'PUBLISH_TRAINING_PLAN', planId })).toBe(true);
+    expect(isProtocolChange(volume(-10))).toBe(true);
+    expect(isProtocolChange({ type: 'ADJUST_ENERGY_TARGET', deltaKcal: -200 })).toBe(true);
+    expect(
+      isProtocolChange({
+        type: 'ADJUST_MEAL_GUIDANCE',
+        slot: 'BREAKFAST',
+        guidance: 'Inclua uma fonte de proteína.',
+        examples: ['Ovos mexidos'],
+      }),
+    ).toBe(true);
+  });
+
+  it('reagendar a semana e mandar mensagem não mudam o protocolo', () => {
+    expect(isProtocolChange(reschedule([]))).toBe(false);
+    expect(isProtocolChange(safetyMessage)).toBe(false);
   });
 });

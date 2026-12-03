@@ -204,6 +204,11 @@ export const fakeRunner = {
             ],
             reviewAfterWeeks: 6,
             openQuestions: [],
+            sessionPlan: {
+              weekly: 3,
+              byModality: [{ modality: 'STRENGTH', sessions: 3 }],
+              reason: 'Três sessões de força por semana cabem na disponibilidade declarada.',
+            },
           },
           milestones: [
             {
