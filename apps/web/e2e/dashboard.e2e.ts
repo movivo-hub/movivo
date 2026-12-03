@@ -2,13 +2,19 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 
+test.beforeEach(async ({ page }) => {
+  await page.addLocatorHandler(page.getByRole('region', { name: 'Aviso de cookies' }), (banner) =>
+    banner.getByRole('button', { name: 'Rejeitar opcionais' }).click(),
+  );
+});
+
 async function login(page: Page) {
   await page.goto('/entrar');
   await page.getByLabel('E-mail corporativo').fill('profissional@movivo.test');
   await page.getByLabel('Senha').fill('senha-segura');
   await page.getByRole('button', { name: 'Acessar' }).click();
   await expect(page).toHaveURL(/\/dashboard\/fila$/);
-  await expect(page.getByRole('heading', { name: 'Fila de exceções' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Fila do Profissional' })).toBeVisible();
 }
 
 test('protege a rota e cria sessão somente em cookies httpOnly', async ({
@@ -35,8 +41,10 @@ test('protege a rota e cria sessão somente em cookies httpOnly', async ({
   expect(await page.evaluate(() => document.cookie)).not.toContain('movivo_bff_');
 });
 
-test('lista os casos da fila de exceções do conselho', async ({ page }) => {
+test('lista os sinais de segurança nos Alertas do conselho', async ({ page }) => {
   await login(page);
+  await page.goto('/dashboard/alertas');
+  await expect(page.getByRole('heading', { name: 'Alertas' })).toBeVisible();
   const list = page.getByRole('list').filter({ hasText: 'Maria Teste' });
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expect(list).toContainText('Sinal de segurança');
