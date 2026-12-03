@@ -36,7 +36,7 @@ rotas e schemas de validação em produção, sem edição manual de exemplos de
 `.trim();
 
 export function setupSwagger(app: INestApplication, config: AppConfigService): string | undefined {
-  if (config.isProduction) return undefined;
+  if (config.appEnv !== 'local') return undefined;
 
   const documentBuilder = new DocumentBuilder()
     .setTitle('MOVIVO API')
