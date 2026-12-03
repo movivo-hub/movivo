@@ -1,0 +1,32 @@
+name: Movivo - Preparar ambiente
+description: Instala o pnpm e o Node da versão do .nvmrc, e as dependências travadas pelo lockfile.
+
+inputs:
+  instalar:
+    description: Instala as dependências do monorepo (pnpm install --frozen-lockfile).
+    default: 'true'
+  compilar-shared:
+    description: Compila o pacote @movivo/shared, que a API e o site consomem já compilado.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Node (versão do .nvmrc)
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    - name: Instalar dependências
+      if: inputs.instalar == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Compilar @movivo/shared
+      if: inputs.compilar-shared == 'true'
+      shell: bash
+      run: pnpm --filter @movivo/shared run build

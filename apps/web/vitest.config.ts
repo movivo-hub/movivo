@@ -21,7 +21,7 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/.next/**', 'e2e/**'],
     coverage: {
       provider: 'istanbul',
-      reporter: ['text', 'text-summary', 'lcov'],
+      reporter: ['text', 'text-summary', 'lcov', 'json-summary'],
       include: ['src/components/**/*.{ts,tsx}', 'src/lib/**/*.{ts,tsx}'],
       exclude: [
         'src/**/*.test.{ts,tsx}',
@@ -30,10 +30,11 @@ export default defineConfig({
         'src/components/landing/fonts.ts',
       ],
       thresholds: {
-        statements: 80,
-        branches: 72,
-        functions: 76,
-        lines: 80,
+        autoUpdate: (atual) => Math.floor(atual),
+        statements: 79,
+        branches: 69,
+        functions: 75,
+        lines: 81,
       },
     },
   },

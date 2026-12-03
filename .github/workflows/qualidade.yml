@@ -1,0 +1,90 @@
+name: Movivo - Qualidade
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  codigo:
+    name: Movivo - Lint, formatação e código sem uso
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente
+        uses: ./.github/actions/preparar
+
+      - name: Lint (ESLint, zero avisos)
+        run: pnpm run lint
+
+      - name: Formatação (Prettier)
+        run: pnpm run format:check
+
+      - name: Código, exports e dependências sem uso (knip)
+        run: pnpm run knip
+
+  tipos:
+    name: Movivo - Tipos e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente
+        uses: ./.github/actions/preparar
+
+      - name: Tipos (TypeScript)
+        run: pnpm run typecheck
+
+      - name: Build (api, web e shared)
+        run: pnpm run build
+
+  infra:
+    name: Movivo - Infraestrutura e workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente
+        uses: ./.github/actions/preparar
+        with:
+          instalar: 'false'
+
+      - name: Workflows do GitHub Actions (actionlint)
+        env:
+          VERSAO: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          arquivo="actionlint_${VERSAO}_linux_amd64.tar.gz"
+          curl -sSfLo "$arquivo" "https://github.com/rhysd/actionlint/releases/download/v${VERSAO}/${arquivo}"
+          echo "${SHA256}  ${arquivo}" | sha256sum --check --strict
+          tar -xzf "$arquivo" actionlint
+          ./actionlint -color
+
+      - name: Configuração da base de conhecimento
+        run: pnpm run infra:knowledge:verify
+
+      - name: Logs do Nginx sem segredo
+        run: python3 scripts/verify-nginx-logs.py
+
+      - name: Troca de chaves dos fornecedores
+        run: python3 scripts/verify-provider-secret-update.py
+
+      - name: Build do site sem segredo do servidor
+        run: node scripts/build-web.test.mjs
+
+      - name: Limpeza de imagens Docker da VPS
+        run: bash infra/vps/maintenance/movivo-docker-prune.test.sh
