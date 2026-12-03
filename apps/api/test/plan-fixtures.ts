@@ -193,6 +193,8 @@ function preferencesFake(input: PreferencesFakeInput) {
   };
 }
 
+export const FOOD_ACK_COMMENT = 'Boa combinação para o almoço, siga assim no resto do dia.';
+
 export const fakeRunner = {
   async run(
     task: { id: string },
@@ -385,6 +387,9 @@ export const fakeRunner = {
           needsClarification: items.length ? null : 'O que você comeu?',
         },
       };
+    }
+    if (task.id === 'nutrition.ack_food_log') {
+      return { ...base, output: { comment: FOOD_ACK_COMMENT } };
     }
     if (task.id === 'nutrition.resolve_food') {
       const { items } = input as FoodResolveInput;

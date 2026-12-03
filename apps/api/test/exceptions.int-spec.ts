@@ -474,7 +474,7 @@ describe('sinais de segurança', () => {
     expect(resolved).toMatchObject({ status: 'RESOLVED', resolvedBy: actors.CRM.userId });
   });
 
-  it('sinal clínico: o ADMIN sem CRM ativo vê o caso, mas não encerra o sinal', async () => {
+  it('sinal clínico: o ADMIN encerra mesmo sem CRM; o profissional de outro conselho não', async () => {
     const userId = await studentWithPlan();
     await app
       .get(SafetyService)
@@ -491,8 +491,13 @@ describe('sinais de segurança', () => {
     );
     expect((await exceptions.list(actors.ADMIN, {})).some((c) => c.id === row?.id)).toBe(true);
     await expect(
-      exceptions.resolve(actors.ADMIN, row?.id ?? '', 'tentando encerrar'),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+      exceptions.resolve(actors.CREF, row?.id ?? '', 'tentando encerrar'),
+    ).rejects.toThrow();
+    await exceptions.resolve(actors.ADMIN, row?.id ?? '', 'Encerrado pelo fundador.');
+    const [event] = await db.runAsSystem((tx) =>
+      tx.select().from(safetyEvents).where(eq(safetyEvents.userId, userId)),
+    );
+    expect(event).toMatchObject({ status: 'RESOLVED', resolvedBy: actors.ADMIN.userId });
   });
 
   it('dor forte em treino é do profissional de Educação Física, não do médico', async () => {

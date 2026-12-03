@@ -246,15 +246,25 @@ describe('check-in adaptativo', () => {
     await expect(checkInService.answer(userId, first.id, { pain: false }, LATER)).rejects.toThrow(
       /falta responder/,
     );
+    const answers: Record<string, number | boolean | string> = {};
+    for (const question of first.questions) {
+      if (question.showIf) continue;
+      if (question.type === 'SCALE_1_5') answers[question.key] = 3;
+      if (question.type === 'YES_NO') answers[question.key] = false;
+      if (question.type === 'CHOICE' && question.options?.[0]) {
+        answers[question.key] = question.options[0];
+      }
+    }
     await checkInService.answer(
       userId,
       first.id,
       {
+        ...answers,
         pain: true,
         pain_where: 'Joelho',
         energy: 4,
         sleep: 3,
-        food_difficulty: 'Dá trabalho',
+        ...(keys.includes('food_difficulty') ? { food_difficulty: 'Dá trabalho' } : {}),
         weight_kg: 81.5,
       },
       LATER,

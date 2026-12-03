@@ -25,7 +25,7 @@ import {
 } from '../src/core/database/schema';
 import { TenantDatabase } from '../src/core/database/tenant-database.service';
 import { ConversationOrchestrator } from '../src/modules/conversation/orchestrator.service';
-import { createStudent, fakeRunner } from './plan-fixtures';
+import { createStudent, fakeRunner, FOOD_ACK_COMMENT } from './plan-fixtures';
 import { generatePublished } from './plan-publication';
 
 let app: INestApplication;
@@ -131,8 +131,7 @@ describe('pouco tempo hoje', () => {
 });
 
 describe('troca de exercício', () => {
-  it('troca o exercício citado na próxima sessão e responde com o novo nome', async () => {
-    const userId = await studentWithPlan();
+  async function firstExercise(userId: string): Promise<string> {
     const [session] = await db.runAsSystem((tx) =>
       tx
         .select({ content: planSessions.content })
@@ -143,25 +142,58 @@ describe('troca de exercício', () => {
     const content = session?.content;
     const name = content?.modality === 'STRENGTH' ? (content.exercises[0]?.name ?? '') : '';
     expect(name).not.toBe('');
+    return name;
+  }
+
+  it('só no próximo treino: orienta a troca e mantém o protocolo', async () => {
+    const userId = await studentWithPlan();
+    const name = await firstExercise(userId);
     const asked = await say(userId, `Troca ${name.toLowerCase()}, não tenho esse equipamento`);
     expect(asked.status).toBe('ASKED');
     const result = await say(userId, 'Só no próximo treino');
-    expect(result.status).toBe('EXECUTED');
-    expect(result.reply).toBeTruthy();
+    expect(result.status).toBe('INFORMED');
+    expect(result.reply).toContain(name);
+    expect(result.reply).toMatch(/protocolo continua como está/);
+    expect(await firstExercise(userId)).toBe(name);
+  });
+
+  it('no protocolo: a troca entra na fila do profissional com liberação automática', async () => {
+    const userId = await studentWithPlan();
+    const name = await firstExercise(userId);
+    const asked = await say(userId, `Troca ${name.toLowerCase()}, não tenho esse equipamento`);
+    expect(asked.status).toBe('ASKED');
+    const result = await say(userId, 'No protocolo todo');
+    expect(result.status).toBe('ESCALATED');
+    expect(result.reply).toContain(name);
+    const [proposal] = await db.runAsSystem((tx) =>
+      tx
+        .select({ actionType: coachingProposals.actionType, status: coachingProposals.status })
+        .from(coachingProposals)
+        .where(
+          and(
+            eq(coachingProposals.userId, userId),
+            eq(coachingProposals.actionType, 'SUBSTITUTE_EXERCISE'),
+          ),
+        ),
+    );
+    expect(proposal).toMatchObject({ status: 'PENDING' });
   });
 });
 
 describe('registro alimentar por texto', () => {
-  it('gera rascunho sem contar nada e manda o link para confirmar', async () => {
+  it('conta no diário e responde com as calorias e os macros da refeição', async () => {
     const userId = await studentWithPlan();
     const result = await say(userId, 'Almocei arroz e feijão');
     expect(result.status).toBe('INFORMED');
-    expect(result.reply).toMatch(/https?:\/\//);
+    expect(result.reply).toMatch(/Registrei seu almoço/);
+    expect(result.reply).toMatch(/Calorias: \d+ kcal/);
+    expect(result.reply).toMatch(/Proteínas: \d+ g/);
+    expect(result.reply).toContain(FOOD_ACK_COMMENT);
     const logs = await db.runAsSystem((tx) =>
       tx.select().from(foodLogs).where(eq(foodLogs.userId, userId)),
     );
     expect(logs.length).toBeGreaterThan(0);
-    expect(logs.every((l) => !l.confirmed)).toBe(true);
+    expect(logs.every((l) => l.confirmed)).toBe(true);
   });
 });
 
@@ -213,6 +245,8 @@ describe('idempotência e auditoria', () => {
       tx
         .select({
           verdict: coachingDecisions.verdict,
+          decidedBy: coachingDecisions.decidedBy,
+          staffId: coachingDecisions.staffId,
           policy: coachingDecisions.policyVersionId,
           proposalId: coachingProposals.id,
           executionId: decisionExecutions.id,
@@ -222,11 +256,12 @@ describe('idempotência e auditoria', () => {
         .leftJoin(decisionExecutions, eq(decisionExecutions.decisionId, coachingDecisions.id))
         .where(and(eq(coachingDecisions.userId, userId), eq(coachingDecisions.verdict, 'EXECUTE'))),
     );
-    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((row) => row.decidedBy === 'POLICY_ENGINE')).toBe(true);
     for (const row of rows) {
       expect(row.proposalId).toBeTruthy();
-      expect(row.policy).toBeTruthy();
       expect(row.executionId).toBeTruthy();
+      if (row.decidedBy === 'POLICY_ENGINE') expect(row.policy).toBeTruthy();
+      if (row.decidedBy === 'STAFF') expect(row.staffId).toBeTruthy();
     }
   });
 });

@@ -4,7 +4,7 @@ import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { exampleParameters, methodologyDomainSpec } from '@movivo/shared';
 
@@ -189,6 +189,9 @@ describe('estúdio de metodologia', () => {
     expect(await studio.diff(v2Draft.id)).toEqual([]);
     await expect(studio.publish(v2Draft.id, staffId)).rejects.toThrow('passou nos testes');
 
+    const tasksUsing = vi
+      .spyOn(app.get(AgentTaskRegistry), 'tasksUsing')
+      .mockReturnValue(['teste.recuperacao']);
     evaluationPasses = false;
     await studio.startTest(v2Draft.id, staffId, 5);
     const failed = await settled(v2Draft.id);
@@ -202,7 +205,8 @@ describe('estúdio de metodologia', () => {
       state: 'FINISHED',
       outcome: { passed: true },
     });
-    expect(evaluated).toContain('teste.recuperacao');
+    expect(evaluated).toEqual(['teste.recuperacao']);
+    tasksUsing.mockRestore();
     await studio.publish(v2Draft.id, staffId);
     const versions = await studio.listDocuments(DOMAIN);
     expect(versions.map((v) => [v.version, v.status])).toEqual([
