@@ -120,13 +120,12 @@ describe('pouco tempo hoje', () => {
     );
     const result = await say(userId, 'Hoje só tenho 20 minutos');
     expect(result.status).toBe('EXECUTED');
-    const [after] = await db.runAsSystem((tx) =>
-      tx
-        .select()
-        .from(scheduledSessions)
-        .where(eq(scheduledSessions.id, first?.id ?? '')),
+    const sessions = await db.runAsSystem((tx) =>
+      tx.select().from(scheduledSessions).where(eq(scheduledSessions.userId, userId)),
     );
-    expect(after?.adjustment).toBeTruthy();
+    const adjusted = sessions.filter((session) => session.adjustment);
+    expect(adjusted).toHaveLength(1);
+    expect(adjusted[0]?.scheduledOn).toBe('2026-11-04');
   });
 });
 
