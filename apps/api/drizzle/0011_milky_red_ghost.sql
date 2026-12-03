@@ -1,4 +1,3 @@
--- Sprint 5: schema-base do painel CREF, check-in cifrado, reengajamento e auditoria.
 CREATE TABLE "professional_assignments" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"professional_id" uuid NOT NULL,

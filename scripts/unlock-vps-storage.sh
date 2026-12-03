@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Chave mantida na estação do operador; viaja somente pelo stdin de SSH/cryptsetup.
 set -euo pipefail
 
 key_file="${MOVIVO_STORAGE_KEY_FILE:-$HOME/.local/share/movivo-security/production-recovery/storage-luks.key}"

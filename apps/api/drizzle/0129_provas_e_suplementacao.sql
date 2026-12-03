@@ -1,7 +1,3 @@
--- Provas do aluno (anamnese, WhatsApp ou equipe), avaliação de viabilidade da meta, protocolo de
--- suplementação da prova (na fila do nutricionista, liberado sozinho em 24 h) e os testes desse
--- protocolo nos treinos. Nova ação de coaching: PUBLISH_RACE_FUELING.
-
 CREATE TABLE "student_races" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,

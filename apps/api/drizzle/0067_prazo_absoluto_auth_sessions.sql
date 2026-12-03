@@ -1,5 +1,3 @@
--- Rotações antigas estendiam a validade. Recupera o primeiro prazo de cada família,
--- inclusive das gerações já revogadas, sem prorrogar nem apagar sessões.
 WITH deadlines AS (
   SELECT family_id, min(expires_at) AS expires_at
   FROM auth_sessions

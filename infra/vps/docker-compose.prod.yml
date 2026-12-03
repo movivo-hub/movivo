@@ -1,26 +1,3 @@
-# =============================================================================
-# MOVIVO — Stack de PRODUÇÃO (VPS Hostinger · Docker Compose)
-# =============================================================================
-# Dono: Henrique (Platform/SRE)
-#
-# Vive na VPS como /opt/movivo/compose.yml — quem copia é infra/vps/deploy.sh,
-# junto com api.env, nginx/ e os configs de infra/{postgres,pgbouncer,redis}.
-# Nunca edite a cópia da VPS à mão: edite aqui e rode o deploy de novo.
-#
-# Diferenças em relação ao docker-compose.yml de dev:
-#   · NENHUMA porta publicada, exceto a 443 do Nginx (só IPv4 — o Cloudflare
-#     fala com a origem pelo registro A). Postgres, Redis, PgBouncer e
-#     EvolutionAPI só existem na rede interna `movivo-net`.
-#   · Segredos vêm de /opt/movivo/secrets (gerados NA VPS por
-#     gen-prod-secrets.sh — nunca os do dev; chaves externas são provisionadas separadamente).
-#   · API e web são imagens versionadas (tag = SHA curto do commit), nunca build
-#     local. `MOVIVO_VERSION` vem do .env que o deploy grava ao lado deste arquivo.
-#   · A migração é um serviço one-shot (profile `migrate`): o deploy roda
-#     `docker compose run --rm migrate` ANTES de trocar a API.
-#
-# Orçamento de memória (KVM 2 = 8 GB + 4 GB swap): soma dos limites ≈ 6,6 GB.
-# =============================================================================
-
 name: movivo
 
 x-common: &common
@@ -28,15 +5,10 @@ x-common: &common
   networks: [movivo-net]
   security_opt:
     - no-new-privileges:true
-  # Rotação de log vem do daemon (/etc/docker/daemon.json: driver `local`,
-  # 5 × 20 MB por container — ver bootstrap.sh).
 
 x-api-image: &api-image ghcr.io/movivo-hub/movivo-api:${MOVIVO_VERSION:?defina MOVIVO_VERSION no .env}
 
 services:
-  # ===========================================================================
-  # Dados — PostgreSQL 17 + PGVector, PgBouncer, Redis (master/replica/sentinel)
-  # ===========================================================================
   postgres:
     <<: *common
     image: pgvector/pgvector:pg17
@@ -117,8 +89,6 @@ services:
 
   redis-master:
     <<: *common
-    # Linha 8.10 (a mesma que o CI testa), patch mais recente — acima do mínimo
-    # exigido pela CVE-2025-49844 (RediShell). Nunca rebaixar.
     image: redis:8.10.2-alpine
     container_name: movivo-redis-master
     command:
@@ -229,11 +199,6 @@ services:
           cpus: '0.15'
           memory: 96M
 
-  # ===========================================================================
-  # WhatsApp — EvolutionAPI (decisão do 1º deploy: canal de produção, número
-  # dedicado). Postgres próprio, isolado do `movivo`. Sem porta publicada: o
-  # painel CREF fala com ela pela API, e o QR Code é lido pelo dashboard.
-  # ===========================================================================
   evolution-postgres:
     <<: *common
     image: postgres:18-alpine
@@ -304,11 +269,6 @@ services:
           cpus: '0.75'
           memory: 768M
 
-  # ===========================================================================
-  # Aplicação
-  # ===========================================================================
-  # One-shot: aplica as migrações e reconcilia os grants de `movivo_app`.
-  # Único serviço que recebe a senha do `movivo_migrator` (menor privilégio).
   migrate:
     image: *api-image
     container_name: movivo-migrate
@@ -329,7 +289,6 @@ services:
       MIGRATION_DATABASE_PORT: '5432'
       MIGRATION_DATABASE_USER: movivo_migrator
       MIGRATION_DATABASE_PASSWORD_FILE: /run/secrets/postgres_migrator_password
-      # Somente runtime: migração criptografa destinos de links já existentes.
       PGCRYPTO_KEY_FILE: /run/secrets/pgcrypto_key
     secrets:
       - postgres_migrator_password
@@ -363,8 +322,6 @@ services:
       - anthropic_api_key
       - groq_api_key
     volumes:
-      # Fotos de perfil (AVATAR_UPLOAD_DIR=./uploads/avatars, cwd /app/apps/api).
-      # Dono uid 1000 no host = usuário `node` da imagem.
       - /opt/movivo/uploads:/app/apps/api/uploads
     stop_grace_period: 30s
     deploy:
@@ -379,7 +336,6 @@ services:
     container_name: movivo-web
     environment:
       NODE_ENV: production
-      # BFF do dashboard fala com a API pela rede interna, sem sair para o Cloudflare.
       MOVIVO_API_URL: http://api:3001/api/v1
     deploy:
       resources:
@@ -387,9 +343,6 @@ services:
           cpus: '0.75'
           memory: 512M
 
-  # ===========================================================================
-  # Borda — Nginx termina o TLS do Cloudflare (Origin Certificate, Full strict)
-  # ===========================================================================
   nginx:
     <<: *common
     image: nginx:1.30.5-alpine
@@ -401,8 +354,6 @@ services:
       api-tls: { condition: service_healthy }
       web-tls: { condition: service_healthy }
     ports:
-      # Só IPv4: o firewall da Hostinger limita a 443 às faixas IPv4 do
-      # Cloudflare; publicar em [::] abriria a origem por IPv6 fora desse filtro.
       - '0.0.0.0:443:443'
     volumes:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
@@ -426,7 +377,6 @@ services:
           cpus: '0.50'
           memory: 128M
 
-# ─────────────────────────────────────────────────────────────────────────────
 networks:
   movivo-net:
     name: movivo-net
@@ -444,10 +394,6 @@ volumes:
   evolution-instances:
     name: movivo-evolution-instances
 
-# Arquivos em /opt/movivo/secrets (dono deploy, diretório 700). Os internos são
-# gerados por gen-prod-secrets.sh; chaves de API externas são provisionadas
-# em produção ou fornecidas por PRODUCTION_SECRETS_DIR explícito. Todo secret declarado aqui PRECISA existir (o Compose
-# recusa subir com arquivo ausente).
 secrets:
   postgres_superuser_password: { file: ./secrets/postgres_superuser_password }
   postgres_app_password: { file: ./secrets/postgres_app_password }

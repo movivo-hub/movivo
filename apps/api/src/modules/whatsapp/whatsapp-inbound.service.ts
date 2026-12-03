@@ -323,7 +323,7 @@ export class WhatsappInboundService {
     correlationId: string,
   ): Promise<string | null> {
     const audio = message.audio;
-    /* v8 ignore next 3 -- defensivo: `normalizedInboundSchema` garante text XOR audio. */
+    /* v8 ignore next 3 */
     if (!audio) return null;
 
     const maxDuration = this.config.audioTranscription.maxDurationSeconds;

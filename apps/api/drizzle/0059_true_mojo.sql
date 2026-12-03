@@ -18,10 +18,6 @@ CREATE TABLE "staff" (
 	CONSTRAINT "staff_phone_number_unique" UNIQUE("phone_number")
 );
 --> statement-breakpoint
--- Backfill: contas internas (role != 'USER') hoje vivem em `users` — move para `staff`
--- preservando o MESMO `id`, para que toda FK que já aponta para esse id (professional_id,
--- created_by, actor_id, etc.) continue válida sem precisar reescrever uma linha sequer.
--- Em produção este SELECT não retorna nenhuma linha (0 contas internas até aqui).
 INSERT INTO "staff" (
   "id", "email", "phone_number", "name", "avatar_path", "password_hash",
   "role", "status", "cref_number", "cref_region", "cref_active", "created_at", "updated_at"
@@ -33,13 +29,6 @@ SELECT
 FROM "users"
 WHERE "role" <> 'USER';
 --> statement-breakpoint
--- Numa base nova, todas as migrações pendentes rodam numa ÚNICA transação (drizzle-orm
--- envolve o lote inteiro em `session.transaction`). A migração 0025 insere o quadro
--- societário e deixa `trg_partners_share_total` (CONSTRAINT TRIGGER ... DEFERRABLE
--- INITIALLY DEFERRED) pendente até o commit — o que bloqueia qualquer ALTER TABLE em
--- "partners" dentro da mesma transação ("cannot ALTER TABLE ... because it has pending
--- trigger events", 55006). Forçar o disparo agora (a soma já fecha em 10.000 bps) limpa
--- a pendência antes do DROP/ADD CONSTRAINT de "partners" logo abaixo.
 SET CONSTRAINTS "trg_partners_share_total" IMMEDIATE;
 --> statement-breakpoint
 ALTER TABLE "protocols" DROP CONSTRAINT "protocols_professional_id_users_id_fk";
@@ -103,8 +92,6 @@ ALTER TABLE "ai_forbidden_topics" ADD CONSTRAINT "ai_forbidden_topics_created_by
 ALTER TABLE "ai_forbidden_topics" ADD CONSTRAINT "ai_forbidden_topics_approved_by_staff_id_fk" FOREIGN KEY ("approved_by") REFERENCES "public"."staff"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exercise_catalog_entries" ADD CONSTRAINT "exercise_catalog_entries_created_by_staff_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."staff"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "protocol_substitution_requests" ADD CONSTRAINT "protocol_substitution_requests_decided_by_staff_id_fk" FOREIGN KEY ("decided_by") REFERENCES "public"."staff"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
--- As FKs que apontavam para essas linhas em "users" já foram repontadas para "staff"
--- acima (mesmo id) — seguro remover a duplicata da tabela antiga agora.
 DELETE FROM "users" WHERE "role" <> 'USER';--> statement-breakpoint
 ALTER TABLE "users" DROP COLUMN "password_hash";--> statement-breakpoint
 ALTER TABLE "users" DROP COLUMN "cref_number";--> statement-breakpoint

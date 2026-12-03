@@ -1,6 +1,3 @@
--- Arquivamento do legado: cópia fiel (CTAS) de cada tabela com dado de aluno ou prova profissional,
--- guardada por 5 anos em tabelas `legacy_*_archive` somente leitura (RLS FORCE + triggers).
--- O corte (DROP) vem logo depois, na mesma transação do migrador.
 CREATE TABLE "legacy_protocols_archive" AS TABLE "protocols";
 --> statement-breakpoint
 CREATE TABLE "legacy_protocol_versions_archive" AS TABLE "protocol_versions";

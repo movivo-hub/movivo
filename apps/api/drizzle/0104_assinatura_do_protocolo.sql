@@ -1,6 +1,3 @@
--- Assinatura do protocolo: quem liberou, quando, e o SHA-256 do conteúdo liberado. Prova, meses
--- depois, que o entregue é o que o profissional assinou. Liberação automática (janela vencida)
--- não é assinatura: as três colunas ficam nulas.
 ALTER TABLE "training_plans" ADD COLUMN "signed_by" uuid;--> statement-breakpoint
 ALTER TABLE "training_plans" ADD COLUMN "signed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "training_plans" ADD COLUMN "signature_hash" varchar(64);--> statement-breakpoint

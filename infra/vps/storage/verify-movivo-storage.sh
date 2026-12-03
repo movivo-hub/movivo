@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Evidência somente de leitura: dados vivos montados sobre o LUKS e boot fail-closed.
 set -euo pipefail
 
 mapper=/dev/mapper/movivo_data

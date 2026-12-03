@@ -1,12 +1,3 @@
-# Movivo - CI: roda em todo PR para a main, em todo push na main e sob demanda.
-#
-#   Qualidade ──┐
-#               ├──> Testes ──> Resultado
-#   Segurança ──┘
-#
-# "Movivo - Resultado" é o único check exigido pela proteção da main: ele só fica
-# verde quando todas as etapas acima passaram.
-
 name: Movivo - CI
 
 on:

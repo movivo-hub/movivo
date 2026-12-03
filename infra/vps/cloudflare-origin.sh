@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# MOVIVO — Certificado de origem do Cloudflare + SSL Full (strict)
-# =============================================================================
-# Dono: Henrique (Platform/SRE)
-#
-# Roda no Mac. Faz, nesta ordem:
-#   1. Gera a chave privada e o CSR NA VPS — a chave nunca sai de lá.
-#   2. Pede ao Cloudflare um Origin CA Certificate (RSA, 15 anos) para
-#      movivo.com.br + *.movivo.com.br e grava o .pem na VPS.
-#   3. Com --strict: liga SSL "Full (strict)" e "Always Use HTTPS" na zona.
-#      Só faça isso com o Nginx já servindo o certificado (o deploy.sh chama).
-#
-# Idempotente: se a VPS já tem certificado válido por mais de 30 dias, o passo
-# 1–2 é pulado (use --renew para forçar um novo).
-#
-# Token: Keychain (serviço cloudflare-api-token, conta movivo) ou
-# CLOUDFLARE_API_TOKEN. Escopo mínimo, só na zona movivo.com.br:
-#   Zone · SSL and Certificates · Edit / Zone · Zone Settings · Edit / Zone · Zone · Read
-#   security add-generic-password -U -s cloudflare-api-token -a movivo -w
-# =============================================================================
 set -euo pipefail
 
 VPS="${VPS:-deploy@187.127.40.87}"
@@ -44,7 +24,6 @@ fi
 cf() {
   curl -sS --max-time 30 -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" "$@"
 }
-# Aborta com as mensagens de erro do Cloudflare (nunca com o token).
 cf_ok() {
   python3 -c '
 import sys, json
@@ -84,7 +63,6 @@ print(json.dumps({"csr": os.environ["CSR"],
 
   printf '%s\n' "$cert" | ssh "$VPS" "set -e; umask 077
     cat > ${CERT_DIR}/origin.pem.new
-    # Só troca o par se o certificado bater com a chave gerada agora.
     [ \"\$(openssl x509 -noout -pubkey -in ${CERT_DIR}/origin.pem.new)\" = \
       \"\$(openssl pkey -pubout -in ${CERT_DIR}/origin.key.new)\" ]
     mv ${CERT_DIR}/origin.key.new ${CERT_DIR}/origin.key

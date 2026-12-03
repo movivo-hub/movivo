@@ -1,7 +1,3 @@
--- Marketing → Calendário editorial: posts planejados por rede, perfis da marca, números mensais
--- de cada rede e biblioteca de mídia. A plataforma não publica sozinha nesta fase: o post é
--- publicado no app da rede e o link volta para cá.
-
 CREATE TABLE "social_posts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"title" text NOT NULL,
@@ -33,7 +29,6 @@ CREATE TABLE "social_profiles" (
 	"notes" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );--> statement-breakpoint
--- As 6 redes da MOVIVO já existem (sem conteúdo ainda); o @ e o link são preenchidos na tela.
 INSERT INTO "social_profiles" ("network") VALUES
 	('INSTAGRAM'), ('TIKTOK'), ('YOUTUBE'), ('LINKEDIN'), ('X'), ('GITHUB')
 ON CONFLICT ("network") DO NOTHING;--> statement-breakpoint
@@ -66,7 +61,6 @@ CREATE TABLE "social_media_assets" (
 );--> statement-breakpoint
 ALTER TABLE "social_media_assets" ADD CONSTRAINT "social_media_assets_uploaded_by_staff_id_fk" FOREIGN KEY ("uploaded_by") REFERENCES "public"."staff"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 
--- Arquivo de marketing (não é dado pessoal): bytes sem cifra, apagados junto com a mídia.
 CREATE TABLE "social_media_blobs" (
 	"asset_id" uuid PRIMARY KEY NOT NULL,
 	"payload" bytea NOT NULL

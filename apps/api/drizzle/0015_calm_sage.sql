@@ -1,6 +1,3 @@
--- Assinaturas de protocolo sempre apontam para uma identidade real; a elegibilidade
--- CREF e a atribuição ativa continuam validadas pela função fail-closed da aplicação.
--- Primeiro, remapeia o identificador legado para o CREF real atualmente atribuído.
 UPDATE "protocols" AS protocol
 SET "professional_id" = assignment."professional_id", "updated_at" = now()
 FROM "professional_assignments" AS assignment
@@ -24,8 +21,6 @@ WHERE protocol."professional_id" IS NOT NULL
   AND professional."role" = 'PROFESSIONAL'
   AND professional."cref_active" = true;
 --> statement-breakpoint
--- Sem vínculo CREF válido, a migração invalida a assinatura órfã e exige revisão
--- humana. Nenhum protocolo ACTIVE permanece atribuído a uma identidade inexistente.
 UPDATE "protocols" AS protocol
 SET "professional_id" = NULL,
     "signed_at" = NULL,

@@ -53,10 +53,6 @@ ALTER TABLE "model_pricing" ADD CONSTRAINT "model_pricing_created_by_users_id_fk
 CREATE INDEX "idx_user_status_transitions_to_status" ON "user_status_transitions" USING btree ("to_status","occurred_at");--> statement-breakpoint
 CREATE INDEX "idx_user_status_transitions_user" ON "user_status_transitions" USING btree ("user_id","occurred_at");--> statement-breakpoint
 CREATE INDEX "idx_expenses_occurred_on" ON "expenses" USING btree ("occurred_on");--> statement-breakpoint
--- Semente de `model_pricing` com EXATAMENTE os precos da constante versionada da
--- TASK-7.2.3 (USD por 1k tokens x 100 = centavos de USD por 1k tokens). `valid_from`
--- retroativo cobre todo job ja gravado: a troca de fonte nao pode mudar o numero
--- apurado da Sprint 7 (teste de nao-regressao da TASK-8.4.3).
 INSERT INTO "model_pricing" ("model", "input_price_per_1k_cents", "output_price_per_1k_cents", "currency", "valid_from")
 VALUES
   ('gpt-4.1', 0.2, 0.8, 'USD', '2020-01-01'),

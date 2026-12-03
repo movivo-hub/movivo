@@ -1,4 +1,3 @@
--- Fotos da reavaliação de ciclo: quatro posições, conteúdo cifrado, presas ao consentimento das fotos.
 CREATE TABLE "cycle_reassessment_photos" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "user_id" uuid NOT NULL,

@@ -517,7 +517,7 @@ function DashboardNavigation({
 
 function PulsoMark({ className }: { className?: string }) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- SVG estático de marca, sem otimização de imagem necessária.
+    // eslint-disable-next-line @next/next/no-img-element
     <img
       src="/brand/movivo-symbol.svg"
       alt="MOVIVO"

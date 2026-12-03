@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Monta apenas um LUKS já desbloqueado. Sem chave no host ou fallback em disco aberto.
 set -euo pipefail
 
 [[ "$(id -u)" == 0 ]] || { echo 'Execute como root.' >&2; exit 1; }

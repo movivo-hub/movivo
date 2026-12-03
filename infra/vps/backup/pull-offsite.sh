@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# MOVIVO — Puxa as cópias semanais cifradas da VPS para fora do provedor
-# =============================================================================
-# Dono: Henrique (Platform/SRE) · rodar na máquina de um fundador (Mac), NÃO na VPS.
-#
-# Cópia isolada sem custo: a máquina puxa (a VPS não tem credencial para empurrar
-# para lugar nenhum). Só trafegam os .enc de weekly/; as chaves de decifragem NÃO
-# vão junto — ficam no Keychain (movivo-backup-encryption-key / movivo-pgcrypto-key).
-# Retenção igual à da VPS (35 dias) para não estender o prazo de guarda do dado
-# pessoal (LGPD; ver Política de Privacidade, "prazo de backup").
-#
-# Uso:  infra/vps/backup/pull-offsite.sh [-n]      (-n = só mostra o que faria)
-#       DEST=/Volumes/Cofre/movivo infra/vps/backup/pull-offsite.sh
-# =============================================================================
 set -euo pipefail
 
 VPS="${VPS:-deploy@187.127.40.87}"

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Verifica o contrato operacional da Base de Conhecimento sem carregar (`source`)
-# nenhum arquivo .env. O modo `runtime` acrescenta I/O real no stack Docker local.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -33,8 +31,6 @@ check() {
   fi
 }
 
-# Ambiente do processo tem precedência. O parser abaixo aceita somente `CHAVE=valor`
-# literal e nunca executa o conteúdo do arquivo, evitando command injection no verificador.
 env_value() {
   local key="$1" fallback="$2" value
   if value="$(printenv "$key" 2>/dev/null)"; then

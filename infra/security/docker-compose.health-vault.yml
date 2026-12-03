@@ -1,5 +1,3 @@
-# Vault externo provisionado com TLS válido e ACL mínima (encrypt/decrypt).
-# Não inicia Vault em modo dev nem dá token root à aplicação.
 services:
   api:
     environment:

@@ -1,4 +1,3 @@
--- Reavaliação de fim de ciclo: link no dia do vencimento, respostas e análise (cifradas) e o próximo protocolo.
 CREATE TABLE "cycle_reassessments" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "user_id" uuid NOT NULL,

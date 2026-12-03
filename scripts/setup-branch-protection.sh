@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# Configura o repositório no GitHub: proteção da main, merge só por squash,
-# environment de produção e alertas do Dependabot. Idempotente: rodar de novo
-# converge para o mesmo estado.
-#
-# Exige `gh` autenticado com uma conta ADMIN do repositório (dona da organização
-# ou com papel Admin). Conta com "write" recebe 403/404.
-#
-# Uso:
-#   bash scripts/setup-branch-protection.sh
-#   REPO=movivo-hub/movivo bash scripts/setup-branch-protection.sh
-#   DRY_RUN=1 bash scripts/setup-branch-protection.sh   # só mostra o que seria aplicado
-#
-# Proteção da main ("Movivo - Proteção da main"):
-#   - mudança entra por PR, sem exigir aprovação de outra pessoa;
-#   - o check "Movivo - Resultado" do CI precisa estar verde e o PR atualizado;
-#   - conversas do PR precisam estar resolvidas;
-#   - merge só por squash (um commit por PR na main);
-#   - ninguém apaga a main nem faz force-push;
-#   - quem é Admin do repositório pode ignorar as regras quando precisar.
 set -euo pipefail
 
 REPO="${REPO:-movivo-hub/movivo}"

@@ -10,8 +10,6 @@ ALTER TABLE "subscriptions" ADD COLUMN "installment_count" integer;--> statement
 ALTER TABLE "subscriptions" ADD COLUMN "authorized_payment_count" integer;--> statement-breakpoint
 ALTER TABLE "subscriptions" ADD COLUMN "payment_attempt" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "subscriptions" ADD COLUMN "next_billing_at" timestamp with time zone;--> statement-breakpoint
--- Backfill não destrutivo: conserva o total histórico em `price_cents` e deriva apenas os
--- snapshots ausentes. O enum STRIPE permanece para registros fiscais legados.
 UPDATE "subscriptions"
 SET "total_price_cents" = "price_cents",
     "commitment_months" = CASE "plan"

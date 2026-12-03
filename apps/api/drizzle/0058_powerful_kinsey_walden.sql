@@ -1,5 +1,3 @@
--- Reaplica o backfill para linhas eventualmente inseridas por uma versão antiga durante
--- rolling deploy entre 0056 e este fechamento. O total histórico nunca é reprecificado.
 UPDATE "subscriptions"
 SET "total_price_cents" = COALESCE("total_price_cents", "price_cents"),
     "commitment_months" = COALESCE("commitment_months", CASE "plan"

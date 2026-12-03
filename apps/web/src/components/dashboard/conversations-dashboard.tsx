@@ -175,7 +175,7 @@ function Avatar({ studentId, label }: { studentId: string; label: string }) {
     <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-label font-semibold text-muted-foreground">
       <span aria-hidden="true">{initials(label)}</span>
       {failed ? null : (
-        // eslint-disable-next-line @next/next/no-img-element -- rota BFF same-origin com bytes de foto; sem otimização de imagem.
+        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={`/api/dashboard/conversations/${studentId}/photo`}
           alt=""
@@ -343,7 +343,7 @@ function MessageMedia({
   }
   return (
     <a href={src} target="_blank" rel="noopener noreferrer" className="block">
-      {/* eslint-disable-next-line @next/next/no-img-element -- rota BFF same-origin com bytes decifrados; sem otimização de imagem. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={src}
         alt={`Imagem enviada por ${senderLabel(message, studentLabel)}${

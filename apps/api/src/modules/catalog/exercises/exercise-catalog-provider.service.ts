@@ -31,9 +31,7 @@ function dbErrorFields(error: unknown): { err: string; cause?: string; code?: st
   };
 }
 
-/* v8 ignore start -- ramo sintético do `emitDecoratorMetadata` (design:paramtypes), não
- * lógica de aplicação: mesmo achado de `validation.service.ts`, independe de argumento
- * passado ao construtor. */
+/* v8 ignore start */
 @Injectable()
 /* v8 ignore stop */
 export class ExerciseCatalogProvider implements OnModuleInit, OnModuleDestroy {

@@ -1,6 +1,3 @@
-# Dependabot: PRs semanais (segunda, 6h de Brasília) de atualização. Os PRs passam
-# pelo mesmo Movivo - CI antes do merge.
-
 version: 2
 updates:
   - package-ecosystem: npm
@@ -20,14 +17,11 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
-      # vitest e os provedores de cobertura sobem juntos; separados, a cobertura quebra.
       vitest:
         patterns: [vitest, '@vitest/*']
     ignore:
-      # typescript-eslint exige typescript <6.1.
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
-      # Os tipos acompanham o runtime (Node 22).
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
 
@@ -46,7 +40,6 @@ updates:
       actions:
         patterns: ['*']
 
-  # Nunca aceitar bump que rebaixe o Redis abaixo do patch da CVE-2025-49844.
   - package-ecosystem: docker-compose
     directory: /
     schedule:

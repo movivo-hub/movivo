@@ -1,5 +1,3 @@
-# Override opt-in. Caminhos relativos ao PRIMEIRO Compose (-f), nunca a este arquivo.
-# Secret existente precisa estar preservado; não gera nem substitui chaves.
 services:
   api:
     environment:

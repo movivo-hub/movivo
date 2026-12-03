@@ -1,6 +1,3 @@
-# Roda dentro do Movivo - CI e também sozinho toda segunda às 6h (Brasília), para
-# acusar vulnerabilidade nova mesmo sem ninguém mexer no código.
-
 name: Movivo - Segurança
 
 on:

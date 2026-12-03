@@ -1,24 +1,8 @@
 #!/usr/bin/env bash
-# =============================================================================
-# MOVIVO — Verificação do ambiente local (Definição de Pronto da US-0.2)
-# =============================================================================
-# Dono: Henrique Matsuda (Platform/SRE) · US-0.2 / TASK-0.2.4
-#
-# Executa, contra o stack NO AR, todas as checagens que a DoD da US-0.2 exige —
-# incluindo o checklist de segurança de Sato. Existe para que "está verde" seja
-# um comando reproduzível por qualquer dev, e não um print colado num PR.
-#
-# Uso:  bash scripts/verify-infra.sh      (ou `pnpm run infra:verify`)
-# Saída: relatório linha a linha; exit 1 se QUALQUER checagem falhar.
-#
-# Roda em Git Bash (Windows), WSL, Linux e macOS.
-# =============================================================================
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Evita a conversão automática de caminho do Git Bash no Windows, que
-# transformaria "/run/secrets/..." em "C:/Program Files/Git/run/secrets/...".
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL='*'
 
@@ -31,7 +15,6 @@ red()   { printf '\033[31m%s\033[0m\n' "$1"; }
 
 section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
 
-# check <descrição> <comando...> — o comando deve retornar 0 para passar.
 check() {
   local desc="$1"; shift
   if "$@" >/dev/null 2>&1; then
@@ -41,7 +24,6 @@ check() {
   fi
 }
 
-# check_out <descrição> <regex esperado> <comando...>
 check_out() {
   local desc="$1" expected="$2"; shift 2
   local out
@@ -60,21 +42,18 @@ sentinel() { $DC exec -T redis-sentinel sh -c "redis-cli --tls --cacert /run/sec
 
 echo "MOVIVO — verificação do ambiente local (US-0.2)"
 
-# ---------------------------------------------------------------------------
 section "1. Serviços e healthchecks"
 for svc in postgres pgbouncer redis-master redis-replica redis-sentinel; do
   check_out "serviço '$svc' está healthy" '^healthy$' \
     bash -c "docker inspect --format '{{.State.Health.Status}}' \$($DC ps -q $svc)"
 done
 
-# ---------------------------------------------------------------------------
 section "2. PostgreSQL — extensões (TASK-0.2.1)"
 for ext in vector uuid-ossp pgcrypto; do
   check_out "extensão '$ext' instalada" '^1$' \
     psql_su "SELECT count(*) FROM pg_extension WHERE extname = '$ext';"
 done
 
-# ---------------------------------------------------------------------------
 section "3. PostgreSQL — roles e regra inegociável #8"
 check_out "role movivo_migrator existe"        '^1$' psql_su "SELECT count(*) FROM pg_roles WHERE rolname='movivo_migrator';"
 check_out "role movivo_app existe"             '^1$' psql_su "SELECT count(*) FROM pg_roles WHERE rolname='movivo_app';"
@@ -90,7 +69,6 @@ check_out "movivo_app NÃO pode criar objetos em public" '^f$' \
 check_out "movivo_app pode usar o schema public" '^t$' \
   psql_su "SELECT has_schema_privilege('movivo_app','public','USAGE');"
 
-# ---------------------------------------------------------------------------
 section "4. PgBouncer — transaction mode na 5433 (TASK-0.2.2)"
 PGB_ADMIN() {
   $DC exec -T -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/run/secrets/internal_ca -e PGPASSWORD="$(cat secrets/postgres_migrator_password)" pgbouncer \
@@ -103,9 +81,7 @@ check_out "auth_file aponta para o Docker Secret" '/run/secrets/pgbouncer_userli
 check_out "movivo_app conecta na 5433 e chega ao Postgres" '^movivo_app$' bash -c \
   "$DC exec -T -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/run/secrets/internal_ca -e PGPASSWORD=\"\$(cat secrets/postgres_app_password)\" pgbouncer psql -h 127.0.0.1 -p 5433 -U movivo_app -d movivo -tAc 'SELECT current_user;'"
 
-# ---------------------------------------------------------------------------
 section "5. Redis — CVE-2025-49844 (RediShell) e HA (TASK-0.2.3)"
-# Versão mínima segura: 8.2.2 / 8.0.4 / 7.4.6 / 7.2.11.
 REDIS_VER="$(redis_m 'INFO server' | tr -d '\r' | sed -n 's/^redis_version://p')"
 echo "  (versão reportada pelo servidor: ${REDIS_VER:-DESCONHECIDA})"
 check "Redis em versão patcheada contra a RediShell" bash -c '
@@ -132,9 +108,7 @@ check_out "Sentinel enxerga 1 réplica"        '^1$' bash -c \
 check "Redis exige autenticação (NOAUTH sem senha)" bash -c \
   "! $DC exec -T redis-master redis-cli PING 2>&1 | grep -q PONG"
 
-# ---------------------------------------------------------------------------
 section "6. Checklist de segurança (Sato) — segredos e exposição"
-# 6.1 Nenhum valor de secret pode aparecer no compose resolvido nem no inspect.
 LEAK=0
 for f in secrets/desenvolvimento/postgres_app_password secrets/desenvolvimento/postgres_migrator_password \
          secrets/desenvolvimento/postgres_superuser_password secrets/desenvolvimento/redis_password; do
@@ -154,7 +128,6 @@ else
   FAIL=$((FAIL + 1))
 fi
 
-# 6.2 Nenhuma porta pode estar publicada em 0.0.0.0 / :: (só loopback).
 if $DC ps --format '{{.Ports}}' | grep -Eq '(^|[^0-9.])0\.0\.0\.0:|(^|[^:])\[::\]:'; then
   red "  FAIL  há porta publicada em 0.0.0.0/:: — deve ser apenas 127.0.0.1"
   $DC ps --format '{{.Name}} {{.Ports}}'
@@ -164,17 +137,12 @@ else
   PASS=$((PASS + 1))
 fi
 
-# 6.3 O secret está montado somente-leitura dentro do container.
 check_out "secret montado read-only no postgres" 'true' bash -c \
   "docker inspect --format '{{range .Mounts}}{{if eq .Destination \"/run/secrets/postgres_app_password\"}}{{not .RW}}{{end}}{{end}}' \$($DC ps -q postgres)"
 
-# 6.4 Nenhum arquivo de secret visível para o Git.
-# Nota: `check_out` com regex '^$' NÃO serviria aqui — entrada vazia tem zero
-# linhas e o grep nunca casa. A ausência de saída é testada com `test -z`.
 check "nenhum secret rastreável pelo Git" bash -c \
   'test -z "$(git ls-files --cached --others --exclude-standard -- secrets/ | grep -v -E "^secrets/(README\.md|\.gitkeep)$")"'
 
-# ---------------------------------------------------------------------------
 printf '\n\033[1mResultado: %d passaram, %d falharam.\033[0m\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 green "Ambiente local verde — Definição de Pronto da US-0.2 satisfeita."

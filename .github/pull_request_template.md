@@ -1,12 +1,8 @@
 ## O que muda
 
-<!-- 1 a 3 frases. Uma responsabilidade por PR. -->
-
 ## Por que
 
 ## Como testar
-
-<!-- Passos para conferir localmente ou no ambiente. -->
 
 ---
 

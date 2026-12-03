@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Executar uma vez na VPS como root, recebendo a chave binária pelo stdin de SSH.
 set -euo pipefail
 [[ "$(id -u)" == 0 ]] || { echo 'Execute como root.' >&2; exit 1; }
 image=/srv/movivo-data.luks

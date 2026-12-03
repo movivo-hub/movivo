@@ -1,16 +1,3 @@
-# Movivo - Deploy: GitHub Actions → GHCR → VPS.
-#
-#   Conferir CI ──> Imagem (api) ──┐
-#               └─> Imagem (web) ──┴──> Publicar na VPS
-#
-# Só manual até a VPS nova e o environment `production` estarem configurados.
-# Só publica commit da main cujo "Movivo - Resultado" do CI ficou verde.
-#
-# Secrets do environment `production`:
-#   VPS_SSH_KEY         chave ed25519 dedicada ao deploy
-#   VPS_KNOWN_HOSTS     saída do `ssh-keyscan` da VPS (a checagem nunca é desligada)
-#   API_ENV_PRODUCTION  conteúdo do infra/vps/api.env (só configuração, sem segredo)
-
 name: Movivo - Deploy
 
 on:

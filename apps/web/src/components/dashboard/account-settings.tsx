@@ -52,7 +52,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 
 function AvatarCircle({ avatarUrl, initials }: { avatarUrl: string | null; initials: string }) {
   return avatarUrl ? (
-    // eslint-disable-next-line @next/next/no-img-element -- vem de outra origem (API), fora do domínio otimizado pelo next/image.
+    // eslint-disable-next-line @next/next/no-img-element
     <img src={avatarUrl} alt="" className="size-16 shrink-0 rounded-full object-cover" />
   ) : (
     <span
