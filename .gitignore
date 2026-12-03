@@ -67,3 +67,4 @@ Thumbs.db
 
 /VIDEOS-TUTORIAL/
 /docs/operacoes/roteiro-video-*.md
+__pycache__/
