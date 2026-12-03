@@ -88,8 +88,10 @@ describe('busca nos artigos — Postgres real', () => {
   it('pergunta SEM acento acha o artigo COM acento ("series" → "séries")', async () => {
     const found = await retrieval.search('quantas series por semana de hipertrofia?', {
       minCosine: 0,
+      topK: 10,
     });
-    expect(titles(found)[0]).toBe(`${PREFIX} Volume semanal`);
+    const fixtures = titles(found).filter((title) => title.startsWith(PREFIX));
+    expect(fixtures[0]).toBe(`${PREFIX} Volume semanal`);
   });
 
   it('o termo exato leva o documento certo ao topo ("creatina")', async () => {

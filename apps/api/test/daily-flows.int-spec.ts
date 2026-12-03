@@ -131,9 +131,9 @@ describe('registro alimentar', () => {
     );
     expect(draft.meal).toBe('LUNCH');
     expect(draft.items.map((i) => i.matchedName)).toEqual([
-      'Arroz branco cozido',
-      'Feijão carioca cozido',
-      'Peito de frango grelhado sem pele',
+      expect.stringMatching(/^Arroz, tipo [12], cozido$/),
+      expect.stringMatching(/^Feijão, carioca, cozido/),
+      expect.stringMatching(/^Frango, peito, sem pele, grelhado/),
     ]);
     expect(draft.totals.proteinG).toBeGreaterThan(40);
     expect(draft.totals.unmatchedItems).toBe(0);
@@ -163,12 +163,12 @@ describe('registro alimentar', () => {
     expect(events).toHaveLength(1);
   });
 
-  it('item sem correspondência na base é contado como não casado, nunca inventado', async () => {
+  it('alimento fora da tabela entra pela estimativa do agente, por 100 g', async () => {
     const userId = await studentWithPlan();
     const draft = await foods.draftFromText(userId, { text: 'comi arroz e unicórnio' }, NOW);
     const unicorn = draft.items.find((i) => i.label.includes('unicórnio'));
-    expect(unicorn?.foodItemId).toBeNull();
-    expect(draft.totals.unmatchedItems).toBe(1);
+    expect(unicorn?.estimatedPer100g).toMatchObject({ energyKcal: 150, proteinG: 20 });
+    expect(draft.totals.unmatchedItems).toBe(0);
   });
 
   it('a correção do aluno vale: o servidor recalcula os totais com as gramas confirmadas', async () => {
@@ -203,7 +203,7 @@ describe('registro alimentar', () => {
       NOW,
     );
     expect(draft.items[0]).toMatchObject({
-      matchedName: 'Salmão grelhado',
+      matchedName: expect.stringMatching(/^Salmão, .*grelhado/),
       portionSource: 'ESTIMATED',
       grams: 130,
     });
@@ -249,7 +249,14 @@ describe('check-in adaptativo', () => {
     await checkInService.answer(
       userId,
       first.id,
-      { pain: true, energy: 4, sleep: 3, food_difficulty: 'Dá trabalho', weight_kg: 81.5 },
+      {
+        pain: true,
+        pain_where: 'Joelho',
+        energy: 4,
+        sleep: 3,
+        food_difficulty: 'Dá trabalho',
+        weight_kg: 81.5,
+      },
       LATER,
     );
 

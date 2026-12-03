@@ -208,7 +208,14 @@ describe('ANAMNESE em 9 etapas — fluxo completo', () => {
     expect(constraints.map((c) => c.kind)).toEqual(['AVAILABILITY', 'DIETARY_RESTRICTION']);
     const health = await adminClient<Array<{ kind: string }>>`
       SELECT kind FROM student_health_records WHERE user_id = ${user.id} ORDER BY kind`;
-    expect(health.map((h) => h.kind)).toEqual(['FOOD_ALLERGY', 'NOTES', 'PAIN', 'PARQ']);
+    expect(health.map((h) => h.kind)).toEqual([
+      'FOOD_ALLERGY',
+      'NOTES',
+      'NOTES',
+      'NOTES',
+      'PAIN',
+      'PARQ',
+    ]);
     const measures = await adminClient<Array<{ kind: string }>>`
       SELECT kind FROM body_measurements WHERE user_id = ${user.id} ORDER BY kind`;
     expect(measures.map((m) => m.kind)).toEqual(['WAIST', 'WEIGHT']);

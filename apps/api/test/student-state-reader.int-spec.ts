@@ -159,6 +159,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (created.length > 0) {
     await admin`DELETE FROM consents WHERE user_id = ANY(${created}::uuid[])`;
+    await admin`DELETE FROM conversations WHERE user_id = ANY(${created}::uuid[])`;
     await db.runAsSystem((tx) => tx.delete(users).where(inArray(users.id, created)));
   }
   await admin.end();
@@ -237,6 +238,7 @@ describe('StudentStateReader', () => {
       cycleDay: 4,
       typicalLength: 28,
       phase: 'MENSTRUAL',
+      cyclesLogged: 1,
     });
     expect(JSON.stringify(read.slices.safety)).not.toContain('MENSTRUAL_CYCLE');
 

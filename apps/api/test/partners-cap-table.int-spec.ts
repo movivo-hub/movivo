@@ -50,7 +50,7 @@ describe('partners — fechamento em 10.000 bps imposto pelo banco (US-8.7 / TAS
       FROM public.partners WHERE valid_to IS NULL
     `;
     expect(row?.total).toBe(10000);
-    expect(row?.n).toBe(5);
+    expect(row?.n).toBe(4);
   });
 
   it('fechar uma vigência sem abrir a substituta também é rejeitado no commit', async () => {
@@ -58,7 +58,10 @@ describe('partners — fechamento em 10.000 bps imposto pelo banco (US-8.7 / TAS
       migratorClient.begin(async (tx) => {
         await tx`
           UPDATE public.partners SET valid_to = '2026-08-13'
-          WHERE valid_to IS NULL AND name = 'Rodrigo'
+          WHERE id = (
+            SELECT id FROM public.partners WHERE valid_to IS NULL
+            ORDER BY share_basis_points DESC LIMIT 1
+          )
         `;
       }),
     ).rejects.toMatchObject({ code: '23514' });
@@ -82,6 +85,6 @@ describe('partners — fechamento em 10.000 bps imposto pelo banco (US-8.7 / TAS
       FROM public.partners WHERE valid_to IS NULL
     `;
     expect(row?.total).toBe(10000);
-    expect(row?.n).toBe(5);
+    expect(row?.n).toBe(4);
   });
 });

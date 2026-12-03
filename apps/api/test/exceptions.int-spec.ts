@@ -10,8 +10,6 @@ import { Test } from '@nestjs/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { MOVIVO_CLUB_URL } from '@movivo/shared';
-
 import { AppModule } from '../src/app.module';
 import { AgentRunner } from '../src/core/agents/agent-runner';
 import {
@@ -232,7 +230,7 @@ describe('domínio por conselho', () => {
       text: string;
       documents: unknown[];
     };
-    expect(job.text).toContain(MOVIVO_CLUB_URL);
+    expect(job.text).toMatch(/protocolo de treino e dieta estão prontos/);
     expect(job.documents).toHaveLength(2);
   });
 
@@ -453,7 +451,10 @@ describe('sinais de segurança', () => {
       tx.select().from(safetyEvents).where(eq(safetyEvents.userId, userId)),
     );
     const [row] = await db.runAsSystem((tx) =>
-      tx.select().from(exceptionCases).where(eq(exceptionCases.userId, userId)),
+      tx
+        .select()
+        .from(exceptionCases)
+        .where(and(eq(exceptionCases.userId, userId), eq(exceptionCases.kind, 'SAFETY'))),
     );
     expect(row?.domain).toBe('MEDICAL');
     expect((await exceptions.list(actors.CREF, {})).some((c) => c.id === row?.id)).toBe(false);
@@ -483,7 +484,10 @@ describe('sinais de segurança', () => {
         'RULE',
       );
     const [row] = await db.runAsSystem((tx) =>
-      tx.select().from(exceptionCases).where(eq(exceptionCases.userId, userId)),
+      tx
+        .select()
+        .from(exceptionCases)
+        .where(and(eq(exceptionCases.userId, userId), eq(exceptionCases.kind, 'SAFETY'))),
     );
     expect((await exceptions.list(actors.ADMIN, {})).some((c) => c.id === row?.id)).toBe(true);
     await expect(
@@ -506,7 +510,10 @@ describe('sinais de segurança', () => {
       'RULE',
     );
     const [row] = await db.runAsSystem((tx) =>
-      tx.select().from(exceptionCases).where(eq(exceptionCases.userId, userId)),
+      tx
+        .select()
+        .from(exceptionCases)
+        .where(and(eq(exceptionCases.userId, userId), eq(exceptionCases.kind, 'SAFETY'))),
     );
     expect(row?.domain).toBe('TRAINING');
     expect((await exceptions.list(actors.CRM, {})).some((c) => c.id === row?.id)).toBe(false);

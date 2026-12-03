@@ -75,16 +75,17 @@ afterAll(async () => {
 describe('indisponibilidade da semana', () => {
   it('registra a exceção, reorganiza dentro dos dias informados e responde com a nova agenda', async () => {
     const userId = await studentWithPlan();
-    const result = await say(userId, 'Essa semana só posso quinta e sábado');
+    const asked = await say(userId, 'Essa semana só posso quinta e sábado');
+    expect(asked.status).toBe('ASKED');
+    expect(asked.reply).toMatch(/quinta|sábado/i);
+    const result = await say(userId, 'sim');
     expect(result.status).toBe('EXECUTED');
     expect(result.reply).toMatch(/quinta|sábado/i);
 
     const constraints = await db.runAsSystem((tx) =>
       tx.select().from(studentConstraints).where(eq(studentConstraints.userId, userId)),
     );
-    expect(
-      constraints.some((c) => JSON.stringify(c.payload ?? c).includes('AVAILABILITY_OVERRIDE')),
-    ).toBe(true);
+    expect(constraints.some((c) => c.constraint.kind === 'AVAILABILITY_OVERRIDE')).toBe(true);
 
     const upcoming = await db.runAsSystem((tx) =>
       tx
@@ -142,7 +143,9 @@ describe('troca de exercício', () => {
     const content = session?.content;
     const name = content?.modality === 'STRENGTH' ? (content.exercises[0]?.name ?? '') : '';
     expect(name).not.toBe('');
-    const result = await say(userId, `Troca ${name.toLowerCase()}, não tenho esse equipamento`);
+    const asked = await say(userId, `Troca ${name.toLowerCase()}, não tenho esse equipamento`);
+    expect(asked.status).toBe('ASKED');
+    const result = await say(userId, 'Só no próximo treino');
     expect(result.status).toBe('EXECUTED');
     expect(result.reply).toBeTruthy();
   });
@@ -158,7 +161,7 @@ describe('registro alimentar por texto', () => {
       tx.select().from(foodLogs).where(eq(foodLogs.userId, userId)),
     );
     expect(logs.length).toBeGreaterThan(0);
-    expect(logs.every((l) => l.status !== 'CONFIRMED')).toBe(true);
+    expect(logs.every((l) => !l.confirmed)).toBe(true);
   });
 });
 
@@ -192,11 +195,12 @@ describe('revisão humana', () => {
 describe('idempotência e auditoria', () => {
   it('a mesma mensagem reentregue não decide duas vezes', async () => {
     const userId = await studentWithPlan();
+    expect((await say(userId, 'Essa semana só posso quinta e sábado')).status).toBe('ASKED');
     const ids = [randomUUID()];
-    const first = await say(userId, 'Essa semana só posso quinta e sábado', ids);
+    const first = await say(userId, 'sim', ids);
     expect(first.status).toBe('EXECUTED');
     const afterFirst = (await decisionsOf(userId)).length;
-    const second = await say(userId, 'Essa semana só posso quinta e sábado', ids);
+    const second = await say(userId, 'sim', ids);
     expect(second.status).toBe('DUPLICATE');
     expect((await decisionsOf(userId)).length).toBe(afterFirst);
   });
@@ -204,6 +208,7 @@ describe('idempotência e auditoria', () => {
   it('toda decisão executada tem proposta, política e execução registradas', async () => {
     const userId = await studentWithPlan();
     await say(userId, 'Essa semana só posso quinta e sábado');
+    await say(userId, 'sim');
     const rows = await db.runAsSystem((tx) =>
       tx
         .select({

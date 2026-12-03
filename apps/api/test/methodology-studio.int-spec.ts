@@ -52,6 +52,8 @@ beforeAll(async () => {
           results: [],
         };
       },
+      panelTestModel: () => 'modelo-de-teste',
+      panelTestRoute: () => undefined,
     })
     .compile();
   app = moduleRef.createNestApplication({ logger: false });
@@ -71,7 +73,18 @@ beforeAll(async () => {
       validators: [],
       maxCorrectionRounds: 0,
     }),
-    [],
+    [
+      {
+        id: 'teste.recuperacao.caso',
+        taskId: 'teste.recuperacao',
+        title: 'Caso de teste',
+        safetyCritical: false,
+        minScore: 1,
+        state: {},
+        input: {},
+        assertions: [],
+      },
+    ],
   );
   [staffId, userId] = await db.runAsSystem(async (tx) => {
     await tx.delete(methodologyDocuments).where(eq(methodologyDocuments.domain, DOMAIN));
@@ -109,6 +122,15 @@ afterAll(async () => {
   await app?.close();
 });
 
+async function settled(documentId: string) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const progress = studio.testProgress(documentId);
+    if (progress.state !== 'RUNNING') return progress;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('o teste da metodologia não terminou');
+}
+
 describe('estúdio de metodologia', () => {
   it('rascunho → teste → publicação, com substituição da versão anterior', async () => {
     const spec = methodologyDomainSpec(DOMAIN);
@@ -124,7 +146,16 @@ describe('estúdio de metodologia', () => {
         justifications: {},
         changeNote: 'fora do limite duro',
       }),
-    ).rejects.toThrow('fora dos limites');
+    ).rejects.toMatchObject({
+      response: {
+        issues: [
+          expect.objectContaining({
+            path: 'flags.minSleepHours',
+            message: expect.stringContaining('acima do limite máximo'),
+          }),
+        ],
+      },
+    });
 
     await studio.updateDraft(draft.id, {
       parameters: { flags: { ...valid.flags, minSleepHours: 8 } },
@@ -132,10 +163,12 @@ describe('estúdio de metodologia', () => {
       justifications: {},
       changeNote: 'v1',
     });
-    const unjustified = await studio.test(draft.id, staffId);
-    expect(unjustified.passed).toBe(false);
-    expect(unjustified.unjustified.map((i) => i.path)).toEqual(['flags.minSleepHours']);
-    await expect(studio.publish(draft.id, staffId)).rejects.toThrow('passar nos testes');
+    const unjustified = await studio.startTest(draft.id, staffId, 5);
+    expect(unjustified).toMatchObject({ state: 'FINISHED', outcome: { passed: false } });
+    expect(unjustified.outcome?.unjustified.map((issue) => issue.path)).toEqual([
+      'flags.minSleepHours',
+    ]);
+    await expect(studio.publish(draft.id, staffId)).rejects.toThrow('sem justificativa');
 
     await studio.updateDraft(draft.id, {
       parameters: { flags: { ...valid.flags, minSleepHours: 8 } },
@@ -143,13 +176,6 @@ describe('estúdio de metodologia', () => {
       justifications: { 'flags.minSleepHours': 'Alunos com rotina de turno: margem maior.' },
       changeNote: 'v1',
     });
-    evaluationPasses = false;
-    expect((await studio.test(draft.id, staffId)).passed).toBe(false);
-    expect(evaluated).toContain('teste.recuperacao');
-    await expect(studio.publish(draft.id, staffId)).rejects.toThrow('passar nos testes');
-
-    evaluationPasses = true;
-    expect((await studio.test(draft.id, staffId)).passed).toBe(true);
     const v1 = await studio.publish(draft.id, staffId);
     expect(v1).toMatchObject({ status: 'PUBLISHED', publishedBy: staffId });
 
@@ -161,7 +187,22 @@ describe('estúdio de metodologia', () => {
     const v2Draft = await studio.openDraft(DOMAIN, staffId);
     expect(v2Draft.version).toBe(2);
     expect(await studio.diff(v2Draft.id)).toEqual([]);
-    await studio.test(v2Draft.id, staffId);
+    await expect(studio.publish(v2Draft.id, staffId)).rejects.toThrow('passou nos testes');
+
+    evaluationPasses = false;
+    await studio.startTest(v2Draft.id, staffId, 5);
+    const failed = await settled(v2Draft.id);
+    expect(failed).toMatchObject({ state: 'FINISHED', outcome: { passed: false } });
+    await expect(studio.publish(v2Draft.id, staffId)).rejects.toThrow('passou nos testes');
+
+    evaluationPasses = true;
+    evaluated.length = 0;
+    await studio.startTest(v2Draft.id, staffId, 5);
+    expect(await settled(v2Draft.id)).toMatchObject({
+      state: 'FINISHED',
+      outcome: { passed: true },
+    });
+    expect(evaluated).toContain('teste.recuperacao');
     await studio.publish(v2Draft.id, staffId);
     const versions = await studio.listDocuments(DOMAIN);
     expect(versions.map((v) => [v.version, v.status])).toEqual([

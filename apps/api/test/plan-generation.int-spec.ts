@@ -25,6 +25,7 @@ import {
   users,
 } from '../src/core/database/schema';
 import { TenantDatabase } from '../src/core/database/tenant-database.service';
+import { PROTOCOL_REVIEW_WINDOW_MS } from '../src/modules/coaching/policy/protocol-review-window';
 import { PublishedPolicies } from '../src/modules/coaching/policy/published-policies';
 import { PlanGenerationService } from '../src/modules/planning/plan-generation.service';
 import { PlanPublisher } from '../src/modules/planning/plan-publisher.service';
@@ -82,8 +83,8 @@ describe('geração do plano', () => {
     for (const row of queued) {
       expect(row).toMatchObject({ reviewUrgency: 'OPTIONAL', status: 'OPEN' });
       const window = (row.autoReleaseAt?.getTime() ?? 0) - row.createdAt.getTime();
-      expect(window).toBeGreaterThan(2 * 60 * 60 * 1000 - 60_000);
-      expect(window).toBeLessThan(2 * 60 * 60 * 1000 + 60_000);
+      expect(window).toBeGreaterThan(PROTOCOL_REVIEW_WINDOW_MS - 60_000);
+      expect(window).toBeLessThan(PROTOCOL_REVIEW_WINDOW_MS + 60_000);
     }
     const [draft] = await db.runAsSystem((tx) =>
       tx.select().from(trainingPlans).where(eq(trainingPlans.userId, userId)),
@@ -173,6 +174,7 @@ describe('geração do plano', () => {
   it('o aluno lê o plano pelo link, sem dado pessoal além do primeiro nome', async () => {
     const userId = await createStudent(db, created);
     await service.generate(userId, { now: TODAY });
+    await releaseOptionalProtocols(app, userId, TODAY);
     const plan = await app.get(PlanViewService).read(userId, TODAY);
     expect(plan?.firstName).toBe('Aluno');
     expect(plan?.strategy?.studentMessage).toContain('constância');

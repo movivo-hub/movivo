@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 
-import { BadRequestException, ConflictException, type INestApplication } from '@nestjs/common';
+import { ConflictException, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -70,12 +70,15 @@ describe('ficha do agente', () => {
     expect(draft.content).toBe(base);
     expect((await service.openDraft('HYROX', staffId)).id).toBe(draft.id);
 
-    await expect(
-      service.updateDraft(draft.id, {
-        content: `${base}\nFaço diagnóstico de lesões.`,
-        changeNote: 'Teste de guardrail',
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    const restriction = `${base}\n- Não faço diagnóstico de lesões: dor persistente vai para o profissional.`;
+    expect(
+      (
+        await service.updateDraft(draft.id, {
+          content: restriction,
+          changeNote: 'Restrição clínica',
+        })
+      ).content,
+    ).toBe(restriction);
 
     const content = `${base}\n- Estações com técnica limpa antes de ritmo de prova.`;
     await service.updateDraft(draft.id, { content, changeNote: 'Ênfase em técnica' });

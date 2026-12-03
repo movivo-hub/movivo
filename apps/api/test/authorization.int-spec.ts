@@ -23,11 +23,11 @@ import {
 } from '../src/core/database/schema';
 import { TenantDatabase } from '../src/core/database/tenant-database.service';
 import { QueueManager } from '../src/modules/jobs/queue-manager.service';
-import { PlanGenerationService } from '../src/modules/planning/plan-generation.service';
 import { TrainingAccessService } from '../src/modules/training/training-access.service';
 import { RolesGuard } from '../src/modules/auth/roles.guard';
 import { ROLES_KEY } from '../src/modules/auth/roles.decorator';
 import { createStudent, fakeRunner } from './plan-fixtures';
+import { generatePublished } from './plan-publication';
 
 let app: INestApplication;
 let db: TenantDatabase;
@@ -60,9 +60,7 @@ beforeAll(async () => {
   access = app.get(AccessLinkService);
   for (let index = 0; index < 2; index += 1) {
     const userId = await createStudent(db, holders);
-    expect((await app.get(PlanGenerationService).generate(userId, { now: NOW })).status).toBe(
-      'PUBLISHED',
-    );
+    expect(await generatePublished(app, userId, NOW)).toBe('PUBLISHED');
     const fixture = await db.runAsSystem(async (tx) => {
       await tx.insert(subscriptions).values({
         userId,

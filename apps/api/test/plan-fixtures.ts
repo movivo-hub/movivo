@@ -10,6 +10,8 @@ import {
   users,
 } from '../src/core/database/schema';
 import type { TenantDatabase } from '../src/core/database/tenant-database.service';
+import { searchName } from '../src/modules/catalog/foods/food-totals';
+import type { FoodResolveInput } from '../src/modules/nutrition/food-resolve-task';
 import type { NutritionInput } from '../src/modules/planning/tasks/nutrition';
 import type { StrategyInput } from '../src/modules/planning/tasks/strategy';
 import type { StrengthInput } from '../src/modules/planning/tasks/strength';
@@ -62,6 +64,27 @@ function classifyFake(message: string) {
   else if (text.includes('proteína')) out.intent = 'NUTRITION_QUESTION';
   else if (text.startsWith('oi')) out.intent = 'GREETING';
   return out;
+}
+
+function resolveFoodFake(item: FoodResolveInput['items'][number]) {
+  const terms = searchName(item.label)
+    .split(' ')
+    .filter((term) => term.length >= 3);
+  const ranked = item.candidates
+    .map((candidate) => {
+      const name = searchName(candidate.name);
+      return { candidate, score: terms.filter((term) => name.includes(term)).length };
+    })
+    .filter(({ score }) => score >= 2)
+    .sort((a, b) => b.score - a.score || a.candidate.name.length - b.candidate.name.length);
+  const chosen = ranked[0]?.candidate;
+  return chosen
+    ? { index: item.index, foodItemId: chosen.id, estimate: null }
+    : {
+        index: item.index,
+        foodItemId: null,
+        estimate: { energyKcal: 150, proteinG: 20, carbsG: 0, fatG: 7.5, fiberG: 0 },
+      };
 }
 
 interface ReviewFakeInput {
@@ -362,6 +385,10 @@ export const fakeRunner = {
           needsClarification: items.length ? null : 'O que você comeu?',
         },
       };
+    }
+    if (task.id === 'nutrition.resolve_food') {
+      const { items } = input as FoodResolveInput;
+      return { ...base, output: { items: items.map(resolveFoodFake) } };
     }
     if (task.id === 'vision.identify_meal') {
       return {
