@@ -270,7 +270,7 @@ services:
 
   evolution-api:
     <<: *common
-    image: ${EVOLUTION_API_IMAGE:-evoapicloud/evolution-api:v2.3.7}
+    image: ${EVOLUTION_API_IMAGE:-evoapicloud/evolution-api:v2.3.8}
     container_name: movivo-evolution-api
     depends_on:
       evolution-postgres:
