@@ -8,15 +8,26 @@ const physique = {
   bodyFatRange: { min: 22, max: 28 },
   previous: { assessedOn: '2026-08-01', bodyFatRange: null },
   muscleGroups: [{ region: 'CHEST', status: 'STRENGTH', note: 'Bom volume.' }],
-  notablePosture: [],
+  posture: [
+    { region: 'SHOULDERS', finding: 'Um ombro mais alto.', degree: 'NOTABLE', seenIn: ['FRONT'] },
+  ],
   symmetry: null,
   strengths: ['Ombros largos'],
+  photoCount: 4,
+  comparisonSummary: null,
+  limitations: ['Short cobre a pelve.'],
 };
 
 describe('leitura do plano para o aluno', () => {
   it('aceita a avaliação física recortada para o aluno', () => {
     expect(planPhysiqueSchema.parse(physique)).toEqual(physique);
     expect(planPhysiqueSchema.safeParse({ ...physique, confidence: 'HIGH' }).success).toBe(false);
+    expect(
+      planPhysiqueSchema.safeParse({
+        ...physique,
+        posture: [{ ...physique.posture[0], degree: 'SEVERE' }],
+      }).success,
+    ).toBe(false);
   });
 
   it('aceita a ficha do aluno com campos vazios', () => {
