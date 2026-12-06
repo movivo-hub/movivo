@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 import { type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { inArray, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -157,13 +157,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await app?.close();
   if (created.length > 0) {
     await admin`DELETE FROM consents WHERE user_id = ANY(${created}::uuid[])`;
     await admin`DELETE FROM conversations WHERE user_id = ANY(${created}::uuid[])`;
-    await db.runAsSystem((tx) => tx.delete(users).where(inArray(users.id, created)));
+    await admin`DELETE FROM users WHERE id = ANY(${created}::uuid[])`;
   }
   await admin.end();
-  await app?.close();
 });
 
 describe('StudentStateReader', () => {
