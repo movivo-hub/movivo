@@ -28,13 +28,21 @@ if (typeof HTMLDialogElement.prototype.close !== 'function') {
   };
 }
 
+const CHART_SIZE = { clientWidth: 600, clientHeight: 190 } as const;
+
+for (const [property, size] of Object.entries(CHART_SIZE)) {
+  Object.defineProperty(HTMLElement.prototype, property, {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains('recharts-responsive-container') ? size : 0;
+    },
+  });
+}
+
 globalThis.ResizeObserver ??= class {
   constructor(private readonly callback: ResizeObserverCallback) {}
   observe(target: Element) {
-    this.callback(
-      [{ target, contentRect: { width: 600, height: 190 } } as ResizeObserverEntry],
-      this as unknown as ResizeObserver,
-    );
+    this.callback([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
   }
   unobserve() {}
   disconnect() {}
