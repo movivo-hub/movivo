@@ -48,8 +48,10 @@ describe('ManageSubscription', () => {
     );
     await user.click(screen.getByRole('button', { name: /Cancelar assinatura/ }));
     expect(screen.getByText(/nenhuma cobrança será concluída/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Sim, cancelar/ }));
-    await waitFor(() => expect(manageSubscription).toHaveBeenCalledWith(TOKEN, 'cancel'));
+    await user.click(screen.getByRole('button', { name: /Confirmar cancelamento/ }));
+    await waitFor(() =>
+      expect(manageSubscription).toHaveBeenCalledWith(TOKEN, 'cancel', undefined),
+    );
   });
 
   it('TRIALING: oferece cancelamento sem exibir pausa indisponível na API', () => {
@@ -60,16 +62,48 @@ describe('ManageSubscription', () => {
     expect(screen.getByRole('button', { name: /Cancelar assinatura/ })).toBeInTheDocument();
   });
 
-  it('cancelar pede confirmação e então chama a API', async () => {
+  it('cancelar sem responder o motivo continua possível e não envia formulário', async () => {
     const user = userEvent.setup();
     render(
       <ManageSubscription token={TOKEN} status="ACTIVE" plan="MONTHLY" paymentMethod="CARD" />,
     );
     await user.click(screen.getByRole('button', { name: /Cancelar assinatura/ }));
+    expect(screen.getByRole('heading', { name: /pode contar o motivo/ })).toBeInTheDocument();
+    expect(screen.getByText(/Responder é opcional/)).toBeInTheDocument();
     expect(screen.getByText(/Não haverá novas mensalidades/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Sim, cancelar/ }));
-    await waitFor(() => expect(manageSubscription).toHaveBeenCalledWith(TOKEN, 'cancel'));
+    await user.click(screen.getByRole('button', { name: /Confirmar cancelamento/ }));
+    await waitFor(() =>
+      expect(manageSubscription).toHaveBeenCalledWith(TOKEN, 'cancel', undefined),
+    );
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it('o motivo, os detalhes e a autorização de contato seguem com o cancelamento', async () => {
+    const user = userEvent.setup();
+    render(
+      <ManageSubscription token={TOKEN} status="ACTIVE" plan="MONTHLY" paymentMethod="CARD" />,
+    );
+    await user.click(screen.getByRole('button', { name: /Cancelar assinatura/ }));
+    await user.click(screen.getByRole('radio', { name: 'Estou sem tempo para treinar' }));
+    await user.type(screen.getByLabelText(/Quer contar mais/), '  mudei de emprego ');
+    await user.click(screen.getByRole('checkbox', { name: /Pode me chamar no WhatsApp/ }));
+    await user.click(screen.getByRole('button', { name: /Confirmar cancelamento/ }));
+    await waitFor(() =>
+      expect(manageSubscription).toHaveBeenCalledWith(TOKEN, 'cancel', {
+        feedback: { reason: 'NO_TIME', details: 'mudei de emprego', contactOk: true },
+      }),
+    );
+  });
+
+  it('Manter assinatura fecha o formulário sem cancelar', async () => {
+    const user = userEvent.setup();
+    render(
+      <ManageSubscription token={TOKEN} status="ACTIVE" plan="MONTHLY" paymentMethod="CARD" />,
+    );
+    await user.click(screen.getByRole('button', { name: /Cancelar assinatura/ }));
+    await user.click(screen.getByRole('button', { name: 'Manter assinatura' }));
+    expect(screen.getByRole('button', { name: /Cancelar assinatura/ })).toBeInTheDocument();
+    expect(manageSubscription).not.toHaveBeenCalled();
   });
 
   it('parcelamento avisa que as parcelas da compra atual continuam devidas', async () => {
@@ -85,7 +119,9 @@ describe('ManageSubscription', () => {
       <ManageSubscription token={TOKEN} status="PAUSED" plan="MONTHLY" paymentMethod="CARD" />,
     );
     await user.click(screen.getByRole('button', { name: /Retomar/ }));
-    await waitFor(() => expect(manageSubscription).toHaveBeenCalledWith(TOKEN, 'resume'));
+    await waitFor(() =>
+      expect(manageSubscription).toHaveBeenCalledWith(TOKEN, 'resume', undefined),
+    );
   });
 
   it('mostra erro quando a ação falha', async () => {

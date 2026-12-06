@@ -1,9 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, isNull, lte, or, type SQL } from 'drizzle-orm';
 
-import type { BiologicalSex } from '@movivo/shared';
+import type { BiologicalSex, CancellationFeedback } from '@movivo/shared';
 
 import {
+  subscriptionCancellationFeedbacks,
   subscriptions,
   users,
   type NewSubscriptionRow,
@@ -165,5 +166,21 @@ export class SubscriptionRepository {
         });
       }
     });
+  }
+
+  async recordCancellationFeedback(
+    userId: string,
+    subscriptionId: string,
+    feedback: CancellationFeedback,
+  ): Promise<void> {
+    await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx.insert(subscriptionCancellationFeedbacks).values({
+        userId,
+        subscriptionId,
+        reason: feedback.reason,
+        details: feedback.details,
+        contactOk: feedback.contactOk,
+      }),
+    );
   }
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { CircleCheck, ClipboardList } from 'lucide-react';
 
 import {
   MEASUREMENT_BOUNDS,
@@ -14,17 +15,38 @@ import {
   type Weekday,
 } from '@movivo/shared';
 
-import { Scale } from '@/components/training/check-in-fields';
-import { StudentNav } from '@/components/training/student-nav';
-import { Button } from '@/components/ui/button';
 import {
-  deleteReassessmentPhoto,
-  getReassessment,
-  submitReassessment,
-  uploadReassessmentPhoto,
-  type ReassessmentAngle,
-} from '@/lib/reassessment-api';
+  AVAILABLE_LABELS,
+  AVAILABLE_MINUTES_OPTIONS,
+  SLOT_ITEMS,
+  type AvailableMinutes,
+} from '@/components/onboarding/anamnesis-options';
+import {
+  ChoiceGroup,
+  Combobox,
+  FieldError,
+  FieldHelp,
+  FieldLabel,
+  QuestionField,
+  QuestionSection,
+  ScaleChoice,
+  TextArea,
+  UnitInput,
+  YesNo,
+} from '@/components/onboarding/fields';
+import { OnboardingShell } from '@/components/onboarding/onboarding-shell';
+import { ProgressBar } from '@/components/onboarding/progress-bar';
+import { StatusScreen } from '@/components/onboarding/status-screen';
+import { StepFrame } from '@/components/onboarding/step-frame';
+import { WEEKDAY_ITEMS } from '@/components/onboarding/weekday-items';
+import { getReassessment, submitReassessment } from '@/lib/reassessment-api';
 import { TrainingApiError } from '@/lib/training-api';
+
+import { ReassessmentPhotos } from './reassessment-photos';
+
+type Load = CycleReassessmentAnswers['phase']['trainingLoad'];
+type Phase = Omit<CycleReassessmentAnswers['phase'], 'trainingLoad'>;
+type PhaseKey = keyof Phase;
 
 const KINDS: readonly MeasurementKind[] = [
   'WEIGHT',
@@ -37,127 +59,55 @@ const KINDS: readonly MeasurementKind[] = [
   'BODY_FAT_PERCENT',
 ];
 
-const LOAD_OPTIONS: ReadonlyArray<{
-  value: CycleReassessmentAnswers['phase']['trainingLoad'];
-  label: string;
-}> = [
+const STEPS = ['Corpo', 'Fase', 'Rotina', 'Saúde'] as const;
+
+const LOAD_ITEMS: ReadonlyArray<{ value: Load; label: string }> = [
   { value: 'TOO_EASY', label: 'Fácil demais' },
   { value: 'ADEQUATE', label: 'No ponto certo' },
   { value: 'TOO_HARD', label: 'Pesado demais' },
 ];
 
-const field = 'rounded-lg border border-border bg-card px-3 text-body';
-
-const ANGLES: ReadonlyArray<{ angle: ReassessmentAngle; label: string }> = [
-  { angle: 'FRONT', label: 'Frente' },
-  { angle: 'RIGHT', label: 'Lado direito' },
-  { angle: 'BACK', label: 'Costas' },
-  { angle: 'LEFT', label: 'Lado esquerdo' },
+const SCALES: ReadonlyArray<{
+  key: PhaseKey;
+  legend: string;
+  low: string;
+  high: string;
+  inverted?: boolean;
+}> = [
+  { key: 'overall', legend: 'No geral, como foi a fase?', low: 'muito ruim', high: 'excelente' },
+  {
+    key: 'foodPlanFit',
+    legend: 'O plano alimentar coube na sua rotina?',
+    low: 'nada',
+    high: 'totalmente',
+  },
+  { key: 'energy', legend: 'Disposição no dia a dia', low: 'sem energia', high: 'ótima' },
+  { key: 'sleep', legend: 'Sono', low: 'péssimo', high: 'ótimo' },
+  {
+    key: 'stress',
+    legend: 'Estresse',
+    low: 'muito estressado',
+    high: 'tranquilo',
+    inverted: true,
+  },
+  {
+    key: 'recovery',
+    legend: 'Recuperação entre os treinos',
+    low: 'sempre cansado',
+    high: 'sempre recuperado',
+  },
 ];
 
-function PhotosSection({
-  reassessmentId,
-  allowed,
-  initial,
-}: {
-  reassessmentId: string;
-  allowed: boolean;
-  initial: readonly ReassessmentAngle[];
-}) {
-  const [sent, setSent] = useState<ReadonlySet<ReassessmentAngle>>(new Set(initial));
-  const [busy, setBusy] = useState<ReassessmentAngle | null>(null);
-  const [message, setMessage] = useState('');
+const MINUTES_ITEMS = AVAILABLE_MINUTES_OPTIONS.map((value) => ({
+  value,
+  label: AVAILABLE_LABELS[value],
+}));
 
-  async function choose(angle: ReassessmentAngle, file: File | undefined) {
-    if (!file) return;
-    setBusy(angle);
-    setMessage('');
-    try {
-      await uploadReassessmentPhoto(reassessmentId, angle, file);
-      setSent((prev) => new Set(prev).add(angle));
-    } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : 'Não foi possível enviar a foto.');
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function remove(angle: ReassessmentAngle) {
-    setBusy(angle);
-    setMessage('');
-    try {
-      await deleteReassessmentPhoto(reassessmentId, angle);
-      setSent((prev) => {
-        const next = new Set(prev);
-        next.delete(angle);
-        return next;
-      });
-    } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : 'Não foi possível remover a foto.');
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border p-4">
-      <h2 className="text-body font-semibold">Fotos do corpo (opcional)</h2>
-      {allowed ? (
-        <>
-          <p className="text-label text-muted-foreground">
-            Tire no mesmo horário e nas mesmas condições das fotos do cadastro: corpo inteiro, luz
-            de frente, fundo liso, celular na altura do umbigo a uns 2 metros, em pé e relaxado. Com
-            elas a gente compara o começo com o agora. As fotos ficam criptografadas e só a equipe
-            responsável vê.
-          </p>
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {ANGLES.map(({ angle, label }) => (
-              <li key={angle} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                <span className="text-label font-semibold">{label}</span>
-                {sent.has(angle) ? (
-                  <>
-                    <span role="status" className="text-xs text-primary">
-                      Foto enviada
-                    </span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy !== null}
-                      onClick={() => void remove(angle)}
-                    >
-                      Remover
-                    </Button>
-                  </>
-                ) : (
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    <span className="sr-only">{`Foto: ${label}`}</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      aria-label={`Foto: ${label}`}
-                      disabled={busy !== null}
-                      onChange={(event) => void choose(angle, event.target.files?.[0])}
-                    />
-                  </label>
-                )}
-              </li>
-            ))}
-          </ul>
-          {message && (
-            <p role="alert" className="text-label text-destructive">
-              {message}
-            </p>
-          )}
-        </>
-      ) : (
-        <p className="text-label text-muted-foreground">
-          Você não autorizou o uso de fotos no cadastro. Se quiser incluir as fotos na reavaliação,
-          é só pedir pelo WhatsApp que a gente envia o link de autorização.
-        </p>
-      )}
-    </section>
-  );
-}
+const DATE = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'UTC',
+});
 
 function localToday(): string {
   const now = new Date();
@@ -172,132 +122,45 @@ function methodOf(kind: MeasurementKind): MeasurementInput['method'] {
   return 'SELF_TAPE';
 }
 
-const WEEKDAY_OPTIONS: ReadonlyArray<readonly [Weekday, string]> = [
-  ['MON', 'Seg'],
-  ['TUE', 'Ter'],
-  ['WED', 'Qua'],
-  ['THU', 'Qui'],
-  ['FRI', 'Sex'],
-  ['SAT', 'Sáb'],
-  ['SUN', 'Dom'],
-];
-const SLOT_OPTIONS: ReadonlyArray<readonly [DaySlot | null, string]> = [
-  ['MORNING', 'Manhã'],
-  ['AFTERNOON', 'Tarde'],
-  ['EVENING', 'Noite'],
-  [null, 'Varia'],
-];
-
-function Chip({
-  label,
-  pressed,
-  onToggle,
-}: {
-  label: string;
-  pressed: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={onToggle}
-      className={`h-11 min-w-14 rounded-full border px-4 text-label ${
-        pressed ? 'border-primary bg-primary text-primary-foreground' : 'border-border'
-      }`}
-    >
-      {label}
-    </button>
-  );
+function measureError(kind: MeasurementKind, text: string): string | undefined {
+  if (!text.trim()) return undefined;
+  const value = Number(text.replace(',', '.'));
+  const [min, max] = MEASUREMENT_BOUNDS[kind];
+  if (Number.isFinite(value) && value >= min && value <= max) return undefined;
+  return `${MEASUREMENT_LABELS[kind]}: informe um valor entre ${min} e ${max} ${MEASUREMENT_UNITS[kind]}.`;
 }
 
-function YesNo({
-  legend,
-  value,
-  onChange,
-}: {
-  legend: string;
-  value: boolean | null;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <fieldset>
-      <legend className="text-label font-semibold">{legend}</legend>
-      <div className="mt-2 flex gap-2" role="radiogroup" aria-label={legend}>
-        {[
-          { label: 'Sim', value: true },
-          { label: 'Não', value: false },
-        ].map((option) => (
-          <button
-            key={option.label}
-            type="button"
-            role="radio"
-            aria-checked={value === option.value}
-            onClick={() => onChange(option.value)}
-            className={`rounded-lg border px-4 py-2 text-label ${value === option.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'}`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
+function completePhase(phase: Partial<Phase>): Phase | null {
+  return SCALES.every(({ key }) => phase[key] !== undefined) ? (phase as Phase) : null;
 }
 
-function Notes({
-  label,
-  value,
-  onChange,
-  max,
-  rows = 3,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  max: number;
-  rows?: number;
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-label">
-      <span className="font-semibold">{label}</span>
-      <textarea
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        maxLength={max}
-        rows={rows}
-        className={`${field} py-2`}
-      />
-    </label>
-  );
+function formatNumber(value: number): string {
+  return value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 }
 
 export function ReassessmentForm() {
   const [view, setView] = useState<CycleReassessmentView | null | undefined>(undefined);
+  const [step, setStep] = useState(0);
   const [measures, setMeasures] = useState<Partial<Record<MeasurementKind, string>>>({});
-  const [overall, setOverall] = useState<number | null>(null);
-  const [trainingLoad, setTrainingLoad] =
-    useState<CycleReassessmentAnswers['phase']['trainingLoad']>('ADEQUATE');
-  const [foodPlanFit, setFoodPlanFit] = useState<number | null>(null);
-  const [energy, setEnergy] = useState<number | null>(null);
-  const [sleep, setSleep] = useState<number | null>(null);
-  const [stress, setStress] = useState<number | null>(null);
-  const [recovery, setRecovery] = useState<number | null>(null);
+  const [phase, setPhase] = useState<Partial<Phase>>({});
+  const [trainingLoad, setTrainingLoad] = useState<Load | null>(null);
   const [whatWorked, setWhatWorked] = useState('');
   const [whatDidNot, setWhatDidNot] = useState('');
-  const [routineChanged, setRoutineChanged] = useState<boolean | null>(null);
+  const [routineChanged, setRoutineChanged] = useState<boolean | undefined>(undefined);
   const [weekdays, setWeekdays] = useState<Weekday[]>([]);
-  const [slot, setSlot] = useState<DaySlot | null>(null);
-  const [sessionMinutes, setSessionMinutes] = useState('');
+  const [slot, setSlot] = useState<DaySlot | 'ANY' | null>(null);
+  const [minutes, setMinutes] = useState<AvailableMinutes | null>(null);
   const [routineNotes, setRoutineNotes] = useState('');
-  const [sameGoal, setSameGoal] = useState<boolean | null>(null);
+  const [sameGoal, setSameGoal] = useState<boolean | undefined>(undefined);
   const [goalNotes, setGoalNotes] = useState('');
-  const [newPain, setNewPain] = useState<boolean | null>(null);
-  const [newCondition, setNewCondition] = useState<boolean | null>(null);
+  const [newPain, setNewPain] = useState<boolean | undefined>(undefined);
+  const [newCondition, setNewCondition] = useState<boolean | undefined>(undefined);
   const [healthNotes, setHealthNotes] = useState('');
   const [foodDifficulties, setFoodDifficulties] = useState('');
   const [newRestrictions, setNewRestrictions] = useState('');
   const [freeText, setFreeText] = useState('');
-  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [submitError, setSubmitError] = useState('');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -305,80 +168,61 @@ export function ReassessmentForm() {
     getReassessment()
       .then(setView)
       .catch((caught: unknown) => {
-        setError(
+        setLoadError(
           caught instanceof TrainingApiError && caught.status === 401
-            ? 'Abra o link mais recente enviado no seu WhatsApp.'
-            : 'Não foi possível carregar a reavaliação agora.',
+            ? 'Abra o link mais recente da reavaliação que chegou no seu WhatsApp.'
+            : 'Não foi possível carregar a reavaliação agora. Tente de novo em instantes.',
         );
       });
   }, []);
 
-  function buildMeasurements(): MeasurementInput[] | string {
-    const measuredOn = localToday();
-    const out: MeasurementInput[] = [];
-    for (const kind of KINDS) {
-      const raw = (measures[kind] ?? '').replace(',', '.').trim();
-      if (raw === '') continue;
-      const value = Number(raw);
-      const [min, max] = MEASUREMENT_BOUNDS[kind];
-      if (!Number.isFinite(value) || value < min || value > max) {
-        return `${MEASUREMENT_LABELS[kind]}: informe um valor entre ${min} e ${max} ${MEASUREMENT_UNITS[kind]}.`;
-      }
-      out.push({ kind, value, method: methodOf(kind), measuredOn });
-    }
-    return out;
+  const latest = new Map((view?.latestMeasurements ?? []).map((m) => [m.kind, m]));
+
+  const stepComplete = [
+    KINDS.every((kind) => !measureError(kind, measures[kind] ?? '')),
+    trainingLoad !== null && completePhase(phase) !== null,
+    routineChanged !== undefined &&
+      sameGoal !== undefined &&
+      (!routineChanged || weekdays.length > 0),
+    newPain !== undefined && newCondition !== undefined,
+  ][step];
+  const last = step === STEPS.length - 1;
+
+  function goTo(next: number) {
+    setStep(next);
+    setSubmitError('');
+    window.scrollTo({ top: 0 });
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!view) return;
-    const measurements = buildMeasurements();
-    if (typeof measurements === 'string') {
-      setError(measurements);
-      return;
-    }
-    if (
-      [overall, foodPlanFit, energy, sleep, stress, recovery].some((v) => v === null) ||
-      [routineChanged, sameGoal, newPain, newCondition].some((v) => v === null)
-    ) {
-      setError('Responda as notas e as perguntas de sim ou não para concluir.');
-      return;
-    }
-    const minutes = sessionMinutes.trim() === '' ? null : Number(sessionMinutes);
-    if (minutes !== null && (!Number.isInteger(minutes) || minutes < 10 || minutes > 240)) {
-      setError('Minutos por sessão: de 10 a 240.');
-      return;
-    }
-    if (routineChanged === true && weekdays.length === 0) {
-      setError('Marque os dias da semana em que você consegue treinar agora.');
-      return;
-    }
+  function measurements(): MeasurementInput[] {
+    const measuredOn = localToday();
+    return KINDS.flatMap((kind) => {
+      const raw = (measures[kind] ?? '').replace(',', '.').trim();
+      return raw ? [{ kind, value: Number(raw), method: methodOf(kind), measuredOn }] : [];
+    });
+  }
+
+  async function submit() {
+    const scores = completePhase(phase);
+    if (!view || !trainingLoad || !scores) return;
     const answers: CycleReassessmentAnswers = {
-      measurements,
-      phase: {
-        overall: overall ?? 3,
-        trainingLoad,
-        foodPlanFit: foodPlanFit ?? 3,
-        energy: energy ?? 3,
-        sleep: sleep ?? 3,
-        stress: stress ?? 3,
-        recovery: recovery ?? 3,
-      },
+      measurements: measurements(),
+      phase: { ...scores, trainingLoad },
       whatWorked: whatWorked.trim(),
       whatDidNot: whatDidNot.trim(),
       routine: {
         changed: routineChanged === true,
         daysPerWeek: routineChanged ? weekdays.length : null,
-        sessionMinutes: routineChanged ? minutes : null,
-        notes: routineNotes.trim(),
+        sessionMinutes: routineChanged && minutes ? Number(minutes) : null,
+        notes: routineChanged ? routineNotes.trim() : '',
         weekdays: routineChanged ? weekdays : [],
-        slot: routineChanged ? slot : null,
+        slot: routineChanged && slot && slot !== 'ANY' ? slot : null,
       },
-      goals: { stillTheSame: sameGoal === true, notes: goalNotes.trim() },
+      goals: { stillTheSame: sameGoal === true, notes: sameGoal ? '' : goalNotes.trim() },
       health: {
         newPainOrInjury: newPain === true,
         newCondition: newCondition === true,
-        notes: healthNotes.trim(),
+        notes: newPain || newCondition ? healthNotes.trim() : '',
       },
       nutrition: {
         difficulties: foodDifficulties.trim(),
@@ -387,272 +231,341 @@ export function ReassessmentForm() {
       freeText: freeText.trim(),
     };
     setBusy(true);
-    setError('');
+    setSubmitError('');
     try {
       await submitReassessment(view.id, answers);
       setDone(true);
+      window.scrollTo({ top: 0 });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível enviar.');
+      setSubmitError(caught instanceof Error ? caught.message : 'Não foi possível enviar.');
     } finally {
       setBusy(false);
     }
   }
 
-  const open = view?.status === 'SENT';
+  function text(
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    max: number,
+    help?: string,
+  ) {
+    return (
+      <QuestionField>
+        <FieldLabel htmlFor={id} optional>
+          {label}
+        </FieldLabel>
+        {help && <FieldHelp>{help}</FieldHelp>}
+        <TextArea id={id} value={value} onChange={onChange} maxLength={max} />
+      </QuestionField>
+    );
+  }
 
-  return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-8 px-6 py-8">
-      <StudentNav current="/hoje" />
-      <h1 className="text-h2 font-semibold">Reavaliação do ciclo</h1>
-      {error && (
-        <p role="alert" className="rounded-xl border border-destructive bg-destructive/10 p-4">
-          {error}
+  function bodyStep(current: CycleReassessmentView) {
+    return (
+      <>
+        <QuestionSection
+          title="Medidas de hoje"
+          description="Se puder, meça de manhã, em jejum, no mesmo ponto do corpo do cadastro. Preencha só o que tiver."
+        >
+          <div className="grid grid-cols-2 gap-x-3 gap-y-6">
+            {KINDS.map((kind) => {
+              const id = `reassessment-${kind}`;
+              const unit = MEASUREMENT_UNITS[kind];
+              const before = latest.get(kind);
+              const value = measures[kind] ?? '';
+              return (
+                <QuestionField key={kind}>
+                  <FieldLabel htmlFor={id} optional>
+                    {`${MEASUREMENT_LABELS[kind]} (${unit})`}
+                  </FieldLabel>
+                  <UnitInput
+                    id={id}
+                    value={value}
+                    onChange={(next) => setMeasures((prev) => ({ ...prev, [kind]: next }))}
+                    unit={unit}
+                    maxInteger={3}
+                    decimals={1}
+                    placeholder={`0 ${unit}`}
+                  />
+                  {before && (
+                    <FieldHelp>
+                      {`Antes: ${formatNumber(before.value)} ${unit} em ${DATE.format(new Date(before.measuredOn))}`}
+                    </FieldHelp>
+                  )}
+                  <FieldError message={measureError(kind, value)} />
+                </QuestionField>
+              );
+            })}
+          </div>
+        </QuestionSection>
+        <QuestionSection>
+          <ReassessmentPhotos
+            reassessmentId={current.id}
+            photos={current.photos}
+            sex={current.biologicalSex}
+          />
+        </QuestionSection>
+      </>
+    );
+  }
+
+  function phaseStep() {
+    return (
+      <>
+        <QuestionSection title="Treino">
+          <ChoiceGroup
+            legend="Os treinos foram"
+            items={LOAD_ITEMS}
+            selected={trainingLoad ? [trainingLoad] : []}
+            onToggle={setTrainingLoad}
+            layout="stack"
+          />
+          {SCALES.filter(({ key }) => key === 'overall' || key === 'recovery').map(scale)}
+        </QuestionSection>
+        <QuestionSection title="Dia a dia">
+          {SCALES.filter(({ key }) => key !== 'overall' && key !== 'recovery').map(scale)}
+        </QuestionSection>
+        <QuestionSection title="Na sua opinião">
+          {text('reassessment-worked', 'O que funcionou melhor?', whatWorked, setWhatWorked, 600)}
+          {text(
+            'reassessment-did-not',
+            'O que atrapalhou ou não funcionou?',
+            whatDidNot,
+            setWhatDidNot,
+            600,
+          )}
+        </QuestionSection>
+      </>
+    );
+  }
+
+  function scale({ key, legend, low, high, inverted }: (typeof SCALES)[number]) {
+    const stored = phase[key];
+    const flip = (value: number) => (inverted ? 6 - value : value);
+    return (
+      <ScaleChoice
+        key={key}
+        legend={legend}
+        low={low}
+        high={high}
+        value={stored === undefined ? undefined : flip(stored)}
+        onChange={(value) => setPhase((prev) => ({ ...prev, [key]: flip(value) }))}
+      />
+    );
+  }
+
+  function routineStep() {
+    return (
+      <>
+        <QuestionSection title="Rotina">
+          <YesNo legend="A sua rotina mudou?" value={routineChanged} onChange={setRoutineChanged} />
+          {routineChanged && (
+            <>
+              <Combobox
+                id="reassessment-days"
+                legend="Em quais dias você consegue treinar agora?"
+                items={WEEKDAY_ITEMS}
+                multiple
+                value={weekdays}
+                onChange={(day) =>
+                  setWeekdays((current) =>
+                    WEEKDAY_ITEMS.map((item) => item.value).filter((value) =>
+                      value === day ? !current.includes(day) : current.includes(value),
+                    ),
+                  )
+                }
+                placeholder="Selecione os dias"
+              />
+              <ChoiceGroup
+                legend="Em que período do dia?"
+                optional
+                items={SLOT_ITEMS}
+                selected={slot ? [slot] : []}
+                onToggle={setSlot}
+              />
+              <ChoiceGroup
+                legend="Quanto tempo você tem para cada treino?"
+                help="Conte só o treino, sem o deslocamento."
+                optional
+                items={MINUTES_ITEMS}
+                selected={minutes ? [minutes] : []}
+                onToggle={setMinutes}
+                layout="stack"
+              />
+              {text(
+                'reassessment-routine-notes',
+                'O que mudou?',
+                routineNotes,
+                setRoutineNotes,
+                400,
+              )}
+            </>
+          )}
+        </QuestionSection>
+        <QuestionSection title="Objetivo">
+          <YesNo
+            legend="O seu objetivo continua o mesmo?"
+            value={sameGoal}
+            onChange={setSameGoal}
+          />
+          {sameGoal === false &&
+            text('reassessment-goal', 'Qual é o objetivo agora?', goalNotes, setGoalNotes, 400)}
+        </QuestionSection>
+      </>
+    );
+  }
+
+  function healthStep() {
+    return (
+      <>
+        <QuestionSection title="Saúde">
+          <YesNo legend="Teve alguma dor ou lesão nova?" value={newPain} onChange={setNewPain} />
+          <YesNo
+            legend="Surgiu alguma condição de saúde ou mudança de medicação?"
+            value={newCondition}
+            onChange={setNewCondition}
+          />
+          {(newPain || newCondition) &&
+            text(
+              'reassessment-health',
+              'Conta o que aconteceu',
+              healthNotes,
+              setHealthNotes,
+              500,
+              'Um profissional da equipe vai olhar com cuidado antes de montar o próximo ciclo.',
+            )}
+        </QuestionSection>
+        <QuestionSection title="Alimentação">
+          {text(
+            'reassessment-food',
+            'O que foi mais difícil na alimentação?',
+            foodDifficulties,
+            setFoodDifficulties,
+            500,
+          )}
+          {text(
+            'reassessment-restrictions',
+            'Alguma restrição ou preferência nova?',
+            newRestrictions,
+            setNewRestrictions,
+            300,
+            'Por exemplo: virou vegetariano, parou de comer peixe, descobriu intolerância a lactose.',
+          )}
+        </QuestionSection>
+        <QuestionSection>
+          {text('reassessment-free', 'Quer contar mais alguma coisa?', freeText, setFreeText, 800)}
+        </QuestionSection>
+      </>
+    );
+  }
+
+  const FRAMES = [
+    {
+      title: 'Seu corpo agora',
+      description:
+        'Medidas e fotos são opcionais, mas mostram a sua evolução melhor do que a balança sozinha.',
+    },
+    {
+      title: 'Como foi a fase',
+      description: 'Responda pelo geral do ciclo, não só pela última semana.',
+    },
+    {
+      title: 'Sua rotina e seu objetivo',
+      description: 'Se algo mudou, o próximo ciclo já nasce do jeito que a sua vida está hoje.',
+    },
+    {
+      title: 'Saúde e alimentação',
+      description:
+        'Última etapa. Com isso a equipe fecha o seu próximo plano de treino e de alimentação.',
+    },
+  ] as const;
+
+  let content: React.ReactNode;
+  if (loadError) {
+    content = (
+      <StatusScreen
+        icon={<ClipboardList aria-hidden="true" className="size-10 text-verde-pulso" />}
+        title="Não conseguimos abrir a sua reavaliação"
+      >
+        <p role="alert" className="max-w-md text-body text-muted-foreground">
+          {loadError}
         </p>
-      )}
-      {done && (
-        <p role="status" className="rounded-xl border border-primary p-4">
+      </StatusScreen>
+    );
+  } else if (view === undefined) {
+    content = (
+      <p role="status" className="py-16 text-center text-body text-muted-foreground">
+        Carregando a sua reavaliação…
+      </p>
+    );
+  } else if (done) {
+    content = (
+      <StatusScreen
+        icon={<CircleCheck aria-hidden="true" className="size-12 text-verde-pulso" />}
+        title="Reavaliação enviada!"
+      >
+        <p role="status" className="max-w-md text-body text-muted-foreground">
           Recebi tudo. Agora a equipe compara o começo com o agora e monta o seu próximo ciclo de
-          treino e de alimentação. Eu te aviso por aqui quando estiver pronto.
+          treino e de alimentação. Eu te aviso no WhatsApp quando estiver pronto.
         </p>
-      )}
-      {view === undefined && !error && <p className="text-muted-foreground">Carregando…</p>}
-      {view === null && !done && (
-        <p className="text-body text-muted-foreground">
+      </StatusScreen>
+    );
+  } else if (view === null) {
+    content = (
+      <StatusScreen
+        icon={<ClipboardList aria-hidden="true" className="size-10 text-verde-pulso" />}
+        title="Nenhuma reavaliação aberta agora"
+      >
+        <p className="max-w-md text-body text-muted-foreground">
           Não há reavaliação aberta agora. A gente avisa no WhatsApp quando o seu ciclo terminar.
         </p>
-      )}
-      {view && !open && !done && (
-        <p className="text-body text-muted-foreground">
+      </StatusScreen>
+    );
+  } else if (view.status !== 'SENT') {
+    content = (
+      <StatusScreen
+        icon={<CircleCheck aria-hidden="true" className="size-12 text-verde-pulso" />}
+        title="Reavaliação já respondida"
+      >
+        <p className="max-w-md text-body text-muted-foreground">
           Você já respondeu a reavaliação deste ciclo. O próximo protocolo está a caminho.
         </p>
-      )}
-      {view && open && !done && (
-        <form onSubmit={submit} className="flex flex-col gap-8">
-          <p className="text-body text-muted-foreground">
-            {view.firstName ? `${view.firstName}, ` : ''}conta pra gente como foi essa fase. Com o
-            que você responder e com tudo que já registrou, a gente compara o começo com o agora e
-            monta o próximo ciclo.
-          </p>
+      </StatusScreen>
+    );
+  } else {
+    const frame = FRAMES[step] ?? FRAMES[0];
+    const body = [bodyStep(view), phaseStep(), routineStep(), healthStep()][step];
+    content = (
+      <div className="flex flex-col gap-6">
+        <ProgressBar
+          labels={STEPS}
+          ariaLabel="Progresso da reavaliação"
+          currentStep={step + 1}
+          completedSteps={STEPS.map((_, index) => index + 1).filter((n) => n <= step)}
+          context="Reavaliação do ciclo"
+        />
+        <StepFrame
+          key={frame.title}
+          title={
+            step === 0 && view.firstName
+              ? `${view.firstName}, como está o seu corpo agora?`
+              : frame.title
+          }
+          description={frame.description}
+          canContinue={Boolean(stepComplete)}
+          saving={busy}
+          continueLabel={last ? 'Enviar reavaliação' : 'Continuar'}
+          onContinue={() => (last ? void submit() : goTo(step + 1))}
+          onBack={step > 0 ? () => goTo(step - 1) : undefined}
+        >
+          {body}
+          <FieldError message={submitError} />
+        </StepFrame>
+      </div>
+    );
+  }
 
-          <section className="flex flex-col gap-4 rounded-xl border border-border p-4">
-            <h2 className="text-body font-semibold">Seu corpo agora</h2>
-            <p className="text-label text-muted-foreground">
-              Preencha o que conseguir medir hoje, de manhã e em jejum se puder. Pode deixar em
-              branco o que não tiver.
-            </p>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {KINDS.map((kind) => (
-                <label key={kind} className="flex flex-col gap-1 text-label">
-                  {MEASUREMENT_LABELS[kind]} ({MEASUREMENT_UNITS[kind]})
-                  <input
-                    inputMode="decimal"
-                    value={measures[kind] ?? ''}
-                    onChange={(event) =>
-                      setMeasures((prev) => ({ ...prev, [kind]: event.target.value }))
-                    }
-                    className={`${field} h-11`}
-                  />
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <PhotosSection
-            reassessmentId={view.id}
-            allowed={view.photos.allowed}
-            initial={view.photos.angles}
-          />
-
-          <section className="flex flex-col gap-4 rounded-xl border border-border p-4">
-            <h2 className="text-body font-semibold">Como foi a fase</h2>
-            <Scale
-              legend="No geral"
-              hint="1 = muito ruim, 5 = excelente"
-              value={overall}
-              onChange={setOverall}
-            />
-            <fieldset>
-              <legend className="text-label font-semibold">Os treinos foram</legend>
-              <div
-                className="mt-2 flex flex-wrap gap-2"
-                role="radiogroup"
-                aria-label="Os treinos foram"
-              >
-                {LOAD_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={trainingLoad === option.value}
-                    onClick={() => setTrainingLoad(option.value)}
-                    className={`rounded-lg border px-3 py-2 text-label ${trainingLoad === option.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'}`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <Scale
-              legend="O plano alimentar coube na sua rotina"
-              hint="1 = nada, 5 = totalmente"
-              value={foodPlanFit}
-              onChange={setFoodPlanFit}
-            />
-            <Scale
-              legend="Disposição no dia a dia"
-              hint="1 = sem energia, 5 = ótima"
-              value={energy}
-              onChange={setEnergy}
-            />
-            <Scale legend="Sono" hint="1 = péssimo, 5 = ótimo" value={sleep} onChange={setSleep} />
-            <Scale
-              legend="Estresse"
-              hint="1 = tranquilo, 5 = muito estressado"
-              value={stress}
-              onChange={setStress}
-            />
-            <Scale
-              legend="Recuperação entre os treinos"
-              hint="1 = sempre cansado, 5 = sempre recuperado"
-              value={recovery}
-              onChange={setRecovery}
-            />
-            <Notes
-              label="O que funcionou melhor?"
-              value={whatWorked}
-              onChange={setWhatWorked}
-              max={600}
-            />
-            <Notes
-              label="O que atrapalhou ou não funcionou?"
-              value={whatDidNot}
-              onChange={setWhatDidNot}
-              max={600}
-            />
-          </section>
-
-          <section className="flex flex-col gap-4 rounded-xl border border-border p-4">
-            <h2 className="text-body font-semibold">Sua rotina e seus objetivos</h2>
-            <YesNo
-              legend="A sua rotina mudou?"
-              value={routineChanged}
-              onChange={setRoutineChanged}
-            />
-            {routineChanged && (
-              <>
-                <fieldset className="flex flex-col gap-2">
-                  <legend className="text-label">Em quais dias você consegue treinar agora?</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {WEEKDAY_OPTIONS.map(([day, label]) => (
-                      <Chip
-                        key={day}
-                        label={label}
-                        pressed={weekdays.includes(day)}
-                        onToggle={() =>
-                          setWeekdays((current) =>
-                            current.includes(day)
-                              ? current.filter((d) => d !== day)
-                              : [...current, day],
-                          )
-                        }
-                      />
-                    ))}
-                  </div>
-                </fieldset>
-                <fieldset className="flex flex-col gap-2">
-                  <legend className="text-label">Em que período do dia?</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {SLOT_OPTIONS.map(([value, label]) => (
-                      <Chip
-                        key={label}
-                        label={label}
-                        pressed={slot === value}
-                        onToggle={() => setSlot(value)}
-                      />
-                    ))}
-                  </div>
-                </fieldset>
-                <div className="flex flex-wrap gap-3">
-                  <label className="flex flex-col gap-1 text-label">
-                    Minutos por sessão
-                    <input
-                      inputMode="numeric"
-                      value={sessionMinutes}
-                      onChange={(event) => setSessionMinutes(event.target.value)}
-                      className={`${field} h-11 w-28`}
-                    />
-                  </label>
-                </div>
-                <Notes
-                  label="O que mudou?"
-                  value={routineNotes}
-                  onChange={setRoutineNotes}
-                  max={400}
-                  rows={2}
-                />
-              </>
-            )}
-            <YesNo
-              legend="O seu objetivo continua o mesmo?"
-              value={sameGoal}
-              onChange={setSameGoal}
-            />
-            {sameGoal === false && (
-              <Notes
-                label="Qual é o objetivo agora?"
-                value={goalNotes}
-                onChange={setGoalNotes}
-                max={400}
-                rows={2}
-              />
-            )}
-          </section>
-
-          <section className="flex flex-col gap-4 rounded-xl border border-border p-4">
-            <h2 className="text-body font-semibold">Saúde e alimentação</h2>
-            <YesNo legend="Teve alguma dor ou lesão nova?" value={newPain} onChange={setNewPain} />
-            <YesNo
-              legend="Surgiu alguma condição de saúde ou mudança de medicação?"
-              value={newCondition}
-              onChange={setNewCondition}
-            />
-            {(newPain || newCondition) && (
-              <Notes
-                label="Conta o que aconteceu (um profissional vai olhar com cuidado)"
-                value={healthNotes}
-                onChange={setHealthNotes}
-                max={500}
-              />
-            )}
-            <Notes
-              label="O que foi mais difícil na alimentação?"
-              value={foodDifficulties}
-              onChange={setFoodDifficulties}
-              max={500}
-            />
-            <Notes
-              label="Alguma restrição ou preferência nova?"
-              value={newRestrictions}
-              onChange={setNewRestrictions}
-              max={300}
-              rows={2}
-            />
-          </section>
-
-          <Notes
-            label="Quer contar mais alguma coisa?"
-            value={freeText}
-            onChange={setFreeText}
-            max={800}
-          />
-
-          <div>
-            <Button type="submit" disabled={busy}>
-              Enviar reavaliação
-            </Button>
-          </div>
-        </form>
-      )}
-    </main>
-  );
+  return <OnboardingShell>{content}</OnboardingShell>;
 }

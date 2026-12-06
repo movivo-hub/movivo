@@ -1,4 +1,6 @@
 import { CONSENT_TEXTS } from '@movivo/shared';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { type TenantDatabase, type TenantTransaction } from '../../core/database';
@@ -123,6 +125,34 @@ describe('ConsentService', () => {
 
     const svcWith = new ConsentService(makeDb([{ id: 'c1' }]).db);
     await expect(svcWith.hasValidHealthConsent(SESSION)).resolves.toBe(true);
+  });
+
+  it('grantForUser registra as fotos do corpo no contexto do titular, com IP e navegador', async () => {
+    const { db, executed } = makeDb();
+    const svc = new ConsentService(db);
+
+    await svc.grantForUser(USER, 'BODY_PHOTOS', CONSENT_TEXTS.BODY_PHOTOS.version, ORIGIN);
+
+    expect(db.runAsUser).toHaveBeenCalledWith(USER, 'USER', expect.any(Function));
+    const params = new PgDialect().sqlToQuery(executed[0] as SQL).params;
+    expect(params).toEqual([
+      USER,
+      'BODY_PHOTOS',
+      CONSENT_TEXTS.BODY_PHOTOS.version,
+      ORIGIN.userAgent,
+      ORIGIN.ip,
+    ]);
+  });
+
+  it('grantForUser recusa a versão antiga do termo de fotos antes de tocar o banco', async () => {
+    const { db } = makeDb();
+    const svc = new ConsentService(db);
+
+    await expect(
+      svc.grantForUser(USER, 'BODY_PHOTOS', 'body-photos-1999-01-v0', ORIGIN),
+    ).rejects.toThrow(/desatualizada/i);
+
+    expect(db.runAsUser).not.toHaveBeenCalled();
   });
 
   it('revoke roda no contexto do próprio titular (RLS por user_id)', async () => {

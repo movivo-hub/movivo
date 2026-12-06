@@ -94,48 +94,48 @@ export default async function ContaPage({ params }: { params: Promise<{ token: s
       secureLabel="Área da assinatura"
       footerLead="Gestão da assinatura sincronizada com o provedor de pagamento."
     >
-      <div className={styles.accountGrid}>
-        <section className={styles.summary} aria-labelledby="account-title">
-          <p className={styles.eyebrow}>Sua assinatura MOVIVO</p>
-          <h1 id="account-title">Você está no controle.</h1>
-          <p className={styles.subtitle}>
-            Consulte seu plano e gerencie sua continuidade com clareza e sem burocracia.
-          </p>
+      <header className={styles.hero}>
+        <p className={styles.eyebrow}>Sua assinatura MOVIVO</p>
+        <h1 id="account-title">Você está no controle.</h1>
+        <p className={styles.subtitle}>
+          Consulte seu plano e gerencie sua continuidade com clareza e sem burocracia.
+        </p>
+      </header>
 
-          <div className={styles.planCard}>
-            <div className={styles.planHeading}>
-              <div>
-                <span>Plano {plan?.label ?? view.plan}</span>
-                <strong>{plan ? formatBRL(plan.monthlyCents) : 'MOVIVO'}</strong>
-                <small>{plan ? 'por mês equivalente' : 'plano individualizado'}</small>
-              </div>
-              {plan ? (
-                <span className={styles.period}>
-                  {plan.months} {plan.months === 1 ? 'mês' : 'meses'}
-                </span>
-              ) : null}
+      <div className={styles.accountGrid}>
+        <section className={styles.planCard} aria-labelledby="plan-title">
+          <div className={styles.planHeading}>
+            <div>
+              <h2 id="plan-title">Plano {plan?.label ?? view.plan}</h2>
+              <strong>{plan ? formatBRL(plan.monthlyCents) : 'MOVIVO'}</strong>
+              <small>{plan ? 'por mês equivalente' : 'plano individualizado'}</small>
             </div>
-            <dl className={styles.planFacts}>
-              <div>
-                <dt>Total do contrato</dt>
-                <dd>{plan ? formatBRL(plan.priceCents) : 'Consulte o suporte'}</dd>
-              </div>
-              <div>
-                <dt>Situação atual</dt>
-                <dd>{trialEnded ? 'Teste gratuito encerrado' : STATUS_LABEL[view.status]}</dd>
-              </div>
-              {view.currentPeriodEnd ? (
-                <div>
-                  <dt>Período pago até</dt>
-                  <dd>
-                    <time dateTime={view.currentPeriodEnd}>
-                      {new Date(view.currentPeriodEnd).toLocaleDateString('pt-BR')}
-                    </time>
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
+            {plan ? (
+              <span className={styles.period}>
+                {plan.months} {plan.months === 1 ? 'mês' : 'meses'}
+              </span>
+            ) : null}
           </div>
+          <dl className={styles.planFacts}>
+            <div>
+              <dt>Total do contrato</dt>
+              <dd>{plan ? formatBRL(plan.priceCents) : 'Consulte o suporte'}</dd>
+            </div>
+            <div>
+              <dt>Situação atual</dt>
+              <dd>{trialEnded ? 'Teste gratuito encerrado' : STATUS_LABEL[view.status]}</dd>
+            </div>
+            {view.currentPeriodEnd ? (
+              <div>
+                <dt>Período pago até</dt>
+                <dd>
+                  <time dateTime={view.currentPeriodEnd}>
+                    {new Date(view.currentPeriodEnd).toLocaleDateString('pt-BR')}
+                  </time>
+                </dd>
+              </div>
+            ) : null}
+          </dl>
 
           <ul className={styles.benefits} aria-label="Compromissos da MOVIVO">
             <li>
@@ -201,6 +201,8 @@ export default async function ContaPage({ params }: { params: Promise<{ token: s
               Falar com o suporte
             </a>
           ) : null}
+
+          <div className={styles.spacer} aria-hidden="true" />
 
           <div className={styles.providerNote}>
             <ShieldCheck aria-hidden="true" />

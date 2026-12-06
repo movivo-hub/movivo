@@ -71,11 +71,13 @@ function make(
       Promise.resolve(),
   );
   const insert = vi.fn((v: unknown) => Promise.resolve(row(v as Partial<SubscriptionRow>)));
+  const recordCancellationFeedback = vi.fn((..._args: unknown[]) => Promise.resolve());
   const repo = {
     findByUserId: vi.fn(() => Promise.resolve(current)),
     findFirstName: vi.fn(() => Promise.resolve('Ana')),
     insert,
     patch,
+    recordCancellationFeedback,
   } as unknown as SubscriptionRepository;
   const cancelContract = vi.fn(() => Promise.resolve());
   const startPayment = vi.fn((): Promise<PaymentStartResult> =>
@@ -130,6 +132,7 @@ function make(
     createShortLink,
     patch,
     insert,
+    recordCancellationFeedback,
     cancelContract,
     refundContract,
     startPayment,
@@ -1090,6 +1093,33 @@ describe('SubscriptionService.cancel/pause (US-4.1)', () => {
       expect.objectContaining({ status: 'CANCELED', cancelReason: 'muito caro' }),
       { actor: 'USER', reason: 'muito caro' },
     );
+  });
+
+  it('motivo do formulário vira o código do cancelamento e o retorno é gravado à parte', async () => {
+    const { svc, patch, recordCancellationFeedback } = make(row({ status: 'ACTIVE' }));
+    const feedback = { reason: 'PRICE' as const, details: 'caro agora', contactOk: true };
+    await svc.cancel(USER, undefined, feedback);
+    expect(patch).toHaveBeenCalledWith(
+      USER,
+      's1',
+      expect.objectContaining({ status: 'CANCELED', cancelReason: 'PRICE' }),
+      { actor: 'USER', reason: 'PRICE' },
+    );
+    expect(recordCancellationFeedback).toHaveBeenCalledWith(USER, 's1', feedback);
+  });
+
+  it('falha ao gravar o motivo não impede o cancelamento', async () => {
+    const { svc, recordCancellationFeedback } = make(row({ status: 'ACTIVE' }));
+    recordCancellationFeedback.mockRejectedValueOnce(new Error('db'));
+    await expect(
+      svc.cancel(USER, undefined, { reason: 'OTHER', details: '', contactOk: false }),
+    ).resolves.toEqual({ status: 'CANCELED' });
+  });
+
+  it('sem formulário não grava retorno', async () => {
+    const { svc, recordCancellationFeedback } = make(row({ status: 'ACTIVE' }));
+    await svc.cancel(USER);
+    expect(recordCancellationFeedback).not.toHaveBeenCalled();
   });
 
   it('plano longo já pago no cartão: cancela sem chamar o Asaas e mantém o período pago', async () => {

@@ -9,10 +9,10 @@ export default defineConfig({
       exclude: ['src/**/*.spec.ts'],
       thresholds: {
         autoUpdate: (atual) => Math.floor(atual),
-        statements: 62,
+        statements: 63,
         branches: 54,
         functions: 64,
-        lines: 62,
+        lines: 63,
       },
     },
   },

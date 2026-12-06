@@ -12,6 +12,7 @@ import { PinoLogger } from 'nestjs-pino';
 import {
   SUBSCRIPTION_PLANS,
   type BiologicalSex,
+  type CancellationFeedback,
   type CheckoutPaymentResult,
   type CheckoutSummary,
   type CreateCheckoutBody,
@@ -514,7 +515,11 @@ export class SubscriptionService {
     return { status: 'RECORDED' };
   }
 
-  async cancel(userId: string, reason?: string): Promise<{ status: string }> {
+  async cancel(
+    userId: string,
+    reason?: string,
+    feedback?: CancellationFeedback,
+  ): Promise<{ status: string }> {
     const current = await this.repo.findByUserId(userId);
     if (!current) return { status: 'NO_SUBSCRIPTION' };
     if (current.status === 'CANCELED') return { status: 'CANCELED' };
@@ -527,10 +532,27 @@ export class SubscriptionService {
     await this.repo.patch(
       userId,
       current.id,
-      { status: 'CANCELED', canceledAt: new Date(), cancelReason: reason ?? null },
-      { actor: 'USER', reason: reason ?? null },
+      {
+        status: 'CANCELED',
+        canceledAt: new Date(),
+        cancelReason: feedback?.reason ?? reason ?? null,
+      },
+      { actor: 'USER', reason: feedback?.reason ?? reason ?? null },
     );
-    this.logger.info({ event: 'subscription_cancelled', userId }, 'subscription_cancelled');
+    if (feedback) {
+      await this.repo
+        .recordCancellationFeedback(userId, current.id, feedback)
+        .catch((error: unknown) =>
+          this.logger.error(
+            { event: 'cancellation_feedback_failed', userId, err: String(error) },
+            'motivo do cancelamento não gravado',
+          ),
+        );
+    }
+    this.logger.info(
+      { event: 'subscription_cancelled', userId, reason: feedback?.reason ?? null },
+      'subscription_cancelled',
+    );
     return { status: 'CANCELED' };
   }
 

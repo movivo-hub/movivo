@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { TenantDatabase } from '../../core/database/tenant-database.service';
 import type { AuditService } from './audit.service';
+import type { MarketingInsightsService } from './marketing-insights.service';
 import { MarketingController } from './marketing.controller';
 import { MarketingService } from './marketing.service';
+import type { WebAnalyticsService } from './web-analytics/web-analytics.service';
 
 const ACTOR = {
   userId: '22222222-2222-4222-8222-222222222222',
@@ -132,5 +134,22 @@ describe('MarketingController — superfície de escrita', () => {
     expect(methods).not.toContain(RequestMethod.PATCH);
     expect(methods).not.toContain(RequestMethod.DELETE);
     expect(methods.length).toBeGreaterThan(0);
+  });
+});
+
+describe('MarketingController — cancelamentos', () => {
+  it('repassa o período pedido e usa 30 dias quando não vem nenhum', async () => {
+    const cancellations = vi.fn().mockResolvedValue({ data: {} });
+    const controller = new MarketingController(
+      {} as MarketingService,
+      { cancellations } as unknown as MarketingInsightsService,
+      {} as WebAnalyticsService,
+    );
+
+    await controller.cancellations('7');
+    await controller.cancellations();
+
+    expect(cancellations).toHaveBeenNthCalledWith(1, 7);
+    expect(cancellations).toHaveBeenNthCalledWith(2, 30);
   });
 });

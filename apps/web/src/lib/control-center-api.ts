@@ -1,4 +1,6 @@
 import {
+  controlCenterCancellationsResponseSchema,
+  type ControlCenterCancellationsResponse,
   studentEvolutionSchema,
   type StudentEvolution,
   tacoCatalogResponseSchema,
@@ -309,6 +311,17 @@ export function getOverviewDigest(signal?: AbortSignal): Promise<OverviewDigestR
 
 export function getMarketing(signal?: AbortSignal): Promise<ControlCenterMarketingResponse> {
   return request('marketing', controlCenterMarketingResponseSchema, signal);
+}
+
+export function getCancellations(
+  days: MarketingPeriodDays,
+  signal?: AbortSignal,
+): Promise<ControlCenterCancellationsResponse> {
+  return request(
+    `marketing/cancellations?days=${days}`,
+    controlCenterCancellationsResponseSchema,
+    signal,
+  );
 }
 
 export function getWebAnalytics(

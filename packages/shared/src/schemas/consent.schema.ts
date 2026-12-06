@@ -5,7 +5,7 @@ export const CONSENT_VERSIONS = {
   MARKETING: 'consent-marketing-2026-08-v3',
   TERMS_OF_SERVICE: 'terms-2026-10-v2',
   AI_DISCLOSURE: 'ai-disclosure-2026-10-v2',
-  BODY_PHOTOS: 'consent-body-photos-2026-10-v1',
+  BODY_PHOTOS: 'consent-body-photos-2026-12-v2',
   MENSTRUAL_CYCLE: 'consent-menstrual-cycle-2026-11-v2',
 } as const;
 
@@ -98,13 +98,14 @@ export const CONSENT_TEXTS = {
     version: CONSENT_VERSIONS.BODY_PHOTOS,
     title: 'Sobre as fotos do seu corpo',
     body: [
-      'As fotos do corpo (frontal, lados e costas) são opcionais. Elas servem para acompanhar a sua evolução ao longo do tempo e, quando você pedir ou aceitar, para uma estimativa visual de composição corporal, sempre em faixa e com margem de erro, nunca como diagnóstico.',
-      '**Quem acessa:** você e os profissionais da MOVIVO responsáveis pelo seu acompanhamento, conforme a área de cada caso. As fotos são armazenadas criptografadas e nunca são usadas em divulgação, nem compartilhadas com terceiros.',
-      '**Por quanto tempo:** enquanto você for cliente e, depois, pelo prazo legal necessário (até 5 anos). Você pode apagar as suas fotos quando quiser.',
-      '**Você no controle:** pode revogar esta autorização a qualquer momento, sem custo, pelo WhatsApp da MOVIVO ou pelo e-mail do nosso Encarregado de Dados. A revogação apaga as fotos já enviadas e impede novos envios.',
+      'As fotos do corpo (frente, lados e costas) são opcionais. Elas servem para acompanhar a sua evolução de um ciclo para o outro e para uma estimativa visual da composição corporal, sempre em faixa e com margem de erro, nunca como diagnóstico.',
+      '**Ninguém vê as suas fotos.** A análise é feita por inteligência artificial com visão computacional. Os profissionais da MOVIVO recebem só o resultado em texto, como a faixa estimada e a comparação com o ciclo anterior, nunca a imagem.',
+      '**Como protegemos:** as fotos são criptografadas assim que chegam. Para a análise, elas são processadas por um fornecedor de inteligência artificial contratado pela MOVIVO, que pode processar os dados fora do Brasil, com as salvaguardas descritas na Política de Privacidade. As fotos nunca são usadas em divulgação nem compartilhadas para outros fins.',
+      '**Por quanto tempo:** enquanto você mantiver esta autorização. Se você revogar, as fotos são apagadas na hora. Ao encerrar a conta, valem os prazos da Política de Privacidade.',
+      '**Você no controle:** pode autorizar ou revogar quando quiser, sem custo, no próprio formulário de reavaliação, pelo WhatsApp da MOVIVO ou pelo e-mail do nosso Encarregado de Dados (informado na Política de Privacidade). A revogação apaga todas as fotos do corpo que você já enviou e impede novas análises. Não autorizar não muda nada no seu plano.',
     ],
     label:
-      'Autorizo a MOVIVO a armazenar e tratar as fotos do meu corpo para acompanhar a minha evolução, conforme descrito acima e na Política de Privacidade.',
+      'Autorizo a MOVIVO a guardar as fotos do meu corpo e a analisá-las por inteligência artificial para acompanhar a minha evolução, conforme descrito acima e na Política de Privacidade.',
     required: false,
   },
   MENSTRUAL_CYCLE: {
@@ -141,3 +142,10 @@ export const recordConsentsSchema = z.object({
 });
 
 export type RecordConsentsInput = z.infer<typeof recordConsentsSchema>;
+
+export const photoConsentInputSchema = z.object({
+  accepted: z.boolean(),
+  version: z.string().min(1).max(40),
+});
+
+export type PhotoConsentInput = z.infer<typeof photoConsentInputSchema>;

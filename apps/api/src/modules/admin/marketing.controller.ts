@@ -19,6 +19,7 @@ import {
 } from '@nestjs/swagger';
 import {
   ControlCenterCapability as Capability,
+  controlCenterCancellationsResponseSchema,
   controlCenterMarketingInsightsResponseSchema,
   controlCenterWebAnalyticsResponseSchema,
   createAdSpendSchema,
@@ -84,6 +85,24 @@ export class MarketingController {
   @ApiResponse({ status: 403, description: 'Ator sem a capability MARKETING_READ.' })
   insights(@Query('days') days?: string) {
     return this.insightsService.insights(parseMarketingPeriodDays(days ?? 30));
+  }
+
+  @Get('cancellations')
+  @RequireCapabilities(Capability.MARKETING_READ)
+  @ApiOperation({
+    summary: 'Motivos de cancelamento e lista de reconquista',
+    description:
+      'Requer `MARKETING_READ`. Conta os motivos respondidos no cancelamento (opcional para o aluno) e lista, com nome, apenas quem autorizou o contato para reconquista.',
+  })
+  @ApiQuery({ name: 'days', required: false, enum: [7, 30, 90] })
+  @ApiResponse({
+    status: 200,
+    description: 'Motivos e contatos autorizados.',
+    schema: zodSchemaToOpenApi(controlCenterCancellationsResponseSchema),
+  })
+  @ApiResponse({ status: 403, description: 'Ator sem a capability MARKETING_READ.' })
+  cancellations(@Query('days') days?: string) {
+    return this.insightsService.cancellations(parseMarketingPeriodDays(days ?? 30));
   }
 
   @Get('ad-spend')

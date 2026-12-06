@@ -16,6 +16,7 @@ function setup() {
     adjustFromCase: vi.fn(() => done),
     regenerateFromCase: vi.fn(() => done),
     retryFromFailureCase: vi.fn(() => done),
+    regenerateNutritionForFood: vi.fn(() => done),
     withPinnedModel: vi.fn((_model: unknown, work: () => Promise<unknown>) => work()),
   };
   const worker = new PlanGenerationWorker(
@@ -152,5 +153,31 @@ describe('PlanGenerationWorker', () => {
     expect(service.retryFromFailureCase).toHaveBeenCalledWith('aluno-1', 'caso-1', {
       triggerEventId: null,
     });
+  });
+
+  it('restrição ou aversão alimentar do chat: refaz a dieta depois de uma pausa curta', async () => {
+    const { enqueue, deliver, process, service } = setup();
+    await deliver({
+      ...event('PreferenceObserved'),
+      payload: { domain: 'FOOD', change: 'não come peixe' },
+    });
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      'food-change',
+      { userId: 'aluno-1', triggerEventId: 'evt-PreferenceObserved-' },
+      { jobId: 'plan-food-change_evt-PreferenceObserved-', delay: 120_000 },
+    );
+    await process('food-change', { userId: 'aluno-1', triggerEventId: 'evt-PreferenceObserved-' });
+    expect(service.regenerateNutritionForFood).toHaveBeenCalledWith(
+      'aluno-1',
+      'evt-PreferenceObserved-',
+    );
+    expect(service.generate).not.toHaveBeenCalled();
+  });
+
+  it('preferência que não é de alimentação não mexe no plano', async () => {
+    const { enqueue, deliver } = setup();
+    await deliver({ ...event('PreferenceObserved'), payload: { domain: 'EXERCISE' } });
+    expect(enqueue).not.toHaveBeenCalled();
   });
 });

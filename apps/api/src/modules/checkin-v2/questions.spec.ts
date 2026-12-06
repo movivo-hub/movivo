@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { AnswerError, composeQuestions, validateAnswers, type CheckInSignals } from './questions';
+import {
+  AnswerError,
+  composeQuestions,
+  foodWeekOf,
+  stressOf,
+  validateAnswers,
+  type CheckInSignals,
+} from './questions';
 
 const CALM: CheckInSignals = {
   adherenceRate: 0.9,
@@ -21,7 +28,7 @@ describe('composeQuestions', () => {
       'weight_kg',
       'energy',
       'sleep',
-      'stress',
+      'calm',
       'motivation',
       'food_week',
       'next_week',
@@ -86,10 +93,10 @@ describe('validateAnswers', () => {
     pain: false,
     energy: 4,
     sleep: 3,
-    stress: 2,
+    calm: 4,
     motivation: 4,
     next_week: 'Semana normal',
-    food_week: 'Segui o plano',
+    food_week: 'Segui na maioria dos dias, com algumas escapadas',
     barrier: 'Cansaço',
   };
 
@@ -116,5 +123,56 @@ describe('validateAnswers', () => {
     expect(() => validateAnswers(questions, { ...base, barrier: 'Marte' })).toThrow(/opções/);
     expect(() => validateAnswers(questions, { ...base, x: 1 })).toThrow(/desconhecida/);
     expect(() => validateAnswers(questions, { ...base, weight_kg: 5 })).toThrow(/plausível/);
+  });
+});
+
+describe('textos e escalas do check-in semanal', () => {
+  const byKey = (signals: CheckInSignals) =>
+    new Map(composeQuestions(signals).map((q) => [q.key, q]));
+
+  it('estresse vai de muito estressado a tranquilo e motivação de pouco a muito', () => {
+    const questions = byKey(CALM);
+    expect(questions.get('calm')?.prompt).toMatch(/\(1 = muito estressado, 5 = tranquilo\)$/);
+    expect(questions.get('motivation')?.prompt).toBe(
+      'Como está a sua disposição e motivação? (1 = pouco motivado, 5 = muito motivado)',
+    );
+    expect(questions.has('stress')).toBe(false);
+  });
+
+  it('conquista e pedido de alteração com o texto novo; sem dieta, só fala de treino', () => {
+    const questions = byKey(CALM);
+    expect(questions.get('win')?.prompt).toBe(
+      'Durante esta semana, teve alguma conquista da qual você se orgulha? (opcional)',
+    );
+    expect(questions.get('help_with')?.prompt).toBe(
+      'Para a próxima semana, você gostaria que fizéssemos alguma alteração no seu protocolo de treino ou dieta? (opcional)',
+    );
+    expect(byKey({ ...CALM, hasNutritionPlan: false }).get('help_with')?.prompt).toMatch(
+      /protocolo de treino\? \(opcional\)$/,
+    );
+  });
+
+  it('a alimentação da semana oferece as quatro opções novas', () => {
+    expect(byKey(CALM).get('food_week')?.options).toEqual([
+      'Segui o plano em quase todas as refeições',
+      'Segui na maioria dos dias, com algumas escapadas',
+      'Consegui seguir só em alguns dias',
+      'Nesta semana não consegui seguir',
+    ]);
+  });
+
+  it('a escala de tranquilidade volta para estresse (5 = muito estressado); check-in antigo segue igual', () => {
+    expect(stressOf({ calm: 1 })).toBe(5);
+    expect(stressOf({ calm: 5 })).toBe(1);
+    expect(stressOf({ stress: 4 })).toBe(4);
+    expect(stressOf({})).toBeNull();
+  });
+
+  it('a alimentação vira a classificação do diário, nas opções novas e nas antigas', () => {
+    expect(foodWeekOf({ food_week: 'Segui o plano em quase todas as refeições' })).toBe('ON_TRACK');
+    expect(foodWeekOf({ food_week: 'Consegui seguir só em alguns dias' })).toBe('PARTIAL');
+    expect(foodWeekOf({ food_week: 'Nesta semana não consegui seguir' })).toBe('OFF');
+    expect(foodWeekOf({ food_week: 'Segui pouco' })).toBe('PARTIAL');
+    expect(foodWeekOf({ food_week: 'Outra coisa' })).toBeNull();
   });
 });

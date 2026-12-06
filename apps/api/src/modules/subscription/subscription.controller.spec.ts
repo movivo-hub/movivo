@@ -215,7 +215,7 @@ describe('SubscriptionController — cancelar / pausar / retomar (US-4.5)', () =
     expect(cancel).not.toHaveBeenCalled();
     await controller.cancel(PORTAL, { reason: `  ${'x'.repeat(500)}  ` });
 
-    expect(cancel).toHaveBeenCalledWith(VALID, 'x'.repeat(500));
+    expect(cancel).toHaveBeenCalledWith(VALID, 'x'.repeat(500), undefined);
   });
 
   it.each([
@@ -228,7 +228,27 @@ describe('SubscriptionController — cancelar / pausar / retomar (US-4.5)', () =
 
     await controller.cancel(PORTAL, body);
 
-    expect(cancel).toHaveBeenCalledWith(VALID, undefined);
+    expect(cancel).toHaveBeenCalledWith(VALID, undefined, undefined);
+  });
+
+  it('formulário de motivo chega validado ao serviço, com padrões para o opcional', async () => {
+    const cancel = vi.fn(() => Promise.resolve({ status: 'CANCELED' }));
+    const { controller } = make({ cancel });
+
+    await expect(
+      controller.cancel(PORTAL, { feedback: { reason: 'INVENTADO' } }),
+    ).rejects.toThrow();
+    await expect(
+      controller.cancel(PORTAL, { feedback: { reason: 'PRICE', details: 'x'.repeat(501) } }),
+    ).rejects.toThrow();
+    expect(cancel).not.toHaveBeenCalled();
+
+    await controller.cancel(PORTAL, { feedback: { reason: 'NO_TIME', details: '  viagem  ' } });
+    expect(cancel).toHaveBeenCalledWith(VALID, undefined, {
+      reason: 'NO_TIME',
+      details: 'viagem',
+      contactOk: false,
+    });
   });
 });
 

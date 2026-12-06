@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { weekdaySchema } from '../anamnesis.schema';
+import { biologicalSexSchema, weekdaySchema } from '../anamnesis.schema';
 import { measurementInputSchema } from '../body/body.schema';
 import { daySlotSchema } from '../training/plan.schema';
 
@@ -50,8 +50,10 @@ export const cycleReassessmentViewSchema = z.object({
   status: z.enum(['SENT', 'SUBMITTED', 'ANALYZED', 'PLANNED', 'FAILED']),
   cycleEndedOn: z.iso.date(),
   firstName: z.string().nullable(),
+  biologicalSex: biologicalSexSchema.nullable(),
   photos: z.object({
     allowed: z.boolean(),
+    consent: z.enum(['GRANTED', 'NOT_GRANTED', 'BLOCKED']),
     angles: z.array(z.enum(['FRONT', 'RIGHT', 'BACK', 'LEFT'])),
   }),
   latestMeasurements: z.array(

@@ -144,7 +144,7 @@ export class MenstrualCycleService implements OnModuleInit, OnModuleDestroy {
     if (command.kind === 'AUTHORIZE') {
       await this.db.runAsUser(userId, 'USER', (tx) =>
         tx.execute(
-          sql`SELECT public.record_user_consent(${userId}::uuid, 'MENSTRUAL_CYCLE'::consent_type, ${CONSENT.version}, 'whatsapp')`,
+          sql`SELECT public.record_user_consent(${userId}::uuid, 'MENSTRUAL_CYCLE'::consent_type, ${CONSENT.version}, 'whatsapp', null::inet)`,
         ),
       );
       const pending = await this.redis.get(pendingKey);

@@ -23,7 +23,14 @@ import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { StudentMemoryService } from '../student-state/student-memory.service';
 import { saveDailyCheckIn } from '../training/daily-check-in';
-import { AnswerError, composeQuestions, validateAnswers, type CheckInSignals } from './questions';
+import {
+  AnswerError,
+  composeQuestions,
+  foodWeekOf,
+  stressOf,
+  validateAnswers,
+  type CheckInSignals,
+} from './questions';
 
 const EXPIRES_IN_DAYS = 5;
 const DEFAULT_LOW_ADHERENCE = 0.6;
@@ -125,12 +132,6 @@ export class CheckInService {
       }
       const scale = (key: string) =>
         typeof answers[key] === 'number' ? Math.round(answers[key]) : null;
-      const foodWeek: Record<string, 'ON_TRACK' | 'PARTIAL' | 'OFF'> = {
-        'Segui o plano': 'ON_TRACK',
-        'Segui quase sempre': 'ON_TRACK',
-        'Segui pouco': 'PARTIAL',
-        'Quase nada': 'OFF',
-      };
       await saveDailyCheckIn(
         tx,
         userId,
@@ -139,9 +140,9 @@ export class CheckInService {
           energy: scale('energy'),
           sleep: scale('sleep'),
           soreness: scale('soreness'),
-          stress: scale('stress'),
+          stress: stressOf(answers),
           mood: scale('motivation'),
-          nutrition: foodWeek[String(answers.food_week)] ?? null,
+          nutrition: foodWeekOf(answers),
         },
         'DAILY',
       );

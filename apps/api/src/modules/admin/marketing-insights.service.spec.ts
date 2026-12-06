@@ -1,4 +1,9 @@
-import { controlCenterMarketingInsightsResponseSchema } from '@movivo/shared';
+import {
+  controlCenterCancellationsResponseSchema,
+  controlCenterMarketingInsightsResponseSchema,
+} from '@movivo/shared';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TenantDatabase } from '../../core/database/tenant-database.service';
@@ -89,5 +94,63 @@ describe('MarketingInsightsService', () => {
     expect(response.data.funnel.submitted.current).toMatchObject({ value: 0 });
     expect(response.data.medianMinutesToSubmit.status).toBe('UNAVAILABLE');
     expect(controlCenterMarketingInsightsResponseSchema.safeParse(response).success).toBe(true);
+  });
+
+  it('cancelamentos: soma motivos, lista só quem aceitou contato e não manda Date como parâmetro', async () => {
+    const { service, tx } = serviceWith(
+      [{ cancellations: 12 }],
+      [
+        { reason: 'PRICE', count: 5, contact_ok: 3 },
+        { reason: 'NO_TIME', count: 2, contact_ok: 0 },
+      ],
+      [
+        {
+          user_id: '0b8a3c1e-7a39-4f62-9d55-2f4a9f1d1a01',
+          name: '  Ana  ',
+          reason: 'PRICE',
+          details: 'Volto em março.',
+          plan: 'MONTHLY',
+          created_at: '2026-11-20T12:00:00.000Z',
+        },
+        {
+          user_id: '0b8a3c1e-7a39-4f62-9d55-2f4a9f1d1a02',
+          name: null,
+          reason: 'DESCONHECIDO',
+          details: '',
+          plan: null,
+          created_at: '2026-11-21T12:00:00.000Z',
+        },
+        {
+          user_id: '0b8a3c1e-7a39-4f62-9d55-2f4a9f1d1a03',
+          name: '   ',
+          reason: 'NO_TIME',
+          details: '',
+          plan: 'PLANO_ANTIGO',
+          created_at: '2026-11-22T12:00:00.000Z',
+        },
+      ],
+    );
+
+    const response = await service.cancellations(30);
+
+    expect(response.data).toMatchObject({
+      periodDays: 30,
+      cancellations: 12,
+      answered: 7,
+      contactOk: 3,
+    });
+    expect(response.data.reasons.map((row) => row.reason)).toEqual(['PRICE', 'NO_TIME']);
+    expect(response.data.contacts).toEqual([
+      expect.objectContaining({ name: 'Ana', reason: 'PRICE', plan: 'MONTHLY' }),
+      expect.objectContaining({ name: null, reason: 'NO_TIME', plan: null }),
+    ]);
+    expect(controlCenterCancellationsResponseSchema.safeParse(response).success).toBe(true);
+
+    const dialect = new PgDialect();
+    const params = tx.execute.mock.calls.flatMap(
+      (call: unknown[]) => dialect.sqlToQuery(call[0] as SQL).params,
+    );
+    expect(params.length).toBeGreaterThan(0);
+    expect(params.some((param) => param instanceof Date)).toBe(false);
   });
 });

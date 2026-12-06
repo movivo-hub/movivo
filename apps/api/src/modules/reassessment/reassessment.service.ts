@@ -14,6 +14,7 @@ import {
   cycleReassessments,
   nutritionPlans,
   trainingPlans,
+  users,
 } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { EvolutionService } from '../checkin-v2/evolution.service';
@@ -121,7 +122,7 @@ export class ReassessmentService {
   }
 
   async current(userId: string): Promise<CycleReassessmentView | null> {
-    const { row, measurements } = await this.db.runAsUser(userId, 'USER', async (tx) => {
+    const { row, measurements, sex } = await this.db.runAsUser(userId, 'USER', async (tx) => {
       const [latest] = await tx
         .select()
         .from(cycleReassessments)
@@ -137,7 +138,11 @@ export class ReassessmentService {
         .from(bodyMeasurements)
         .where(eq(bodyMeasurements.userId, userId))
         .orderBy(asc(bodyMeasurements.measuredOn));
-      return { row: latest, measurements: rows };
+      const [user] = await tx
+        .select({ sex: users.biologicalSex })
+        .from(users)
+        .where(eq(users.id, userId));
+      return { row: latest, measurements: rows, sex: user?.sex ?? null };
     });
     if (!row) return null;
     const latestByKind = new Map<string, { kind: string; value: number; measuredOn: string }>();
@@ -149,6 +154,7 @@ export class ReassessmentService {
       status: row.status as CycleReassessmentView['status'],
       cycleEndedOn: row.cycleEndedOn,
       firstName,
+      biologicalSex: sex === 'MALE' || sex === 'FEMALE' ? sex : null,
       latestMeasurements: [...latestByKind.values()],
     };
   }

@@ -4,6 +4,7 @@ import { Clock3 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
+  withoutEmDash,
   SESSION_MODALITY_LABELS,
   SESSION_PRIORITY_LABELS,
   formatShareCardClock,
@@ -50,7 +51,7 @@ function Prescription({ content }: { content: TrainingDaySession['content'] }) {
       <ol className="divide-y divide-border">
         {content.exercises.map((exercise) => (
           <li key={exercise.exerciseId} className="px-4 py-4">
-            <p className="text-h3 font-extrabold text-foreground">{exercise.name}</p>
+            <p className="text-h3 font-extrabold text-foreground">{withoutEmDash(exercise.name)}</p>
             <p className="mt-1 text-label text-muted-foreground">
               {exercise.sets} séries ·{' '}
               {exercise.reps
@@ -156,7 +157,7 @@ export function SessionCard({
     <article className="overflow-hidden rounded-3xl bg-card shadow-sm">
       <header className="flex items-center justify-between gap-3 bg-petroleo px-4 py-4">
         <div className="min-w-0">
-          <h3 className="text-h3 font-bold text-white">{session.title}</h3>
+          <h3 className="text-h3 font-bold text-white">{withoutEmDash(session.title)}</h3>
           <p className="mt-0.5 text-label text-white/70">
             {SESSION_MODALITY_LABELS[session.modality]} ·{' '}
             {SESSION_PRIORITY_LABELS[session.priority]} · {session.estimatedMinutes} min
@@ -181,7 +182,7 @@ export function SessionCard({
       </header>
       {session.purpose && !finished ? (
         <p className="border-b border-border px-4 py-3 text-label text-muted-foreground">
-          {session.purpose}
+          {withoutEmDash(session.purpose)}
         </p>
       ) : null}
 

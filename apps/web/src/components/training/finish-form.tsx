@@ -2,12 +2,13 @@
 
 import { useState } from 'react';
 
-import type {
-  EnduranceMetrics,
-  ExecutionView,
-  FinishExecutionRequest,
-  PainReport,
-  TrainingDaySession,
+import {
+  withoutEmDash,
+  type EnduranceMetrics,
+  type ExecutionView,
+  type FinishExecutionRequest,
+  type PainReport,
+  type TrainingDaySession,
 } from '@movivo/shared';
 
 import { CHOICE_CLASS, choiceState } from './check-in-fields';
@@ -233,7 +234,7 @@ export function FinishForm({
         Treino concluído
       </p>
       <h1 className="mt-2 text-h1 font-extrabold text-foreground">Como foi para você?</h1>
-      <p className="mt-1 text-label text-muted-foreground">{session.title}</p>
+      <p className="mt-1 text-label text-muted-foreground">{withoutEmDash(session.title)}</p>
 
       <fieldset className="mt-7">
         <legend className="font-bold text-foreground">Você fez o treino?</legend>

@@ -52,6 +52,9 @@ export const CANCEL_REASON_LABELS: Record<string, string> = {
   LESAO: 'Lesão ou problema de saúde',
   OTHER: 'Outro motivo',
   OUTRO: 'Outro motivo',
+  HARD_TO_FOLLOW: 'Plano difícil de seguir',
+  PREFERS_IN_PERSON: 'Prefere acompanhamento presencial',
+  TAKING_A_BREAK: 'Pausa, pretende voltar',
 };
 
 export function cancelReasonLabel(reason: string): string {

@@ -1,4 +1,4 @@
-import type { CheckInQuestion } from '@movivo/shared';
+import type { CheckInAnswers, CheckInQuestion } from '@movivo/shared';
 
 export interface CheckInSignals {
   adherenceRate: number | null;
@@ -11,6 +11,33 @@ export interface CheckInSignals {
 }
 
 const MAX_QUESTIONS = 12;
+
+export const FOOD_WEEK_OPTIONS = {
+  'Segui o plano em quase todas as refeições': 'ON_TRACK',
+  'Segui na maioria dos dias, com algumas escapadas': 'ON_TRACK',
+  'Consegui seguir só em alguns dias': 'PARTIAL',
+  'Nesta semana não consegui seguir': 'OFF',
+  'Segui o plano': 'ON_TRACK',
+  'Segui quase sempre': 'ON_TRACK',
+  'Segui pouco': 'PARTIAL',
+  'Quase nada': 'OFF',
+} as const satisfies Record<string, 'ON_TRACK' | 'PARTIAL' | 'OFF'>;
+
+const FOOD_WEEK_CHOICES = Object.keys(FOOD_WEEK_OPTIONS).slice(0, 4);
+
+export function foodWeekOf(answers: CheckInAnswers): 'ON_TRACK' | 'PARTIAL' | 'OFF' | null {
+  const answer = answers.food_week;
+  return typeof answer === 'string' && answer in FOOD_WEEK_OPTIONS
+    ? FOOD_WEEK_OPTIONS[answer as keyof typeof FOOD_WEEK_OPTIONS]
+    : null;
+}
+
+export function stressOf(answers: CheckInAnswers): number | null {
+  const scale = (value: unknown) =>
+    typeof value === 'number' && value >= 1 && value <= 5 ? Math.round(value) : null;
+  const calm = scale(answers.calm);
+  return calm === null ? scale(answers.stress) : 6 - calm;
+}
 
 const PAIN_REGIONS = [
   'Ombro',
@@ -37,14 +64,14 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
       reason: 'Sono ruim muda a recuperação e o que dá para pedir.',
     },
     {
-      key: 'stress',
-      prompt: 'E o seu nível de estresse? (1 = tranquilo, 5 = muito estressado)',
+      key: 'calm',
+      prompt: 'E o seu nível de estresse? (1 = muito estressado, 5 = tranquilo)',
       type: 'SCALE_1_5',
       reason: 'Estresse alto pesa na recuperação e na constância.',
     },
     {
       key: 'motivation',
-      prompt: 'Como está a sua vontade de treinar e seguir o plano? (1 = nenhuma, 5 = total)',
+      prompt: 'Como está a sua disposição e motivação? (1 = pouco motivado, 5 = muito motivado)',
       type: 'SCALE_1_5',
       reason: 'Motivação em queda antecede perda de constância.',
     },
@@ -77,13 +104,13 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
     },
     {
       key: 'win',
-      prompt: 'Qual foi a sua melhor vitória da semana? (opcional)',
+      prompt: 'Durante esta semana, teve alguma conquista da qual você se orgulha? (opcional)',
       type: 'TEXT',
       reason: 'Registra conquistas e ajuda a acompanhar de perto.',
     },
     {
       key: 'help_with',
-      prompt: 'Quer que a gente te ajude em algo na próxima semana? (opcional)',
+      prompt: `Para a próxima semana, você gostaria que fizéssemos alguma alteração no seu protocolo de ${signals.hasNutritionPlan ? 'treino ou dieta' : 'treino'}? (opcional)`,
       type: 'TEXT',
       reason: 'Deixa o aluno pedir o que precisa.',
     },
@@ -130,7 +157,7 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
       key: 'food_week',
       prompt: 'Como foi a alimentação na semana, em relação ao plano?',
       type: 'CHOICE',
-      options: ['Segui o plano', 'Segui quase sempre', 'Segui pouco', 'Quase nada'],
+      options: FOOD_WEEK_CHOICES,
       reason: 'Base do acompanhamento nutricional.',
     });
   }
@@ -165,7 +192,7 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
     'weight_kg',
     'energy',
     'sleep',
-    'stress',
+    'calm',
     'motivation',
     'barrier',
     'intensity_feel',

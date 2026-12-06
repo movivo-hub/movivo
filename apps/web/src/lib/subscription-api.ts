@@ -1,4 +1,5 @@
 import type {
+  CancelSubscriptionBody,
   CheckoutLinkResult,
   CheckoutPaymentResult,
   CheckoutSummary,
@@ -47,8 +48,9 @@ export function startCheckoutPayment(
 export function manageSubscription(
   token: string,
   action: ManageAction,
+  body?: CancelSubscriptionBody,
 ): Promise<{ status: string }> {
-  return post<{ status: string }>(`/subscription/${encodeURIComponent(token)}/${action}`);
+  return post<{ status: string }>(`/subscription/${encodeURIComponent(token)}/${action}`, body);
 }
 
 export function requestRefund(token: string): Promise<RefundResult> {

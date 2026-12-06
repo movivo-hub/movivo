@@ -535,18 +535,26 @@ export function Combobox<T extends string>(props: ComboboxProps<T>) {
 
 export type ChoiceLayout = 'grid' | 'columns' | 'stack';
 
-const LAYOUT_CLASS: Record<ChoiceLayout, string> = {
+const LAYOUT_CLASS: Record<ChoiceLayout | 'split', string> = {
   grid: 'grid auto-rows-fr grid-cols-2 gap-2.5',
+  split: 'grid auto-rows-fr grid-cols-1 gap-2.5 sm:grid-cols-2',
   columns: 'grid auto-rows-fr grid-cols-2 gap-2.5 sm:grid-cols-3',
-  stack: 'grid grid-cols-1 gap-2.5',
+  stack: 'grid auto-rows-fr grid-cols-1 gap-2.5',
 };
 
+const SHORT_LABEL = 12;
 const LONG_LABEL = 18;
 
-function autoLayout(items: readonly ChoiceItem<string>[]): ChoiceLayout {
-  return items.some((item) => item.description || item.label.length > LONG_LABEL)
-    ? 'stack'
-    : 'grid';
+export function choiceLayout(
+  items: readonly ChoiceItem<string>[],
+  requested?: ChoiceLayout,
+): ChoiceLayout | 'split' {
+  if (requested === 'stack') return 'stack';
+  const longest = Math.max(0, ...items.map((item) => item.label.length));
+  const even = items.length % 2 === 0;
+  if (requested === 'columns') return items.length % 3 === 0 ? 'columns' : 'stack';
+  if (!even || items.some((item) => item.description) || longest > LONG_LABEL) return 'stack';
+  return longest <= SHORT_LABEL ? 'grid' : 'split';
 }
 
 export function ChoiceGroup<T extends string>({
@@ -624,7 +632,7 @@ export function ChoiceGroup<T extends string>({
         role={multi ? undefined : 'radiogroup'}
         aria-labelledby={!multi && legend ? legendId : undefined}
         onKeyDown={handleKeyDown}
-        className={cn(LAYOUT_CLASS[layout ?? autoLayout(items)], legend || help ? 'mt-3' : '')}
+        className={cn(LAYOUT_CLASS[choiceLayout(items, layout)], legend || help ? 'mt-3' : '')}
       >
         {items.map((item, index) => {
           const isSelected = selected.includes(item.value);
@@ -643,7 +651,7 @@ export function ChoiceGroup<T extends string>({
               aria-describedby={item.description ? `${labelId}-description` : undefined}
               onClick={() => !isDisabled && onToggle(item.value)}
               className={cn(
-                'flex min-h-[52px] w-full justify-start gap-3 rounded-xl border px-4 py-3 text-left text-body font-medium outline-none',
+                'flex h-full min-h-[52px] w-full justify-start gap-3 rounded-xl border px-4 py-3 text-left text-body font-medium outline-none',
                 item.description ? 'items-start' : 'items-center',
                 'transition-[background-color,border-color,box-shadow,transform] duration-150 ease-out',
                 'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-white',
@@ -846,5 +854,76 @@ export function Checkbox({
       </span>
       <span className="min-w-0 flex-1">{children}</span>
     </label>
+  );
+}
+
+export function ScaleChoice({
+  legend,
+  value,
+  onChange,
+  low,
+  high,
+  optional,
+}: {
+  legend: string;
+  value: number | undefined;
+  onChange: (value: number) => void;
+  low?: string;
+  high?: string;
+  optional?: boolean;
+}) {
+  const legendId = React.useId();
+  const hintId = React.useId();
+  const hasHint = Boolean(low || high);
+  return (
+    <fieldset className={cn('min-w-0', REVEAL_CLASS_NAME)}>
+      <legend id={legendId} className={QUESTION_TITLE_CLASS_NAME}>
+        {legend}
+      </legend>
+      {optional && (
+        <div className="mt-0.5">
+          <QuestionMeta optional />
+        </div>
+      )}
+      <div
+        role="radiogroup"
+        aria-labelledby={legendId}
+        aria-describedby={hasHint ? hintId : undefined}
+        className="mt-3 grid grid-cols-5 gap-2"
+      >
+        {[1, 2, 3, 4, 5].map((option) => {
+          const selected = value === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(option)}
+              className={cn(
+                'flex h-[52px] items-center justify-center rounded-xl border text-body font-semibold tabular-nums outline-none',
+                'transition-[background-color,border-color,box-shadow,transform] duration-150 ease-out',
+                'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-white',
+                'motion-safe:active:scale-[0.97]',
+                selected
+                  ? 'border-petroleo bg-petroleo text-primary shadow-[inset_0_0_0_1px_var(--petroleo-vivo)]'
+                  : 'border-border bg-white text-foreground shadow-[0_1px_2px_rgba(6,48,42,0.05)] hover:border-input hover:bg-nevoa',
+              )}
+            >
+              {option}
+            </button>
+          );
+        })}
+      </div>
+      {hasHint && (
+        <div
+          id={hintId}
+          className="mt-2 flex justify-between gap-4 text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+        >
+          <span>{low ? `1 = ${low}` : ''}</span>
+          <span className="text-right">{high ? `5 = ${high}` : ''}</span>
+        </div>
+      )}
+    </fieldset>
   );
 }

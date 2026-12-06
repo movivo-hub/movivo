@@ -95,6 +95,10 @@ describe('BodyPhotosField', () => {
     await user.click(screen.getByLabelText('Autorizo a MOVIVO a armazenar as fotos.'));
     await waitFor(() => expect(onSetConsent).toHaveBeenCalledWith(true));
     expect(screen.getByRole('button', { name: 'Enviar fotos' })).toBeEnabled();
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const pick = vi.spyOn(input, 'click');
+    await user.click(screen.getByRole('button', { name: 'Enviar fotos' }));
+    expect(pick).toHaveBeenCalledOnce();
   });
 
   it('o aceite continua visível depois de autorizar e pode ser retirado, apagando as fotos', async () => {
@@ -130,12 +134,12 @@ describe('BodyPhotosField', () => {
       const { unmount } = render(<Controlled sex={sex} />);
       expect(
         screen.getByText(
-          'Homens: Bermuda ou sunga e sem camiseta: assim o profissional enxerga o contorno do corpo.',
+          'Homens: Bermuda ou sunga e sem camiseta: assim a análise enxerga o contorno do corpo.',
         ),
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Mulheres: Biquíni ou shorts e top: assim o profissional enxerga o contorno do corpo.',
+          'Mulheres: Biquíni ou shorts e top: assim a análise enxerga o contorno do corpo.',
         ),
       ).toBeInTheDocument();
       unmount();

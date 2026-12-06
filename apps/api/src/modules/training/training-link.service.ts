@@ -12,6 +12,18 @@ import { MAGIC_TTL_MS, TrainingAccessService } from './training-access.service';
 
 const RESEND_WINDOW_SECONDS = 600;
 
+const DEDICATED_ENTRY: Partial<Record<string, string>> = {
+  '/check-in': '/check-in',
+  '/reavaliacao': '/reavaliacao',
+};
+
+export function entryOf(next?: string): { path: string; shortPrefix: string } {
+  const base = next ? DEDICATED_ENTRY[next] : undefined;
+  return base
+    ? { path: `${base}/acessar`, shortPrefix: base }
+    : { path: '/hoje/acessar', shortPrefix: '/hoje' };
+}
+
 @Injectable()
 export class TrainingLinkService {
   constructor(
@@ -30,12 +42,10 @@ export class TrainingLinkService {
       next?: '/hoje' | '/alimentacao' | '/evolucao' | '/check-in' | '/reavaliacao';
     } = {},
   ): Promise<string> {
-    const magic = await this.access.createMagicLink(userId, {
-      ...options,
-      path: '/hoje/acessar',
-    });
+    const entry = entryOf(options.next);
+    const magic = await this.access.createMagicLink(userId, { ...options, path: entry.path });
     const code = await this.shortLinks.create(magic, new Date(Date.now() + MAGIC_TTL_MS));
-    return `${this.config.whatsapp.publicSiteUrl}/hoje/${code}`;
+    return `${this.config.whatsapp.publicSiteUrl}${entry.shortPrefix}/${code}`;
   }
 
   async sendDaily(input: {

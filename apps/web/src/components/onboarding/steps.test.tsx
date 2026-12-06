@@ -573,7 +573,7 @@ describe('Continuar só habilita com o essencial', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ hasPain: false }));
   });
 
-  it('alimentação: contexto de vida, combos, listas e grade 2x2 da fome', () => {
+  it('alimentação: contexto de vida, combos, listas e fome em lista no celular e 2x2 no tablet', () => {
     render(<StepNutrition {...common} data={EMPTY_NUTRITION} resumed={false} />);
     const cooking = screen.getByRole('group', { name: 'Como você se vira na cozinha?' });
     expect(cooking.querySelector('.grid-cols-1')).not.toBeNull();
@@ -592,7 +592,7 @@ describe('Continuar só habilita com o essencial', () => {
     const hunger = screen.getByRole('group', {
       name: 'Como costuma ser a sua fome ao longo do dia?',
     });
-    expect(hunger.querySelector('.grid-cols-2')).not.toBeNull();
+    expect(hunger.querySelector('.grid-cols-1.sm\\:grid-cols-2')).not.toBeNull();
     expect(hunger.querySelector('.sm\\:grid-cols-3')).toBeNull();
   });
 

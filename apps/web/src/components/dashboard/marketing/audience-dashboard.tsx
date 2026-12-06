@@ -17,6 +17,7 @@ import {
   formatMetric,
   useControlCenterResource,
 } from '../control-center-ui';
+import { CancellationsPanel } from './cancellations-panel';
 import {
   BarList,
   CoverageNotes,
@@ -73,7 +74,7 @@ function topOf(segments: readonly Segment[], dimension: MarketingSegmentDimensio
   return { top, share: top && total ? top.count / total : null };
 }
 
-export function AudienceDashboard() {
+export function AudienceDashboard({ canOpenStudent = false }: { canOpenStudent?: boolean }) {
   const [periodDays, setPeriodDays] = useState<MarketingPeriodDays>(DEFAULT_MARKETING_PERIOD_DAYS);
   const marketing = useControlCenterResource(
     useCallback((signal?: AbortSignal) => getMarketing(signal), []),
@@ -231,6 +232,8 @@ export function AudienceDashboard() {
           })}
         </div>
       </Panel>
+
+      <CancellationsPanel canOpenStudent={canOpenStudent} />
 
       <CoverageNotes notes={meta.dataQuality} />
     </div>

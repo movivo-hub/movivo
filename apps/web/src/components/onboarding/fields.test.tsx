@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   Checkbox,
   ChoiceGroup,
+  choiceLayout,
   ClockInput,
   Combobox,
   CurrencyInput,
@@ -14,6 +15,7 @@ import {
   FieldLabel,
   QuestionField,
   QuestionStack,
+  ScaleChoice,
   TextInput,
   UnitInput,
   YesNo,
@@ -180,9 +182,30 @@ describe('orientação de cada pergunta', () => {
     );
   });
 
-  it('rótulos longos ou com descrição vão em lista; curtos, em duas colunas', () => {
+  it('opções: duas colunas só em quantidade par e com rótulos que cabem numa linha', () => {
+    const opts = (...labels: string[]) => labels.map((label) => ({ value: label, label }));
+    expect(choiceLayout(opts('Não', 'Sim'))).toBe('grid');
+    expect(choiceLayout(opts('Ombro', 'Quadril', 'Joelho'))).toBe('stack');
+    expect(choiceLayout(opts('Leve demais', 'No ponto', 'Pesado demais'))).toBe('stack');
+    expect(choiceLayout(opts('Cotovelo ou punho', 'Lombar ou coluna'))).toBe('split');
+    expect(choiceLayout(opts('Segui na maioria dos dias', 'Quase nada'))).toBe('stack');
+    expect(choiceLayout(opts('A', 'B', 'C', 'D', 'E', 'F'), 'columns')).toBe('columns');
+    expect(choiceLayout(opts('A', 'B', 'C', 'D'), 'columns')).toBe('stack');
+    expect(choiceLayout(opts('Não', 'Sim'), 'stack')).toBe('stack');
+  });
+
+  it('rótulos longos, com descrição ou em quantidade ímpar vão em lista; pares e curtos, em duas colunas', () => {
     const { rerender } = render(
       <ChoiceGroup legend="Escolha" items={items} selected={[]} onToggle={vi.fn()} />,
+    );
+    expect(screen.getByRole('radiogroup')).toHaveClass('grid-cols-1');
+    rerender(
+      <ChoiceGroup
+        legend="Escolha"
+        items={[...items, { value: 'D', label: 'Delta' }]}
+        selected={[]}
+        onToggle={vi.fn()}
+      />,
     );
     expect(screen.getByRole('radiogroup')).toHaveClass('grid-cols-2');
     rerender(
@@ -451,5 +474,35 @@ describe('TextInput', () => {
     render(<TextInput id="name" value="" onChange={onChange} />);
     await user.type(screen.getByRole('textbox'), 'a');
     expect(onChange).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('ScaleChoice', () => {
+  it('sem extremos nem opcional não mostra a legenda da escala', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<ScaleChoice legend="Energia" value={2} onChange={onChange} />);
+    const group = screen.getByRole('radiogroup', { name: 'Energia' });
+    expect(group).not.toHaveAttribute('aria-describedby');
+    expect(screen.getByRole('radio', { name: '2' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText('Opcional')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: '4' }));
+    expect(onChange).toHaveBeenCalledWith(4);
+  });
+
+  it('opcional e com um extremo só descreve a escala pela metade', () => {
+    render(<ScaleChoice legend="Dor" value={undefined} onChange={vi.fn()} high="muita" optional />);
+    expect(screen.getByRole('radiogroup', { name: 'Dor' })).toHaveAccessibleDescription(
+      '5 = muita',
+    );
+    expect(screen.getByText(/Opcional/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^1 =/)).not.toBeInTheDocument();
+  });
+
+  it('com só o extremo baixo', () => {
+    render(<ScaleChoice legend="Sono" value={undefined} onChange={vi.fn()} low="ruim" />);
+    expect(screen.getByRole('radiogroup', { name: 'Sono' })).toHaveAccessibleDescription(
+      '1 = ruim',
+    );
   });
 });
