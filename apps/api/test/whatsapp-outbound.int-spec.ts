@@ -120,6 +120,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
+    await app?.close();
     await adminClient.unsafe(
       `DELETE FROM conversations WHERE user_id IN (SELECT id FROM users WHERE phone_number LIKE '+5541${RUN}%');
        DELETE FROM consents WHERE user_id IN (SELECT id FROM users WHERE phone_number LIKE '+5541${RUN}%')
@@ -133,7 +134,7 @@ afterAll(async () => {
        DELETE FROM users WHERE phone_number LIKE '+5541${RUN}%';`,
     );
   } finally {
-    await Promise.all([app?.close(), adminClient.end({ timeout: 5 })]);
+    await adminClient.end({ timeout: 5 });
   }
 }, 60_000);
 
