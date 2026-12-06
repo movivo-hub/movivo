@@ -244,11 +244,19 @@ describe('PlanView', () => {
               { region: 'QUADS', status: 'STRENGTH', note: 'Volume anterior destacado.' },
               { region: 'GLUTES', status: 'NOT_ASSESSABLE', note: 'O short cobre a região.' },
             ],
-            notablePosture: [
-              { region: 'SHOULDERS', finding: 'O ombro esquerdo parece mais alto.' },
+            posture: [
+              {
+                region: 'SHOULDERS',
+                degree: 'NOTABLE',
+                finding: 'O ombro esquerdo parece mais alto.',
+                seenIn: ['FRONT'],
+              },
             ],
             symmetry: 'Sem diferenças marcantes de volume.',
             strengths: ['Quadríceps com volume destacado.'],
+            photoCount: 4,
+            comparisonSummary: null,
+            limitations: [],
           },
         }}
       />,
@@ -258,14 +266,20 @@ describe('PlanView', () => {
       .closest('section') as HTMLElement;
     const summary = within(section).getByRole('list', { name: 'Resumo da avaliação física' });
     expect(summary).toHaveTextContent('22–28%');
-    expect(summary).toHaveTextContent('Antes: 24–30% em 01/08/2026');
     expect(within(summary).getAllByRole('listitem')).toHaveLength(4);
-    const groups = within(section)
-      .getAllByRole('listitem')
-      .filter((item) => item.closest('[aria-label="Grupos musculares"]'));
-    expect(groups[0]).toHaveTextContent('Quadríceps');
-    expect(groups[0]).toHaveTextContent('Ponto forte');
-    expect(groups.at(-1)).toHaveTextContent('Não avaliável');
+    expect(within(section).getByText(/24% a 30% em 01\/08\/2026/)).toBeVisible();
+    const groups = within(
+      within(section).getByRole('list', { name: 'Grupos musculares' }),
+    ).getAllByRole('listitem');
+    expect(groups[0]).toHaveTextContent('Peitoral');
+    expect(groups[0]).toHaveTextContent('Equilibrado');
+    expect(groups[5]).toHaveTextContent('Quadríceps');
+    expect(groups[5]).toHaveTextContent('Ponto forte');
+    expect(groups[7]).toHaveTextContent('Não avaliável');
+    const posture = within(
+      within(section).getByRole('list', { name: 'Avaliação postural' }),
+    ).getAllByRole('listitem');
+    expect(posture[1]).toHaveTextContent('Marcante');
     expect(
       within(section).getByText(/procure uma avaliação profissional presencial/),
     ).toBeVisible();

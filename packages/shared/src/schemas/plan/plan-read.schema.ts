@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 import { weekdaySchema } from '../anamnesis.schema';
 import {
+  photoAngleSchema,
   physiqueMuscleRegionSchema,
   physiqueMuscleStatusSchema,
   postureRegionSchema,
 } from '../body/body.schema';
+import { photoAssessmentPostureDegreeSchema } from '../body/photo-assessment-audit.schema';
 import { goalMilestoneSchema, goalStrategySchema } from '../student/goal.schema';
 import { nutritionPlanStructureSchema } from '../nutrition/nutrition.schema';
 import {
@@ -31,9 +33,19 @@ export const planPhysiqueSchema = z.object({
       note: z.string(),
     }),
   ),
-  notablePosture: z.array(z.object({ region: postureRegionSchema, finding: z.string() })),
+  posture: z.array(
+    z.object({
+      region: postureRegionSchema,
+      finding: z.string(),
+      degree: photoAssessmentPostureDegreeSchema,
+      seenIn: z.array(photoAngleSchema),
+    }),
+  ),
   symmetry: z.string().nullable(),
   strengths: z.array(z.string()),
+  photoCount: z.number().int().nonnegative(),
+  comparisonSummary: z.string().nullable(),
+  limitations: z.array(z.string()),
 });
 export type PlanPhysique = z.infer<typeof planPhysiqueSchema>;
 

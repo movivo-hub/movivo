@@ -26,7 +26,7 @@ describe('planPhysiqueOf', () => {
     expect(planPhysiqueOf([])).toBeNull();
   });
 
-  it('leva ao aluno a faixa de gordura, os grupos, a simetria e os pontos fortes', () => {
+  it('leva ao aluno a avaliação completa, sem o que é escrito para a equipe', () => {
     const result = planPhysiqueOf([
       {
         id: '00000000-0000-4000-8000-000000000001',
@@ -56,11 +56,14 @@ describe('planPhysiqueOf', () => {
         { region: 'QUADS', status: 'STRENGTH', note: 'Volume anterior destacado.' },
         { region: 'GLUTES', status: 'NOT_ASSESSABLE', note: 'O short cobre a região.' },
       ],
-      notablePosture: [{ region: 'SHOULDERS', finding: 'O ombro esquerdo parece mais alto.' }],
+      posture: physique.posture,
       symmetry: 'Sem diferenças marcantes de volume.',
       strengths: ['Quadríceps com volume destacado.'],
+      photoCount: 4,
+      comparisonSummary: null,
+      limitations: ['Short cobre a pelve.'],
     });
-    expect(JSON.stringify(result)).not.toMatch(/Nota só para a equipe|Proponho|Pontas dos pés/);
+    expect(JSON.stringify(result)).not.toMatch(/Nota só para a equipe|Proponho/);
   });
 
   it('avaliação antiga, sem físico completo, traz só a gordura', () => {
@@ -76,7 +79,7 @@ describe('planPhysiqueOf', () => {
       bodyFatRange: { min: 18, max: 22 },
       previous: null,
       muscleGroups: [],
-      notablePosture: [],
+      posture: [],
       strengths: [],
       symmetry: null,
     });

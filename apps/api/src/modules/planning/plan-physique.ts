@@ -23,10 +23,16 @@ export function planPhysiqueOf(rows: readonly PhotoAssessmentRow[]): PlanPhysiqu
       status,
       note,
     })),
-    notablePosture: (physique?.posture ?? [])
-      .filter((item) => item.degree === 'NOTABLE')
-      .map(({ region, finding }) => ({ region, finding })),
+    posture: (physique?.posture ?? []).map(({ region, finding, degree, seenIn }) => ({
+      region,
+      finding,
+      degree,
+      seenIn,
+    })),
     symmetry: physique?.symmetry ?? null,
     strengths: physique?.strengths ?? [],
+    photoCount: latest.photoCount,
+    comparisonSummary: latest.comparisonSummary,
+    limitations: latest.limitations,
   };
 }

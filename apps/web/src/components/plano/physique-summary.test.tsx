@@ -14,72 +14,103 @@ const BASE: PlanPhysique = {
     { region: 'BACK', status: 'TO_DEVELOP', note: 'Pouco volume nas costas.' },
     { region: 'CHEST', status: 'STRENGTH', note: 'Peitoral desenvolvido.' },
   ],
-  notablePosture: [],
+  posture: [
+    {
+      region: 'FEET',
+      degree: 'MILD',
+      finding: 'Pontas dos pés levemente para fora.',
+      seenIn: ['FRONT'],
+    },
+  ],
   symmetry: null,
   strengths: [],
+  photoCount: 4,
+  comparisonSummary: null,
+  limitations: [],
 };
 
 function summary() {
   return screen.getByRole('list', { name: 'Resumo da avaliação física' });
 }
 
+function rows(name: string) {
+  return within(screen.getByRole('list', { name })).getAllByRole('listitem');
+}
+
 describe('PhysiqueSummary', () => {
-  it('primeira avaliação mostra a faixa estimada e a contagem por grupo', () => {
+  it('mostra a gordura estimada, a contagem e todos os grupos e segmentos', () => {
     render(<PhysiqueSummary physique={BASE} />);
 
     expect(summary()).toHaveTextContent('18,5–22%');
-    expect(summary()).toHaveTextContent('Faixa estimada pelas fotos');
+    expect(summary()).toHaveTextContent('ponto médio de 20,3%');
     const counts = within(summary()).getAllByRole('listitem');
     expect(counts[1]).toHaveTextContent('Pontos fortes1grupo muscular');
     expect(counts[2]).toHaveTextContent('Equilibrados0grupos musculares');
-    const groups = within(screen.getByRole('list', { name: 'Grupos musculares' })).getAllByRole(
-      'listitem',
-    );
+    expect(screen.getByText('Fotos lidas:').nextSibling).toHaveTextContent('4');
+    expect(screen.getByText('± 1,8 ponto percentual')).toBeVisible();
+
+    const groups = rows('Grupos musculares');
+    expect(groups).toHaveLength(9);
+    expect(groups[0]).toHaveTextContent('Peitoral');
     expect(groups[0]).toHaveTextContent('Ponto forte');
     expect(groups[1]).toHaveTextContent('A desenvolver');
-    expect(screen.queryByText('O que se destaca')).not.toBeInTheDocument();
-    expect(screen.queryByText('Simetria')).not.toBeInTheDocument();
-    expect(screen.queryByText(/postura/)).not.toBeInTheDocument();
+    expect(groups[2]).toHaveTextContent('Sem leitura');
+
+    const posture = rows('Avaliação postural');
+    expect(posture).toHaveLength(7);
+    expect(posture.at(-1)).toHaveTextContent('Leve');
+    expect(posture.at(-1)).toHaveTextContent('Visto na foto de frente.');
+    expect(screen.getByText('Nenhum segmento com alteração marcante.')).toBeVisible();
+    expect(screen.queryByText(/avaliação profissional presencial/)).not.toBeInTheDocument();
+    expect(screen.getByText('Nenhum destaque na leitura.')).toBeVisible();
+    expect(screen.getByText('As fotos não permitiram comparar os lados.')).toBeVisible();
   });
 
-  it('sem faixa de gordura nem grupos avaliados mostra só o que existe', () => {
+  it('avaliação antiga, sem leitura física, mostra só a gordura e explica', () => {
     render(
-      <PhysiqueSummary
-        physique={{
-          ...BASE,
-          bodyFatRange: null,
-          previous: { assessedOn: '2026-08-01', bodyFatRange: { min: 20, max: 24 } },
-          muscleGroups: [],
-          symmetry: 'Lados equilibrados.',
-        }}
-      />,
+      <PhysiqueSummary physique={{ ...BASE, bodyFatRange: null, muscleGroups: [], posture: [] }} />,
     );
 
     expect(within(summary()).getAllByRole('listitem')).toHaveLength(1);
-    expect(summary()).toHaveTextContent('–');
     expect(summary()).toHaveTextContent('As fotos não permitiram estimar');
     expect(summary()).not.toHaveTextContent('%');
     expect(screen.queryByRole('list', { name: 'Grupos musculares' })).not.toBeInTheDocument();
-    expect(screen.getByText('Simetria')).toBeVisible();
-    expect(screen.queryByText('O que se destaca')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Avaliação postural' })).not.toBeInTheDocument();
+    expect(screen.getByText(/antes da leitura física completa/)).toBeVisible();
+    expect(screen.getByText('não estimada')).toBeVisible();
   });
 
-  it('com destaques e mais de um ponto de postura, recomenda a avaliação presencial', () => {
+  it('com alteração marcante, destaca e recomenda a avaliação presencial', () => {
     render(
       <PhysiqueSummary
         physique={{
           ...BASE,
+          previous: { assessedOn: '2026-08-01', bodyFatRange: { min: 20, max: 24 } },
+          comparisonSummary: 'Abdômen mais definido que na avaliação anterior.',
           strengths: ['Peitoral desenvolvido.'],
-          notablePosture: [
-            { region: 'SHOULDERS', finding: 'Um ombro mais alto.' },
-            { region: 'PELVIS', finding: 'Quadril inclinado.' },
+          limitations: ['Luz lateral na foto de costas.'],
+          posture: [
+            {
+              region: 'SHOULDERS',
+              degree: 'NOTABLE',
+              finding: 'Um ombro mais alto.',
+              seenIn: ['FRONT', 'BACK'],
+            },
+            { region: 'PELVIS', degree: 'NOTABLE', finding: 'Quadril inclinado.', seenIn: [] },
           ],
         }}
       />,
     );
 
-    expect(screen.getByText('O que se destaca')).toBeVisible();
-    expect(screen.getByText('Pontos de atenção na postura')).toBeVisible();
+    expect(screen.getByText('2 segmentos com alteração marcante.')).toBeVisible();
+    expect(screen.getByText('Visto na foto de frente, costas.')).toBeVisible();
     expect(screen.getByText(/procure uma avaliação profissional presencial/)).toBeVisible();
+    expect(
+      screen.getByText(/Ponto médio 1,7 ponto percentual abaixo da avaliação anterior/),
+    ).toBeVisible();
+    expect(screen.getByText(/dentro da margem de erro/)).toBeVisible();
+    expect(screen.getByText('Abdômen mais definido que na avaliação anterior.')).toBeVisible();
+    expect(screen.getByText('Peitoral desenvolvido.', { selector: 'span' })).toBeVisible();
+    expect(screen.getByText('Luz lateral na foto de costas.')).toBeVisible();
   });
 });
