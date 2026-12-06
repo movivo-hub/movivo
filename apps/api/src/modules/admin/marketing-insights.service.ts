@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import {
+  CANCELLATION_REASONS,
+  CANCELLATION_REASON_LABELS,
   SUBSCRIPTION_PLANS,
+  cancellationReasonSchema,
+  subscriptionPlanIdSchema,
+  type ControlCenterCancellationsResponse,
   type ControlCenterMarketingInsightsResponse,
   type ControlCenterMetric,
   type MarketingPeriodDays,
@@ -11,8 +16,10 @@ import { sql } from 'drizzle-orm';
 import {
   anamnesisSessions,
   payments,
+  subscriptionCancellationFeedbacks,
   subscriptions,
   userStatusTransitions,
+  users,
 } from '../../core/database/schema';
 import {
   TenantDatabase,
@@ -72,6 +79,88 @@ export class MarketingInsightsService {
           'Assinatura paga = primeiro pagamento que de fato entrou na conta, não só autorizado.',
           `Números entre 1 e ${MINIMUM_SEGMENT_SIZE - 1} aparecem como "menos de ${MINIMUM_SEGMENT_SIZE}", inclusive nos dias do gráfico.`,
           'A origem por site guarda só o endereço do site, nunca a página exata.',
+        ],
+      },
+    };
+  }
+
+  async cancellations(days: MarketingPeriodDays): Promise<ControlCenterCancellationsResponse> {
+    const since = new Date(Date.now() - days * DAY_MS).toISOString();
+    const data = await this.db.runAsSystem(async (tx) => {
+      const [totals] = (await tx.execute(sql`
+        select count(*)::int as cancellations
+        from ${subscriptions}
+        where ${subscriptions.canceledAt} >= ${since}::timestamptz
+      `)) as unknown as Array<{ cancellations: number }>;
+      const latest = sql`(
+        select distinct on (f.user_id) f.*
+        from ${subscriptionCancellationFeedbacks} f
+        where f.created_at >= ${since}::timestamptz
+        order by f.user_id, f.created_at desc
+      )`;
+      const reasonRows = (await tx.execute(sql`
+        select l.reason, count(*)::int as count, count(*) filter (where l.contact_ok)::int as contact_ok
+        from ${latest} l
+        group by l.reason
+      `)) as unknown as Array<{ reason: string; count: number; contact_ok: number }>;
+      const contactRows = (await tx.execute(sql`
+        select l.user_id, u.name, l.reason, l.details, s.plan, l.created_at
+        from ${latest} l
+        join ${users} u on u.id = l.user_id and u.anonymized_at is null
+        left join ${subscriptions} s on s.id = l.subscription_id
+        where l.contact_ok
+        order by l.created_at desc
+        limit 100
+      `)) as unknown as Array<{
+        user_id: string;
+        name: string | null;
+        reason: string;
+        details: string;
+        plan: string | null;
+        created_at: Date | string;
+      }>;
+      const counts = new Map(reasonRows.map((row) => [row.reason, row]));
+      const reasons = CANCELLATION_REASONS.map((reason) => ({
+        reason,
+        label: CANCELLATION_REASON_LABELS[reason],
+        count: toNumber(counts.get(reason)?.count),
+      }))
+        .filter((row) => row.count > 0)
+        .sort((a, b) => b.count - a.count);
+      const contacts = contactRows.flatMap((row) => {
+        const reason = cancellationReasonSchema.safeParse(row.reason);
+        if (!reason.success) return [];
+        const plan = subscriptionPlanIdSchema.safeParse(row.plan);
+        return [
+          {
+            userId: row.user_id,
+            name: row.name?.trim() || null,
+            reason: reason.data,
+            label: CANCELLATION_REASON_LABELS[reason.data],
+            details: row.details,
+            plan: plan.success ? plan.data : null,
+            canceledAt: new Date(row.created_at).toISOString(),
+          },
+        ];
+      });
+      return {
+        periodDays: days,
+        cancellations: toNumber(totals?.cancellations),
+        answered: reasons.reduce((sum, row) => sum + row.count, 0),
+        contactOk: reasonRows.reduce((sum, row) => sum + toNumber(row.contact_ok), 0),
+        reasons,
+        contacts,
+      };
+    });
+    return {
+      data,
+      meta: {
+        generatedAt: new Date().toISOString(),
+        timezone: TIMEZONE,
+        dataQuality: [
+          `Período: cancelamentos dos últimos ${days} dias.`,
+          'O motivo é opcional no cancelamento: quem não respondeu entra só no total.',
+          'A lista de reconquista mostra apenas quem autorizou o contato. Use para ofertas e conversas, nunca para insistir em quem recusou.',
         ],
       },
     };

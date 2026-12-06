@@ -224,7 +224,7 @@ describe('StudentStateReader', () => {
     await expect(
       db.runAsSystem((tx) =>
         tx.execute(
-          sql`SELECT public.record_user_consent(${userId}::uuid, 'MENSTRUAL_CYCLE'::consent_type, ${CONSENT_TEXTS.MENSTRUAL_CYCLE.version}, 'x')`,
+          sql`SELECT public.record_user_consent(${userId}::uuid, 'MENSTRUAL_CYCLE'::consent_type, ${CONSENT_TEXTS.MENSTRUAL_CYCLE.version}, 'x', null::inet)`,
         ),
       ),
     ).rejects.toThrow();

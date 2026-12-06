@@ -151,6 +151,8 @@ const plan: PlanRead = {
       supplements: [],
     },
   },
+  student: null,
+  physique: null,
 };
 
 describe('plan-pdf', () => {

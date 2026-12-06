@@ -17,6 +17,7 @@ import { ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/s
 import {
   accessLinkRequestSchema,
   applyCouponSchema,
+  cancelSubscriptionBodySchema,
   createCheckoutSchema,
   checkoutLinkResultSchema,
   checkoutPaymentResultSchema,
@@ -40,8 +41,6 @@ import { CouponService } from './coupon.service';
 import { InvalidTransitionError } from './subscription-model';
 import { SubscriptionAccessService } from './subscription-access.service';
 import { SubscriptionService } from './subscription.service';
-
-const cancelSchema = z.strictObject({ reason: z.string().trim().max(500).optional() });
 
 const TOKEN_PARAM = {
   name: 'token',
@@ -165,12 +164,10 @@ export class SubscriptionController {
   @ApiOperation({
     summary: 'Cancela a assinatura',
     description:
-      'Ação direta, sem fricção artificial (guardrail anti-dark-pattern). `reason` é opcional, texto livre.',
+      'Ação direta, sem fricção artificial (guardrail anti-dark-pattern). `feedback` é opcional: motivo da taxonomia, detalhes e autorização de contato para reconquista. `reason` (texto livre) segue aceito.',
   })
   @ApiParam(TOKEN_PARAM)
-  @ApiBody({
-    schema: { type: 'object', properties: { reason: { type: 'string', maxLength: 500 } } },
-  })
+  @ApiBody({ schema: zodSchemaToOpenApi(cancelSubscriptionBodySchema) })
   @ApiResponse({ status: 200, description: 'Assinatura cancelada — retorna o novo status.' })
   @ApiResponse({
     status: 404,
@@ -178,8 +175,8 @@ export class SubscriptionController {
   })
   async cancel(@Param('token') token: string, @Body() body: unknown): Promise<{ status: string }> {
     const userId = await this.userId(token);
-    const { reason } = parseBody(cancelSchema, body ?? {});
-    return this.ensureFound(this.subs.cancel(userId, reason || undefined));
+    const { reason, feedback } = parseBody(cancelSubscriptionBodySchema, body ?? {});
+    return this.ensureFound(this.subs.cancel(userId, reason || undefined, feedback));
   }
 
   @Post(':token/refund')

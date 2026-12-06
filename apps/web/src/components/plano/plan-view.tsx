@@ -1,18 +1,14 @@
-import {
-  externalSportName,
-  HYROX_STATION_LABELS,
-  MEAL_SLOT_LABELS,
-  runningSessionLabel,
-  SESSION_MODALITY_LABELS,
-  SESSION_PRIORITY_LABELS,
-  type DailyTargets,
-  type PlanRead,
-  type PlanSession,
-} from '@movivo/shared';
+import { Download, Flag, Target } from 'lucide-react';
+import { SESSION_MODALITY_LABELS, type PlanRead } from '@movivo/shared';
 
-import { brl } from '@/lib/meal-menu';
+import { addWeeks, brDate, ENERGY_LABELS, planWeeks, text } from '@/lib/plan-format';
+import { cn } from '@/lib/utils';
 
-import { MealMenu } from './meal-menu';
+import { NutritionPlan } from './nutrition-plan';
+import { PhysiqueSummary } from './physique-summary';
+import { PlanTabs } from './plan-tabs';
+import { Eyebrow, InfoGrid, MONO_LABEL, SectionTitle, Tiles, type InfoItem } from './plan-ui';
+import { TrainingPlan } from './training-plan';
 
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'] as const;
 
@@ -23,14 +19,6 @@ const SLOT_LABELS = {
   ANY: '',
 } as const;
 
-const ENERGY_LABELS: Record<string, string> = {
-  DEFICIT: 'Déficit moderado de calorias',
-  MAINTENANCE: 'Manutenção de calorias',
-  SURPLUS: 'Superávit moderado de calorias',
-  RECOMPOSITION: 'Recomposição corporal',
-  PERFORMANCE_FUELING: 'Calorias para o desempenho',
-};
-
 export function dayLabel(date: string, slot: keyof typeof SLOT_LABELS): string {
   const d = new Date(`${date}T00:00:00Z`);
   const weekday = WEEKDAYS[d.getUTCDay()] ?? '';
@@ -39,251 +27,257 @@ export function dayLabel(date: string, slot: keyof typeof SLOT_LABELS): string {
   return `${weekday}, ${short}${when ? ` · ${when}` : ''}`;
 }
 
-function sessionDetail(session: PlanSession): string[] {
-  const { content } = session;
-  if (content.modality === 'STRENGTH') {
-    return content.exercises.map((e) => {
-      const amount = e.durationSeconds
-        ? `${e.durationSeconds} s`
-        : e.reps
-          ? `${e.reps.min}–${e.reps.max} reps`
-          : '';
-      return `${e.name}: ${e.sets} × ${amount}`.trim();
-    });
-  }
-  if (content.modality === 'RUNNING') {
-    return [runningSessionLabel(content)].concat(
-      content.segments.map((s) => {
-        const volume = s.distanceMeters
-          ? `${(s.distanceMeters / 1000).toLocaleString('pt-BR')} km`
-          : `${Math.round((s.durationSeconds ?? 0) / 60)} min`;
-        return `${s.repeat && s.repeat > 1 ? `${s.repeat} × ` : ''}${volume}`;
-      }),
-    );
-  }
-  if (content.modality === 'HYROX') {
-    return content.blocks.map((b) =>
-      b.type === 'RUN'
-        ? `Corrida ${(b.distanceMeters / 1000).toLocaleString('pt-BR')} km`
-        : b.type === 'STATION'
-          ? `${HYROX_STATION_LABELS[b.station]}${b.distanceMeters ? `: ${b.distanceMeters} m` : b.reps ? `: ${b.reps} reps` : ''}${b.loadKg ? ` (${b.loadKg} kg)` : ''}`
-          : `Descanso ${b.durationSeconds} s`,
-    );
-  }
-  return [`${externalSportName(content.sport, content.label)}: ${content.plannedMinutes} min`];
-}
-
-function Targets({ title, targets }: { title: string; targets: DailyTargets }) {
+function PdfLink({ href, label }: { href: string; label: string }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <h4 className="text-label font-semibold">{title}</h4>
-      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-body">
-        <dt className="text-muted-foreground">Caloria</dt>
-        <dd>
-          {targets.energyKcal.min}–{targets.energyKcal.max} kcal
-        </dd>
-        <dt className="text-muted-foreground">Proteína</dt>
-        <dd>{targets.proteinG} g</dd>
-        <dt className="text-muted-foreground">Carboidrato</dt>
-        <dd>{targets.carbsG} g</dd>
-        <dt className="text-muted-foreground">Gordura</dt>
-        <dd>{targets.fatG} g</dd>
-        <dt className="text-muted-foreground">Fibras</dt>
-        <dd>{targets.fiberG} g</dd>
-        <dt className="text-muted-foreground">Água</dt>
-        <dd>{(targets.waterMl / 1000).toLocaleString('pt-BR')} L</dd>
-      </dl>
-    </div>
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-white px-5 text-label font-semibold text-petroleo outline-none transition-colors hover:border-petroleo/40 hover:bg-nevoa/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:self-start"
+    >
+      <Download aria-hidden="true" className="size-4" />
+      {label}
+    </a>
   );
 }
 
-export function PlanView({ plan }: { plan: PlanRead }) {
+function Upcoming({ training }: { training: NonNullable<PlanRead['training']> }) {
+  if (training.upcoming.length === 0) return null;
+  return (
+    <section aria-labelledby="titulo-proximos" className="flex flex-col gap-3">
+      <p id="titulo-proximos" className={MONO_LABEL}>
+        Próximos treinos
+      </p>
+      <Tiles items={training.upcoming} keyOf={(s) => `${s.date}-${s.planSessionKey}`}>
+        {(s) => (
+          <>
+            <span className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.1em] text-petroleo">
+              {dayLabel(s.date, s.slot)}
+            </span>
+            <span className="text-label font-semibold leading-snug text-grafite">
+              {text(s.title)}
+            </span>
+            <span className="mt-auto font-mono text-[0.6875rem] tabular-nums text-musgo">
+              {SESSION_MODALITY_LABELS[s.modality]} · {s.minutes} min
+            </span>
+          </>
+        )}
+      </Tiles>
+    </section>
+  );
+}
+
+const SEX_LABELS = { MALE: 'Masculino', FEMALE: 'Feminino' } as const;
+
+const weight = (value: number) =>
+  `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg`;
+
+function studentColumns(plan: PlanRead): [InfoItem[], InfoItem[]] {
+  const student = plan.student;
+  const name = student?.fullName?.trim() || plan.firstName;
+  const { training, nutrition } = plan;
+  const weeks = training ? planWeeks(training) : 0;
+  const startsOn = training?.startsOn ?? nutrition?.startsOn ?? null;
+  const phase = training?.structure.phases[0]?.name;
+  return [
+    [
+      { label: 'Nome', value: name ? text(name) : '–' },
+      { label: 'Idade', value: student?.ageYears != null ? `${student.ageYears} anos` : '–' },
+      { label: 'Objetivo', value: plan.strategy ? text(plan.strategy.title) : '–' },
+      training
+        ? { label: 'Mesociclo', value: phase ? text(phase) : '–' }
+        : {
+            label: 'Estratégia',
+            value: nutrition ? (ENERGY_LABELS[nutrition.structure.strategy] ?? '–') : '–',
+          },
+      {
+        label: 'Data início do protocolo',
+        value: startsOn ? brDate(startsOn) : '–',
+        mono: Boolean(startsOn),
+      },
+    ],
+    [
+      {
+        label: 'Peso inicial',
+        value: student?.initialWeightKg != null ? weight(student.initialWeightKg) : '–',
+        mono: student?.initialWeightKg != null,
+      },
+      {
+        label: 'Altura',
+        value: student?.heightCm != null ? `${student.heightCm} cm` : '–',
+        mono: student?.heightCm != null,
+      },
+      {
+        label: 'Sexo',
+        value: student?.biologicalSex ? SEX_LABELS[student.biologicalSex] : '–',
+      },
+      training
+        ? {
+            label: 'Frequência',
+            value: `${training.structure.sessions.reduce((sum, session) => sum + session.weeklyFrequency, 0)}x por semana`,
+          }
+        : {
+            label: 'Refeições por dia',
+            value: nutrition ? String(nutrition.structure.meals.length) : '–',
+          },
+      {
+        label: 'Data final do protocolo',
+        value: training ? brDate(addWeeks(training.startsOn, weeks)) : '–',
+        mono: Boolean(training),
+      },
+    ],
+  ];
+}
+
+export function PlanView({ plan, pdfBaseUrl }: { plan: PlanRead; pdfBaseUrl?: string }) {
   const { strategy, training, nutrition } = plan;
+  const hasGoals = plan.milestones.length > 0 || plan.tasks.length > 0;
+
   return (
     <main id="conteudo" className="flex flex-1 flex-col gap-10">
-      <section aria-labelledby="titulo-plano" className="flex flex-col gap-3">
-        <h1 id="titulo-plano" className="text-h2 font-semibold">
-          {plan.firstName ? `${plan.firstName}, este é o seu plano` : 'Este é o seu plano'}
+      <section aria-labelledby="titulo-plano" className="flex flex-col gap-4">
+        <h1 id="titulo-plano" className="sr-only">
+          {plan.firstName ? `Plano de ${plan.firstName}` : 'Seu plano'}
         </h1>
-        <p className="text-body text-muted-foreground">
+        <SectionTitle title="Informações do aluno" />
+        <InfoGrid columns={studentColumns(plan)} />
+        <p className="text-label leading-relaxed text-musgo">
           Montado a partir do que você contou, com a metodologia dos profissionais de Educação
           Física e Nutrição da MOVIVO. Ele muda com você: se algo não combinar com a sua rotina,
           responda no WhatsApp.
         </p>
       </section>
 
-      {strategy && (
-        <section aria-labelledby="titulo-estrategia" className="flex flex-col gap-3">
-          <h2 id="titulo-estrategia" className="text-h3 font-semibold">
-            {strategy.title}
-          </h2>
-          {strategy.studentMessage && <p className="text-body">{strategy.studentMessage}</p>}
-          <ul className="list-disc pl-5 text-body text-muted-foreground">
-            {strategy.rationale.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-          <p className="text-label text-muted-foreground">
-            Vamos revisar a estratégia em {strategy.reviewAfterWeeks} semanas.
-          </p>
-        </section>
-      )}
-
-      {(plan.milestones.length > 0 || plan.tasks.length > 0) && (
-        <section aria-labelledby="titulo-metas" className="flex flex-col gap-3">
-          <h2 id="titulo-metas" className="text-h3 font-semibold">
-            Suas metas
-          </h2>
-          <ul className="flex flex-col gap-2">
-            {plan.tasks.map((task) => (
-              <li key={task.title} className="rounded-xl border border-border bg-card p-3">
-                <span className="font-medium">{task.title}</span>
-                <span className="ml-2 text-label text-muted-foreground">
-                  {task.progress}/{task.target}
-                </span>
-              </li>
-            ))}
-            {plan.milestones.map((m) => (
-              <li key={m.milestone.description} className="rounded-xl border border-border p-3">
-                {m.milestone.description}
-                <span className="ml-2 text-label text-muted-foreground">
-                  até{' '}
-                  {new Date(`${m.dueOn}T00:00:00Z`).toLocaleDateString('pt-BR', {
-                    timeZone: 'UTC',
-                  })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {training && (
-        <section aria-labelledby="titulo-treino" className="flex flex-col gap-4">
-          <h2 id="titulo-treino" className="text-h3 font-semibold">
-            Seu treino
-          </h2>
-          <p className="text-body">{training.structure.summary}</p>
-
-          {training.upcoming.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-label font-semibold">Próximos treinos</h3>
-              <ul className="flex flex-col gap-2">
-                {training.upcoming.map((s) => (
-                  <li
-                    key={`${s.date}-${s.planSessionKey}`}
-                    className="flex items-baseline justify-between gap-3 rounded-xl border border-border bg-card p-3"
-                  >
-                    <span>
-                      <span className="font-medium">{s.title}</span>
-                      <span className="ml-2 text-label text-muted-foreground">
-                        {SESSION_MODALITY_LABELS[s.modality]} · {s.minutes} min
-                      </span>
-                    </span>
-                    <span className="text-label text-muted-foreground">
-                      {dayLabel(s.date, s.slot)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+      {strategy || hasGoals ? (
+        <div
+          className={cn(
+            'grid gap-px overflow-hidden rounded-2xl border border-border bg-border',
+            strategy && hasGoals && 'md:grid-cols-2',
           )}
-
-          <div className="flex flex-col gap-3">
-            {training.structure.sessions.map((session) => (
-              <article key={session.key} className="rounded-xl border border-border p-4">
-                <header className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="font-semibold">{session.title}</h3>
-                  <span className="text-label text-muted-foreground">
-                    {SESSION_MODALITY_LABELS[session.content.modality]} ·{' '}
-                    {SESSION_PRIORITY_LABELS[session.priority]} · {session.weeklyFrequency}×/semana
-                    · {session.estimatedMinutes} min
-                  </span>
-                </header>
-                <p className="mt-1 text-body text-muted-foreground">{session.purpose}</p>
-                <ul className="mt-2 list-disc pl-5 text-body">
-                  {sessionDetail(session).map((line, index) => (
-                    <li key={`${line}-${index}`}>{line}</li>
-                  ))}
-                </ul>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {nutrition && (
-        <section aria-labelledby="titulo-nutricao" className="flex flex-col gap-4">
-          <h2 id="titulo-nutricao" className="text-h3 font-semibold">
-            Sua alimentação
-          </h2>
-          <p className="text-label text-muted-foreground">
-            {ENERGY_LABELS[nutrition.structure.strategy] ?? nutrition.structure.strategy}
-          </p>
-          <p className="text-body">{nutrition.structure.summary}</p>
-          {nutrition.structure.estimatedDailyCostBrl ? (
-            <p className="text-label text-muted-foreground">
-              Custo estimado do cardápio: ~{brl(nutrition.structure.estimatedDailyCostBrl)} por dia
-              (~{brl(nutrition.structure.estimatedDailyCostBrl * 30)} no mês), com preços médios de
-              supermercado; varia por região e época.
-            </p>
-          ) : null}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Targets title="Dia de treino" targets={nutrition.structure.trainingDay} />
-            <Targets title="Dia de descanso" targets={nutrition.structure.restDay} />
-          </div>
-          <div className="flex flex-col gap-3">
-            {nutrition.structure.meals.map((meal) => (
-              <article key={meal.slot} className="rounded-xl border border-border p-4">
-                <h3 className="font-semibold">
-                  {MEAL_SLOT_LABELS[meal.slot]}{' '}
-                  <span className="text-label font-normal text-muted-foreground">
-                    ~{meal.proteinG} g de proteína
-                  </span>
-                </h3>
-                <p className="text-body text-muted-foreground">{meal.guidance}</p>
-                <MealMenu meal={meal} />
-              </article>
-            ))}
-          </div>
-          {nutrition.structure.freeMeals && (
-            <div className="space-y-2 rounded-lg border border-border p-3">
-              <h3 className="text-label font-semibold">
-                Refeições livres · {nutrition.structure.freeMeals.perWeek}x por semana
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {nutrition.structure.freeMeals.guidance}
+        >
+          {strategy ? (
+            <section
+              aria-labelledby="titulo-estrategia"
+              className="flex flex-col gap-4 bg-white p-5 sm:p-6"
+            >
+              <div className="flex items-center gap-2 text-petroleo">
+                <Target aria-hidden="true" className="size-4" />
+                <Eyebrow>Sua estratégia</Eyebrow>
+              </div>
+              <h2
+                id="titulo-estrategia"
+                className="text-[1.25rem] font-semibold leading-snug tracking-[-0.015em] text-grafite"
+              >
+                {text(strategy.title)}
+              </h2>
+              {strategy.indicators.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  <p className={MONO_LABEL}>O que vamos acompanhar</p>
+                  <ul className="flex flex-wrap gap-1.5">
+                    {strategy.indicators.map((indicator) => (
+                      <li
+                        key={indicator.key}
+                        className="rounded-full border border-border px-2.5 py-1 text-label text-grafite"
+                      >
+                        {text(indicator.label)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <p className="mt-auto border-t border-border pt-3 text-label text-musgo">
+                Vamos revisar a estratégia em {strategy.reviewAfterWeeks} semanas.
               </p>
-              <ul className="grid gap-2 sm:grid-cols-3">
-                {nutrition.structure.freeMeals.options.map((option) => (
-                  <li key={option.title} className="rounded-md bg-muted/40 p-3 text-body">
-                    <p className="font-semibold">{option.title}</p>
-                    <p>{option.description}</p>
-                    <p className="font-mono text-xs">~{option.energyKcal} kcal</p>
-                    <p className="text-xs text-muted-foreground">{option.fitTip}</p>
+            </section>
+          ) : null}
+          {hasGoals ? (
+            <section
+              aria-labelledby="titulo-metas"
+              className="flex flex-col gap-4 bg-white p-5 sm:p-6"
+            >
+              <div className="flex items-center gap-2 text-petroleo">
+                <Flag aria-hidden="true" className="size-4" />
+                <Eyebrow>
+                  <span id="titulo-metas">Suas metas</span>
+                </Eyebrow>
+              </div>
+              <ul className="flex flex-col divide-y divide-border">
+                {plan.tasks.map((task) => (
+                  <li
+                    key={task.title}
+                    className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0 last:pb-0"
+                  >
+                    <span className="text-label font-semibold text-grafite">
+                      {text(task.title)}
+                    </span>
+                    <span className="shrink-0 font-mono text-[0.8125rem] tabular-nums text-petroleo">
+                      {task.progress}/{task.target}
+                    </span>
+                  </li>
+                ))}
+                {plan.milestones.map((m) => (
+                  <li
+                    key={m.milestone.description}
+                    className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0 last:pb-0"
+                  >
+                    <span className="text-label text-grafite">{text(m.milestone.description)}</span>
+                    <span className="shrink-0 font-mono text-[0.75rem] tabular-nums text-musgo">
+                      até {brDate(m.dueOn)}
+                    </span>
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
-          <ul className="list-disc pl-5 text-body">
-            {nutrition.structure.guidelines.map((guideline) => (
-              <li key={guideline}>{guideline}</li>
-            ))}
-          </ul>
-          {nutrition.structure.supplements.length > 0 && (
-            <ul className="list-disc pl-5 text-body">
-              {nutrition.structure.supplements.map((s) => (
-                <li key={s.name}>
-                  <strong>{s.name}:</strong> {s.guidance}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+            </section>
+          ) : null}
+        </div>
+      ) : null}
 
-      <footer className="border-t border-border pt-4 text-label text-muted-foreground">
+      {plan.physique ? <PhysiqueSummary physique={plan.physique} /> : null}
+
+      {training || nutrition ? (
+        <PlanTabs
+          panels={{
+            ...(training
+              ? {
+                  treino: (
+                    <TrainingPlan
+                      plan={plan}
+                      training={training}
+                      actions={
+                        <>
+                          <Upcoming training={training} />
+                          {pdfBaseUrl ? (
+                            <PdfLink href={`${pdfBaseUrl}/treino`} label="Baixar o PDF do treino" />
+                          ) : null}
+                        </>
+                      }
+                    />
+                  ),
+                }
+              : {}),
+            ...(nutrition
+              ? {
+                  alimentacao: (
+                    <NutritionPlan
+                      structure={nutrition.structure}
+                      startsOn={training?.startsOn ?? nutrition.startsOn}
+                      actions={
+                        pdfBaseUrl ? (
+                          <PdfLink
+                            href={`${pdfBaseUrl}/alimentacao`}
+                            label="Baixar o PDF da alimentação"
+                          />
+                        ) : null
+                      }
+                    />
+                  ),
+                }
+              : {}),
+          }}
+        />
+      ) : null}
+
+      <footer className="border-t border-border pt-6 text-label leading-relaxed text-musgo">
         As orientações não substituem acompanhamento presencial nem orientação médica. Em caso de
         dor, tontura ou qualquer sintoma fora do esperado, pare e fale com a gente.
       </footer>

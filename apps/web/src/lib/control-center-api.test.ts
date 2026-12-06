@@ -23,6 +23,7 @@ import {
   reviewKnowledgeDocument,
   uploadKnowledgeArticle,
   deleteKnowledgeDocument,
+  getCancellations,
   getMarketing,
   getOverview,
   getStudent,
@@ -75,6 +76,26 @@ describe('transporte do Control Center', () => {
     await expect(load()).resolves.toEqual(payload);
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/dashboard/control/${path}`,
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+  });
+
+  it('cancelamentos pedem o período escolhido e devolvem o dado validado', async () => {
+    const payload = {
+      data: {
+        periodDays: 30,
+        cancellations: 0,
+        answered: 0,
+        contactOk: 0,
+        reasons: [],
+        contacts: [],
+      },
+      meta,
+    };
+    fetchMock.mockResolvedValue(jsonResponse(payload));
+    await expect(getCancellations(30)).resolves.toEqual(payload);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/dashboard/control/marketing/cancellations?days=30',
       expect.objectContaining({ credentials: 'same-origin' }),
     );
   });

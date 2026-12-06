@@ -17,7 +17,7 @@ import {
   REASSESSMENT_PHOTO_PATH_PREFIX,
 } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
-import { ConsentService } from '../anamnesis/consent.service';
+import { ConsentService, type ConsentOrigin } from '../anamnesis/consent.service';
 import { MAX_PHOTO_BYTES } from '../anamnesis/body-photo.service';
 import { sniffImage, type ImageMediaType } from '../nutrition/image-guard';
 import { photoComparisonTask, type PhotoComparison } from './photo-tasks';
@@ -29,8 +29,11 @@ const FORMAT_OF: Record<ImageMediaType, 'jpeg' | 'png' | 'webp'> = {
 };
 const MEDIA_OF = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' } as const;
 
+export type PhotoConsentState = 'GRANTED' | 'NOT_GRANTED' | 'BLOCKED';
+
 export interface PhotosState {
   allowed: boolean;
+  consent: PhotoConsentState;
   angles: PhotoAngle[];
 }
 
@@ -48,7 +51,8 @@ export class ReassessmentPhotosService {
   }
 
   async state(userId: string, reassessmentId: string): Promise<PhotosState> {
-    const allowed = await this.allowed(userId);
+    const consent = await this.consentState(userId);
+    const allowed = consent === 'GRANTED';
     const rows = await this.db.runAsUser(userId, 'USER', (tx) =>
       tx
         .select({ angle: cycleReassessmentPhotos.angle })
@@ -60,7 +64,30 @@ export class ReassessmentPhotosService {
           ),
         ),
     );
-    return { allowed, angles: rows.map((row) => row.angle as PhotoAngle) };
+    return { allowed, consent, angles: rows.map((row) => row.angle as PhotoAngle) };
+  }
+
+  async setConsent(
+    userId: string,
+    reassessmentId: string,
+    input: { accepted: boolean; version: string },
+    origin: ConsentOrigin,
+  ): Promise<PhotosState> {
+    if (input.accepted) {
+      await this.assertOpen(userId, reassessmentId);
+      if (!(await this.healthConsent.hasActiveForUser(userId))) {
+        throw new BadRequestException(
+          'Sem a autorização de dados de saúde ativa, não dá para usar fotos do corpo.',
+        );
+      }
+      await this.consents.grantForUser(userId, 'BODY_PHOTOS', input.version, origin);
+      this.logger.info({ event: 'photo_consent_granted_form', userId }, 'fotos autorizadas');
+    } else {
+      await this.assertOwned(userId, reassessmentId);
+      await this.consents.revoke(userId, 'BODY_PHOTOS');
+      this.logger.info({ event: 'photo_consent_revoked_form', userId }, 'fotos revogadas');
+    }
+    return this.state(userId, reassessmentId);
   }
 
   async put(
@@ -271,8 +298,25 @@ export class ReassessmentPhotosService {
   }
 
   private async allowed(userId: string): Promise<boolean> {
+    return (await this.consentState(userId)) === 'GRANTED';
+  }
+
+  private async consentState(userId: string): Promise<PhotoConsentState> {
+    if (!(await this.healthConsent.hasActiveForUser(userId))) return 'BLOCKED';
     const types = await this.consents.acceptedTypesForUser(userId);
-    return types.includes('BODY_PHOTOS') && (await this.healthConsent.hasActiveForUser(userId));
+    return types.includes('BODY_PHOTOS') ? 'GRANTED' : 'NOT_GRANTED';
+  }
+
+  private async assertOwned(userId: string, reassessmentId: string): Promise<void> {
+    const [row] = await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx
+        .select({ status: cycleReassessments.status })
+        .from(cycleReassessments)
+        .where(
+          and(eq(cycleReassessments.id, reassessmentId), eq(cycleReassessments.userId, userId)),
+        ),
+    );
+    if (!row) throw new NotFoundException();
   }
 
   private async assertOpen(userId: string, reassessmentId: string): Promise<void> {

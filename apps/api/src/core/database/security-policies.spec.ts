@@ -41,6 +41,7 @@ describe('buildRlsPoliciesSql', () => {
       'anamnesis_session_photos',
       'auth_sessions',
       'subscriptions',
+      'subscription_cancellation_feedbacks',
       'conversations',
       'audit_logs',
       'access_link_tokens',

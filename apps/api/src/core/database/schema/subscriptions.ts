@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, text, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
 
 import { eventTimestamp, primaryKeyColumn, timestampColumns, userIdColumn } from './_shared';
 import { paymentProviderEnum, subscriptionPlanEnum, subscriptionStatusEnum } from './enums';
@@ -85,3 +95,31 @@ export const subscriptions = pgTable(
 
 export type SubscriptionRow = typeof subscriptions.$inferSelect;
 export type NewSubscriptionRow = typeof subscriptions.$inferInsert;
+
+export const subscriptionCancellationFeedbacks = pgTable(
+  'subscription_cancellation_feedbacks',
+  {
+    id: primaryKeyColumn(),
+    userId: userIdColumn()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    subscriptionId: uuid('subscription_id')
+      .notNull()
+      .references(() => subscriptions.id, { onDelete: 'cascade' }),
+    reason: varchar('reason', { length: 24 }).notNull(),
+    details: text('details').notNull().default(''),
+    contactOk: boolean('contact_ok').notNull().default(false),
+    createdAt: timestampColumns.createdAt,
+  },
+  (table) => [
+    index('idx_cancellation_feedbacks_created_at').on(table.createdAt),
+    index('idx_cancellation_feedbacks_user').on(table.userId),
+    check(
+      'ck_cancellation_feedbacks_reason',
+      sql`${table.reason} in ('PRICE', 'NO_TIME', 'NO_RESULTS', 'HARD_TO_FOLLOW', 'INJURY', 'PREFERS_IN_PERSON', 'TAKING_A_BREAK', 'OTHER')`,
+    ),
+    check('ck_cancellation_feedbacks_details_length', sql`char_length(${table.details}) <= 500`),
+  ],
+);
+
+export type CancellationFeedbackRow = typeof subscriptionCancellationFeedbacks.$inferSelect;

@@ -50,6 +50,12 @@ describe('EvolutionView', () => {
     expect(await screen.findByRole('heading', { name: /Ana, sua evolução/ })).toBeInTheDocument();
     expect(screen.getByText(/Recomposição corporal/)).toBeInTheDocument();
     expect(screen.getByText(/Cintura 2 cm menor/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Metas' })).getByText('2/3'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Marcos' })).getByText('até 30/12'),
+    ).toBeInTheDocument();
     expect(screen.getByText(/-2.0 desde/)).toBeInTheDocument();
     expect(
       within(screen.getByRole('region', { name: 'Treinos por semana' })).getAllByRole('img'),
@@ -138,8 +144,10 @@ describe('EvolutionView', () => {
 
     const streak = await screen.findByRole('region', { name: 'Constância' });
     expect(within(streak).getByText('12')).toBeInTheDocument();
-    expect(within(streak).getByText(/Recorde: 18 dias/)).toBeInTheDocument();
-    expect(within(streak).getByText(/descanso do seu plano não quebram/)).toBeInTheDocument();
+    expect(within(streak).getByText('18 dias')).toBeInTheDocument();
+    expect(within(streak).getByText('Recorde')).toBeInTheDocument();
+    expect(within(streak).queryByText(/zera a contagem/)).not.toBeInTheDocument();
+    expect(within(streak).queryByText(/descanso do seu plano não quebram/)).not.toBeInTheDocument();
     expect(within(streak).getAllByRole('listitem')).toHaveLength(28);
     expect(within(streak).getAllByLabelText(/: descanso$/).length).toBeGreaterThan(0);
 
@@ -147,9 +155,10 @@ describe('EvolutionView', () => {
     expect(consistency).toHaveTextContent('92%');
     expect(consistency).toHaveTextContent('15h05');
 
-    expect(
-      within(screen.getByRole('region', { name: 'Recordes' })).getByText('70 kg × 9'),
-    ).toBeInTheDocument();
+    const records = screen.getByRole('region', { name: 'Recordes' });
+    expect(within(records).getByText('Maior carga')).toBeInTheDocument();
+    expect(within(records).getByText('Supino reto')).toBeInTheDocument();
+    expect(within(records).getByRole('listitem')).toHaveTextContent('70 kg × 9');
     const strength = screen.getByRole('region', { name: 'Força' });
     expect(within(strength).getByText(/1RM estimado: 78 → 91 kg/)).toBeInTheDocument();
     expect(within(strength).getByText('+10 kg')).toBeInTheDocument();
@@ -164,5 +173,162 @@ describe('EvolutionView', () => {
     expect(within(predictions).getByText('1:25:00')).toBeInTheDocument();
     expect(within(predictions).getByText(/3 de 8 estações medidas/)).toBeInTheDocument();
     expect(screen.queryByText(/Ofensiva/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [2, 'grid-cols-2', 'sm:grid-cols-2', false],
+    [3, 'grid-cols-1', 'sm:grid-cols-3', false],
+    [5, 'grid-cols-1', 'sm:grid-cols-2', true],
+  ])('distribui %i recordes de forma simétrica', async (count, mobile, desktop, spans) => {
+    const records = Array.from({ length: count }, (_, i) => ({
+      label: `Recorde ${i + 1}`,
+      value: `${i + 1} km`,
+      date: '2026-11-09',
+    }));
+    api.getEvolution.mockResolvedValue({
+      ...DATA,
+      progress: {
+        streak: { current: 0, best: 0, activeToday: false, days: [] },
+        consistency: null,
+        strength: [],
+        running: null,
+        hyrox: null,
+        records,
+        predictions: null,
+      },
+    });
+    render(<EvolutionView />);
+    const region = await screen.findByRole('region', { name: 'Recordes' });
+    const list = within(region).getByRole('list');
+    expect(list).toHaveClass(mobile, desktop);
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(count);
+    expect(items.at(-1)?.classList.contains('sm:col-span-2')).toBe(spans);
+  });
+
+  it('variações: recorde de um dia, sem adesão, peso corporal, HYROX e estratégia vazia', async () => {
+    api.getEvolution.mockResolvedValue({
+      ...DATA,
+      strategyTitle: null,
+      tasks: [
+        {
+          title: 'Correr 2 vezes',
+          target: 2,
+          progress: 2,
+          windowEnd: '2026-11-08',
+          status: 'DONE',
+        },
+      ],
+      milestones: [],
+      measurements: {
+        WEIGHT: [{ on: '2026-11-01', value: 70 }],
+        HIP: [
+          { on: '2026-10-01', value: 98 },
+          { on: '2026-11-01', value: 99.5 },
+        ],
+      },
+      progress: {
+        streak: { current: 1, best: 1, activeToday: true, days: [] },
+        consistency: { adherencePct: null, sessions28d: 1, minutes28d: 45 },
+        strength: [
+          {
+            exerciseId: 'barra',
+            name: 'Barra fixa',
+            sessions: 1,
+            points: [{ date: '2026-11-09', topLoadKg: null, reps: 8, e1rmKg: null }],
+          },
+          {
+            exerciseId: 'leg',
+            name: 'Leg press',
+            sessions: 3,
+            points: [{ date: '2026-11-09', topLoadKg: 120, reps: null, e1rmKg: null }],
+          },
+        ],
+        running: {
+          runs: 1,
+          totalKm: 5,
+          longestKm: 5,
+          bestPaceSecondsPerKm: null,
+          points: [
+            { date: '2026-11-10', distanceKm: 5, paceSecondsPerKm: null, avgHeartRate: null },
+          ],
+          weeks: [{ weekStart: '2026-11-09', km: 5 }],
+        },
+        hyrox: {
+          sessions: 2,
+          points: [
+            { date: '2026-10-01', totalSeconds: 5_400 },
+            { date: '2026-11-01', totalSeconds: 5_100 },
+          ],
+          stations: [
+            { station: 'WALL_BALLS', firstSeconds: 300, bestSeconds: 270, lastSeconds: 280 },
+          ],
+        },
+        records: [],
+        predictions: {
+          basedOn: null,
+          running: [
+            { race: '10K', km: 10, seconds: 3_000, paceSecondsPerKm: 300, confidence: 'HIGH' },
+          ],
+          hyrox: null,
+        },
+      },
+    });
+    render(<EvolutionView />);
+
+    const streak = await screen.findByRole('region', { name: 'Constância' });
+    expect(within(streak).getByText('1 dia')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Últimas 4 semanas' })).toHaveTextContent('—');
+
+    const strength = screen.getByRole('region', { name: 'Força' });
+    expect(within(strength).getByText('1 treino')).toBeInTheDocument();
+    expect(within(strength).getByText('3 treinos')).toBeInTheDocument();
+    expect(within(strength).getByText(/120 kg/)).toBeInTheDocument();
+    expect(within(strength).queryByText(/× 8/)).not.toBeInTheDocument();
+
+    const running = screen.getByRole('region', { name: 'Corrida' });
+    expect(running).toHaveTextContent('Ritmo—');
+    expect(within(running).queryByText('Ritmo médio')).not.toBeInTheDocument();
+
+    const hyrox = screen.getByRole('region', { name: 'HYROX' });
+    expect(hyrox).toHaveTextContent('1:30:00 → 1:25:00');
+    expect(within(hyrox).getByRole('list', { name: 'Estações' })).toHaveTextContent('Wall balls');
+
+    const predictions = screen.getByRole('region', { name: 'Previsões' });
+    expect(within(predictions).queryByText(/Estimativa pelo seu melhor treino/)).toBeNull();
+    expect(within(predictions).getAllByRole('listitem')).toHaveLength(1);
+
+    expect(screen.getByText('Estamos montando a sua estratégia.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Marcos' })).not.toBeInTheDocument();
+    const goal = within(screen.getByRole('list', { name: 'Metas' })).getByRole('listitem');
+    expect(goal.querySelector('.bg-verde-pulso')).not.toBeNull();
+    expect(screen.getByText('primeira medida')).toBeInTheDocument();
+    expect(screen.getByText(/\+1,5 desde/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [1, 'sessão registrada'],
+    [3, 'sessões registradas'],
+  ])('HYROX com um tempo só conta %i sessão', async (sessions, text) => {
+    api.getEvolution.mockResolvedValue({
+      ...DATA,
+      tasks: [],
+      measurements: {},
+      progress: {
+        streak: { current: 0, best: 0, activeToday: false, days: [] },
+        consistency: null,
+        strength: [],
+        running: null,
+        hyrox: { sessions, points: [{ date: '2026-11-01', totalSeconds: 5_100 }], stations: [] },
+        records: [],
+        predictions: null,
+      },
+    });
+    render(<EvolutionView />);
+    const hyrox = await screen.findByRole('region', { name: 'HYROX' });
+    expect(hyrox).toHaveTextContent(`${sessions} ${text}.`);
+    expect(within(hyrox).queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Metas' })).not.toBeInTheDocument();
+    expect(screen.getByText(/medir de tempos em tempos/)).toBeInTheDocument();
   });
 });

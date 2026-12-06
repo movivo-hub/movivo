@@ -157,6 +157,30 @@ export class ConsentService {
     return rows.length > 0;
   }
 
+  async grantForUser(
+    userId: string,
+    type: 'BODY_PHOTOS',
+    version: string,
+    origin: ConsentOrigin,
+  ): Promise<void> {
+    if (version !== CONSENT_TEXTS[type].version) {
+      throw new BadRequestException(
+        `Versão de consentimento desatualizada para ${type}: recarregue a página.`,
+      );
+    }
+    await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx.execute(sql`
+        SELECT public.record_user_consent(
+          ${userId}::uuid,
+          ${type}::consent_type,
+          ${version}::varchar,
+          ${origin.userAgent}::text,
+          ${origin.ip}::inet
+        )
+      `),
+    );
+  }
+
   async revoke(userId: string, type: ConsentTypeWithText): Promise<void> {
     if (!isRevocableConsent(type)) {
       throw new BadRequestException(

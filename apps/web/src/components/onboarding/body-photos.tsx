@@ -18,9 +18,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
 export type BodyPhotos = Partial<Record<PoseAngle, File>>;
 
 const CLOTHING_MALE =
-  'Bermuda ou sunga e sem camiseta: assim o profissional enxerga o contorno do corpo.';
-const CLOTHING_FEMALE =
-  'Biquíni ou shorts e top: assim o profissional enxerga o contorno do corpo.';
+  'Bermuda ou sunga e sem camiseta: assim a análise enxerga o contorno do corpo.';
+const CLOTHING_FEMALE = 'Biquíni ou shorts e top: assim a análise enxerga o contorno do corpo.';
 
 function instructions(): string[] {
   const clothing = [`Homens: ${CLOTHING_MALE}`, `Mulheres: ${CLOTHING_FEMALE}`];
@@ -110,32 +109,34 @@ function PhotoTile({
   );
 }
 
-export function BodyPhotosField({
+export function BodyPhotoUploader({
   photos,
   sentAngles,
   sex,
-  consent,
-  consentAccepted,
-  onSetConsent,
+  enabled,
+  disabledHint,
   onUpload,
   onRemove,
+  describeError,
 }: {
   photos: BodyPhotos;
   sentAngles: readonly PoseAngle[];
   sex: BiologicalSex | null;
-  consent: ConsentItemView;
-  consentAccepted: boolean;
-  onSetConsent: (accepted: boolean) => Promise<void>;
+  enabled: boolean;
+  disabledHint: string;
   onUpload: (angle: PoseAngle, file: File) => Promise<void>;
   onRemove: (angle: PoseAngle) => Promise<void>;
+  describeError?: (err: unknown, fallback: string) => string;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const [updatingConsent, setUpdatingConsent] = React.useState(false);
-  const [consentError, setConsentError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<ReadonlySet<PoseAngle>>(new Set());
   const [errors, setErrors] = React.useState<Partial<Record<PoseAngle, string>>>({});
   const [selectionError, setSelectionError] = React.useState<string | null>(null);
   const guideSex: PoseGuideSex = sex === 'MALE' ? 'male' : 'female';
+  const explain =
+    describeError ??
+    ((err: unknown, fallback: string) =>
+      describeAnamnesisError(err, fallback, { trustBadRequest: true }));
 
   const occupied = (angle: PoseAngle) => sentAngles.includes(angle) || Boolean(photos[angle]);
   const freeAngles = ANGLES.filter((angle) => !occupied(angle));
@@ -155,8 +156,7 @@ export function BodyPhotosField({
     try {
       await action();
     } catch (err) {
-      const message = describeAnamnesisError(err, failure, { trustBadRequest: true });
-      setErrors((previous) => ({ ...previous, [angle]: message }));
+      setErrors((previous) => ({ ...previous, [angle]: explain(err, failure) }));
     } finally {
       markBusy(angle, false);
     }
@@ -189,6 +189,89 @@ export function BodyPhotosField({
       }
     });
   }
+
+  return (
+    <>
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-label text-muted-foreground">
+        {instructions().map((instruction) => (
+          <li key={instruction}>{instruction}</li>
+        ))}
+      </ul>
+
+      <ol className="grid grid-cols-4 gap-2 sm:gap-3">
+        {ANGLES.map((angle) => (
+          <PhotoTile
+            key={angle}
+            angle={angle}
+            sex={guideSex}
+            file={photos[angle]}
+            sent={sentAngles.includes(angle)}
+            busy={busy.has(angle)}
+            error={errors[angle]}
+            onRemove={() =>
+              void runFor(angle, () => onRemove(angle), 'Não conseguimos apagar. Tente de novo.')
+            }
+          />
+        ))}
+      </ol>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept={ACCEPTED}
+        multiple
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Escolher as fotos do corpo"
+        onChange={(event) => {
+          pickFiles(Array.from(event.target.files ?? []));
+          event.target.value = '';
+        }}
+      />
+      <button
+        type="button"
+        disabled={!enabled || freeAngles.length === 0 || busy.size > 0}
+        onClick={() => inputRef.current?.click()}
+        className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl border border-input bg-white px-6 text-body font-semibold text-petroleo transition-colors hover:bg-secondary disabled:opacity-50"
+      >
+        <Upload aria-hidden="true" className="size-5" />
+        Enviar fotos
+      </button>
+      <p className="text-center text-label text-muted-foreground">
+        {enabled
+          ? 'Selecione as fotos de uma vez, nesta ordem: frontal, lado direito, costas e lado esquerdo.'
+          : disabledHint}
+      </p>
+      {selectionError && (
+        <p role="alert" className="text-center text-label text-petroleo">
+          {selectionError}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function BodyPhotosField({
+  photos,
+  sentAngles,
+  sex,
+  consent,
+  consentAccepted,
+  onSetConsent,
+  onUpload,
+  onRemove,
+}: {
+  photos: BodyPhotos;
+  sentAngles: readonly PoseAngle[];
+  sex: BiologicalSex | null;
+  consent: ConsentItemView;
+  consentAccepted: boolean;
+  onSetConsent: (accepted: boolean) => Promise<void>;
+  onUpload: (angle: PoseAngle, file: File) => Promise<void>;
+  onRemove: (angle: PoseAngle) => Promise<void>;
+}) {
+  const [updatingConsent, setUpdatingConsent] = React.useState(false);
+  const [consentError, setConsentError] = React.useState<string | null>(null);
 
   async function setConsent(accepted: boolean) {
     setUpdatingConsent(true);
@@ -242,66 +325,21 @@ export function BodyPhotosField({
       </div>
 
       <p className="text-label text-muted-foreground">
-        As fotos são opcionais e a escolha é sua. Elas ajudam o profissional a comparar a sua
-        evolução ao longo do tempo: quanto mais o corpo estiver à mostra, mais precisa é a leitura.
-        Só você e os profissionais responsáveis veem as imagens, que ficam criptografadas e nunca
-        são usadas em divulgação.
+        As fotos são opcionais e a escolha é sua. Elas ajudam a comparar a sua evolução ao longo do
+        tempo: quanto mais o corpo estiver à mostra, mais precisa é a leitura. Ninguém vê as
+        imagens: a análise é feita por inteligência artificial com visão computacional, e os
+        profissionais recebem só o resultado em texto. As fotos ficam criptografadas e nunca são
+        usadas em divulgação.
       </p>
-      <ul className="flex list-disc flex-col gap-1 pl-5 text-label text-muted-foreground">
-        {instructions().map((instruction) => (
-          <li key={instruction}>{instruction}</li>
-        ))}
-      </ul>
-
-      <ol className="grid grid-cols-4 gap-2 sm:gap-3">
-        {ANGLES.map((angle) => (
-          <PhotoTile
-            key={angle}
-            angle={angle}
-            sex={guideSex}
-            file={photos[angle]}
-            sent={sentAngles.includes(angle)}
-            busy={busy.has(angle)}
-            error={errors[angle]}
-            onRemove={() =>
-              void runFor(angle, () => onRemove(angle), 'Não conseguimos apagar. Tente de novo.')
-            }
-          />
-        ))}
-      </ol>
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept={ACCEPTED}
-        multiple
-        className="sr-only"
-        tabIndex={-1}
-        aria-label="Escolher as fotos do corpo"
-        onChange={(event) => {
-          pickFiles(Array.from(event.target.files ?? []));
-          event.target.value = '';
-        }}
+      <BodyPhotoUploader
+        photos={photos}
+        sentAngles={sentAngles}
+        sex={sex}
+        enabled={consentAccepted}
+        disabledHint="Para enviar fotos, marque a autorização acima."
+        onUpload={onUpload}
+        onRemove={onRemove}
       />
-      <button
-        type="button"
-        disabled={!consentAccepted || freeAngles.length === 0 || busy.size > 0}
-        onClick={() => inputRef.current?.click()}
-        className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl border border-input bg-white px-6 text-body font-semibold text-petroleo transition-colors hover:bg-secondary disabled:opacity-50"
-      >
-        <Upload aria-hidden="true" className="size-5" />
-        Enviar fotos
-      </button>
-      <p className="text-center text-label text-muted-foreground">
-        {consentAccepted
-          ? 'Selecione as fotos de uma vez, nesta ordem: frontal, lado direito, costas e lado esquerdo.'
-          : 'Para enviar fotos, marque a autorização acima.'}
-      </p>
-      {selectionError && (
-        <p role="alert" className="text-center text-label text-petroleo">
-          {selectionError}
-        </p>
-      )}
     </section>
   );
 }

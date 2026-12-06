@@ -32,6 +32,12 @@ const TENANT_TABLES: ReadonlyArray<TenantTable> = [
   },
   { table: 'auth_sessions', column: 'user_id' },
   { table: 'subscriptions', column: 'user_id', professional: 'read', support: true },
+  {
+    table: 'subscription_cancellation_feedbacks',
+    column: 'user_id',
+    support: true,
+    parents: [{ table: 'subscriptions', column: 'subscription_id' }],
+  },
   { table: 'conversations', column: 'user_id', professional: 'read' },
   { table: 'audit_logs', column: 'user_id', professional: 'write' },
   { table: 'access_link_tokens', column: 'user_id' },
@@ -554,13 +560,13 @@ export function buildProfessionalAccessSql(appRole: string): string {
           updated_at = now();
     END $$;
 
-    -- Aceite do proprio titular fora da anamnese (hoje so o ciclo menstrual, pelo WhatsApp).
-    -- Estreito de proposito: os demais tipos continuam nascendo na sessao de anamnese.
+    DROP FUNCTION IF EXISTS public.record_user_consent(uuid, public.consent_type, varchar, text);
     CREATE OR REPLACE FUNCTION public.record_user_consent(
       target_user uuid,
       target_type public.consent_type,
       target_version varchar,
-      source_agent text
+      source_agent text,
+      source_ip inet
     ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
     DECLARE actor uuid; actor_role text; next_cycle smallint;
     BEGIN
@@ -569,8 +575,10 @@ export function buildProfessionalAccessSql(appRole: string): string {
       IF actor_role IS DISTINCT FROM 'USER' OR actor IS DISTINCT FROM target_user THEN
         RAISE EXCEPTION 'holder context required' USING ERRCODE = '42501';
       END IF;
-      IF target_type::text IS DISTINCT FROM 'MENSTRUAL_CYCLE'
-        OR target_version IS DISTINCT FROM '${MENSTRUAL_CYCLE_VERSION}' THEN
+      IF NOT (
+        (target_type::text = 'MENSTRUAL_CYCLE' AND target_version = '${MENSTRUAL_CYCLE_VERSION}')
+        OR (target_type::text = 'BODY_PHOTOS' AND target_version = '${BODY_PHOTOS_VERSION}')
+      ) THEN
         RAISE EXCEPTION 'current consent version required' USING ERRCODE = '22023';
       END IF;
       PERFORM pg_advisory_xact_lock(hashtext('movivo.consent-cycle:' || target_user::text));
@@ -584,8 +592,16 @@ export function buildProfessionalAccessSql(appRole: string): string {
       SELECT coalesce(max(cycle), 0) + 1 INTO next_cycle FROM public.consents
       WHERE user_id = target_user AND consent_type = target_type AND version = target_version;
       INSERT INTO public.consents (
-        user_id, consent_type, version, cycle, accepted, user_agent, accepted_at
-      ) VALUES (target_user, target_type, target_version, next_cycle, true, source_agent, now());
+        user_id, consent_type, version, cycle, accepted, ip_address, user_agent, accepted_at
+      ) VALUES (
+        target_user, target_type, target_version, next_cycle, true, source_ip, source_agent, now()
+      );
+      INSERT INTO public.audit_logs (
+        actor_id, user_id, action, entity_type, entity_id, changes
+      ) VALUES (
+        actor, target_user, 'CONSENT_GRANTED', 'consent', target_user,
+        jsonb_build_object('consentType', target_type::text, 'version', target_version)
+      );
       RETURN true;
     END $$;
 
@@ -594,13 +610,13 @@ export function buildProfessionalAccessSql(appRole: string): string {
     REVOKE ALL ON FUNCTION public.revoke_non_health_consent(uuid, public.consent_type) FROM PUBLIC;
     REVOKE ALL ON FUNCTION public.link_session_consents_to_user(uuid, uuid) FROM PUBLIC;
     REVOKE ALL ON FUNCTION public.record_session_consent(uuid, public.consent_type, varchar, boolean, inet, text) FROM PUBLIC;
-    REVOKE ALL ON FUNCTION public.record_user_consent(uuid, public.consent_type, varchar, text) FROM PUBLIC;
+    REVOKE ALL ON FUNCTION public.record_user_consent(uuid, public.consent_type, varchar, text, inet) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.has_active_health_consent(uuid) TO ${sqlIdentifier(appRole)};
     GRANT EXECUTE ON FUNCTION public.revoke_health_data_consent(uuid) TO ${sqlIdentifier(appRole)};
     GRANT EXECUTE ON FUNCTION public.revoke_non_health_consent(uuid, public.consent_type) TO ${sqlIdentifier(appRole)};
     GRANT EXECUTE ON FUNCTION public.link_session_consents_to_user(uuid, uuid) TO ${sqlIdentifier(appRole)};
     GRANT EXECUTE ON FUNCTION public.record_session_consent(uuid, public.consent_type, varchar, boolean, inet, text) TO ${sqlIdentifier(appRole)};
-    GRANT EXECUTE ON FUNCTION public.record_user_consent(uuid, public.consent_type, varchar, text) TO ${sqlIdentifier(appRole)};
+    GRANT EXECUTE ON FUNCTION public.record_user_consent(uuid, public.consent_type, varchar, text, inet) TO ${sqlIdentifier(appRole)};
     REVOKE INSERT, UPDATE, DELETE ON public.consents FROM ${sqlIdentifier(appRole)};
   `;
 }

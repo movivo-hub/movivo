@@ -12,6 +12,7 @@ import {
 } from '../../core/database/schema';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
+import { stressOf } from '../checkin-v2/questions';
 
 const empty = (weekStart: string): WeekMetrics => ({
   weekStart,
@@ -178,7 +179,7 @@ function checkInOf(answers: CheckInAnswers): NonNullable<WeekMetrics['checkIn']>
     intensityFeel: choice('intensity_feel'),
     barrier: choice('barrier'),
     foodDifficulty: choice('food_difficulty'),
-    stress: scale('stress'),
+    stress: stressOf(answers),
     motivation: scale('motivation'),
     foodWeek: choice('food_week'),
     nextWeek: choice('next_week'),

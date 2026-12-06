@@ -66,6 +66,7 @@ import {
   withCatalogNames,
 } from './inputs';
 import { PlanDelivery } from './plan-delivery.service';
+import { FOOD_CHANGE_DOMAIN, FOOD_CHANGE_WINDOW_MS, foodChangeInstruction } from './food-change';
 import {
   goalStrategyOf,
   latestTrainingSessions,
@@ -366,6 +367,48 @@ export class PlanGenerationService {
           }${removed.length > 0 ? ` (modalidade que saiu: ${removed.map(modalityName).join(', ')})` : ''}`,
         ],
       },
+    });
+  }
+
+  async regenerateNutritionForFood(
+    userId: string,
+    triggerEventId: string,
+    options: { now?: Date } = {},
+  ): Promise<PlanGenerationResult> {
+    const now = options.now ?? new Date();
+    const recent = await this.db.runAsSystem((tx) =>
+      tx
+        .select({
+          id: domainEvents.id,
+          payload: domainEvents.payload,
+          occurredAt: domainEvents.occurredAt,
+        })
+        .from(domainEvents)
+        .where(
+          and(
+            eq(domainEvents.userId, userId),
+            eq(domainEvents.type, 'PreferenceObserved'),
+            eq(sql`${domainEvents.payload}->>'domain'`, FOOD_CHANGE_DOMAIN),
+          ),
+        )
+        .orderBy(desc(domainEvents.occurredAt))
+        .limit(10),
+    );
+    const trigger = recent.find((event) => event.id === triggerEventId);
+    if (!trigger || recent[0]?.id !== triggerEventId) {
+      return { status: 'SKIPPED', reason: 'NO_ADJUSTMENT' };
+    }
+    const since = trigger.occurredAt.getTime() - FOOD_CHANGE_WINDOW_MS;
+    const changes = recent
+      .filter((event) => event.occurredAt.getTime() >= since)
+      .map((event) => String(event.payload.change ?? ''))
+      .reverse();
+    if (changes.every((change) => !change.trim())) {
+      return { status: 'SKIPPED', reason: 'NO_ADJUSTMENT' };
+    }
+    return this.adjustByInstruction(userId, 'NUTRITION', foodChangeInstruction(changes), {
+      triggerEventId,
+      now,
     });
   }
 

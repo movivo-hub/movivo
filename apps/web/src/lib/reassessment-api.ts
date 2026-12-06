@@ -1,5 +1,6 @@
 import {
   cycleReassessmentViewSchema,
+  CONSENT_TEXTS,
   type CycleReassessmentAnswers,
   type CycleReassessmentView,
 } from '@movivo/shared';
@@ -53,6 +54,19 @@ export async function uploadReassessmentPhoto(
 
 export async function deleteReassessmentPhoto(id: string, angle: ReassessmentAngle): Promise<void> {
   await request(`/reassessment/${encodeURIComponent(id)}/photos/${angle}`, { method: 'DELETE' });
+}
+
+export type ReassessmentPhotos = CycleReassessmentView['photos'];
+
+export async function setReassessmentPhotoConsent(
+  id: string,
+  accepted: boolean,
+): Promise<ReassessmentPhotos> {
+  const payload = await request(`/reassessment/${encodeURIComponent(id)}/photo-consent`, {
+    method: 'PUT',
+    body: JSON.stringify({ accepted, version: CONSENT_TEXTS.BODY_PHOTOS.version }),
+  });
+  return cycleReassessmentViewSchema.shape.photos.parse(payload);
 }
 
 export async function submitReassessment(

@@ -9,6 +9,7 @@ import {
   bodyMeasurements,
   dailyCheckIns,
   executionSets,
+  nutritionPlans,
   planSessions,
   sessionExecutions,
   studentPreferences,
@@ -18,6 +19,8 @@ import {
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { ExerciseCatalogProvider } from '../catalog/exercises/exercise-catalog-provider.service';
 import { DecisionExecutor } from '../coaching/decision/decision-executor.service';
+import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
+import { FOOD_CHANGE_DOMAIN, planMentionsFood } from '../planning/food-change';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
@@ -65,7 +68,10 @@ const CHECKIN_LABELS = {
   stress: 'estresse',
 } as const;
 const NUTRITION_LABELS = { ON_TRACK: 'dentro do plano', PARTIAL: 'em parte', OFF: 'fora do plano' };
-const RESTRICTION_LABELS: Record<string, string> = {
+const RESTRICTION_LABELS: Record<
+  Extract<RecordOperation, { type: 'DIETARY_RESTRICTION' }>['restriction'],
+  string
+> = {
   VEGETARIAN: 'alimentação vegetariana',
   VEGAN: 'alimentação vegana',
   LACTOSE_FREE: 'sem lactose',
@@ -75,6 +81,39 @@ const RESTRICTION_LABELS: Record<string, string> = {
   OTHER: 'restrição alimentar',
 };
 const COOKING_LABELS = { NONE: 'não cozinha', BASIC: 'cozinha o básico', GOOD: 'cozinha bem' };
+
+export const FOOD_PLAN_REBUILD_MESSAGE =
+  'Vou ajustar o seu plano alimentar com isso e te mando o PDF novo por aqui assim que ficar pronto.';
+export const FOOD_PLAN_UNCHANGED_MESSAGE =
+  'O seu plano alimentar atual não tem isso, então ele continua igual. Já vale para as próximas sugestões e para os próximos planos.';
+export const FOOD_CONTEXT_MESSAGE =
+  'Isso já vale para as próximas sugestões e para o seu próximo plano alimentar. Se quiser trocar algo do cardápio atual, é só me pedir.';
+
+export type FoodChange = { kind: 'RESTRICTION'; label: string } | { kind: 'DISLIKE'; food: string };
+
+export function foodChangeOf(operation: RecordOperation): FoodChange | null {
+  if (operation.type === 'DIETARY_RESTRICTION') {
+    return {
+      kind: 'RESTRICTION',
+      label: operation.description ?? RESTRICTION_LABELS[operation.restriction],
+    };
+  }
+  if (operation.type === 'FOOD_PREFERENCE' && operation.value === 'DISLIKES') {
+    return { kind: 'DISLIKE', food: operation.food };
+  }
+  return null;
+}
+
+export function foodChangesToApply(
+  changes: readonly FoodChange[],
+  planStructure: unknown,
+): string[] {
+  if (planStructure === null || planStructure === undefined) return [];
+  return changes.flatMap((change) => {
+    if (change.kind === 'RESTRICTION') return [`passou a seguir ${change.label}`];
+    return planMentionsFood(planStructure, change.food) ? [`não come ${change.food}`] : [];
+  });
+}
 
 export function foodPreferenceKey(food: string): string {
   const slug = fold(food)
@@ -109,6 +148,7 @@ export class RecordUpdateService {
     private readonly executor: DecisionExecutor,
     private readonly commands: DomainCommands,
     private readonly catalog: ExerciseCatalogProvider,
+    private readonly events: DomainEventRecorder,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(RecordUpdateService.name);
@@ -139,6 +179,7 @@ export class RecordUpdateService {
 
     const lines: string[] = [];
     let contextChanged = false;
+    const foodChanges: FoodChange[] = [];
     for (const operation of output.operations) {
       const line = await this.apply(userId, operation, snapshot);
       if (!line) continue;
@@ -146,7 +187,11 @@ export class RecordUpdateService {
       if (operation.type === 'FOOD_PREFERENCE' || operation.type === 'DIETARY_RESTRICTION') {
         contextChanged = true;
       }
+      const change = foodChangeOf(operation);
+      if (change) foodChanges.push(change);
     }
+    const foodPlan =
+      foodChanges.length > 0 ? await this.requestFoodRebuild(userId, foodChanges) : null;
     this.logger.info(
       {
         userId,
@@ -160,11 +205,9 @@ export class RecordUpdateService {
     const blocks: string[] = [];
     if (lines.length > 0) {
       blocks.push(`Pronto, atualizei:\n${lines.map((line) => `- ${line}`).join('\n')}`);
-      if (contextChanged) {
-        blocks.push(
-          'Isso já vale para as próximas sugestões e para o seu próximo plano alimentar. Se quiser trocar algo do cardápio atual, é só me pedir.',
-        );
-      }
+      if (foodPlan === 'REBUILD') blocks.push(FOOD_PLAN_REBUILD_MESSAGE);
+      else if (foodPlan === 'UNCHANGED') blocks.push(FOOD_PLAN_UNCHANGED_MESSAGE);
+      else if (contextChanged) blocks.push(FOOD_CONTEXT_MESSAGE);
     }
     if (output.clarification) blocks.push(output.clarification);
     if (output.unsupported) blocks.push(unsupportedMessage(output.unsupported));
@@ -174,6 +217,32 @@ export class RecordUpdateService {
       reply: blocks.join('\n---\n'),
       unsupported: output.unsupported,
     };
+  }
+
+  private async requestFoodRebuild(
+    userId: string,
+    changes: readonly FoodChange[],
+  ): Promise<'REBUILD' | 'UNCHANGED' | null> {
+    return this.db.runAsUser(userId, 'USER', async (tx) => {
+      const [plan] = await tx
+        .select({ structure: nutritionPlans.structure })
+        .from(nutritionPlans)
+        .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')))
+        .limit(1);
+      if (!plan) return null;
+      const toApply = foodChangesToApply(changes, plan.structure);
+      if (toApply.length === 0) return 'UNCHANGED';
+      await this.events.record(tx, {
+        userId,
+        type: 'PreferenceObserved',
+        payload: { domain: FOOD_CHANGE_DOMAIN, change: toApply.join('; ').slice(0, 200) },
+      });
+      this.logger.info(
+        { userId, event: 'nutrition_rebuild_requested_by_food_change', changes: toApply.length },
+        'plano alimentar será refeito pela mudança informada no chat',
+      );
+      return 'REBUILD';
+    });
   }
 
   private async snapshot(userId: string, now: Date): Promise<Snapshot> {

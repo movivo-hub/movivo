@@ -226,4 +226,41 @@ describe('CONSENT — prova de consentimento LGPD (US-1.2)', () => {
     expect(rows.find((r) => r.consent_type === 'HEALTH_DATA')?.revoked_at).not.toBeNull();
     await expect(service.hasValidHealthConsent(sessionA.id)).resolves.toBe(false);
   });
+
+  it('(i) o titular autoriza as fotos fora da anamnese com prova completa e revoga pelo formulário', async () => {
+    const userId = await tenant.runAsSystem(async (tx) => {
+      const rows = (await tx.execute(
+        sql`INSERT INTO users (phone_number, name, email)
+            VALUES (${`+5555${RUN}8`}, 'Titular fotos', ${`consent-${RUN}8@example.invalid`})
+            RETURNING id`,
+      )) as unknown as Array<{ id: string }>;
+      return rows[0].id;
+    });
+
+    await expect(
+      service.grantForUser(userId, 'BODY_PHOTOS', 'consent-body-photos-2026-10-v1', ORIGIN),
+    ).rejects.toThrow(/desatualizada/);
+
+    await service.grantForUser(userId, 'BODY_PHOTOS', CONSENT_TEXTS.BODY_PHOTOS.version, ORIGIN);
+    const [granted] = await adminClient<
+      Array<{ version: string; ip_address: string; user_agent: string; revoked_at: Date | null }>
+    >`SELECT version, host(ip_address) AS ip_address, user_agent, revoked_at
+        FROM consents WHERE user_id = ${userId} AND consent_type = 'BODY_PHOTOS'`;
+    expect(granted).toEqual({
+      version: CONSENT_TEXTS.BODY_PHOTOS.version,
+      ip_address: ORIGIN.ip,
+      user_agent: ORIGIN.userAgent,
+      revoked_at: null,
+    });
+    await expect(service.acceptedTypesForUser(userId)).resolves.toContain('BODY_PHOTOS');
+    const audit = await adminClient<Array<{ action: string }>>`
+      SELECT action FROM audit_logs WHERE user_id = ${userId} ORDER BY created_at`;
+    expect(audit.map((row) => row.action)).toContain('CONSENT_GRANTED');
+
+    await service.revoke(userId, 'BODY_PHOTOS');
+    await expect(service.acceptedTypesForUser(userId)).resolves.not.toContain('BODY_PHOTOS');
+    const after = await adminClient<Array<{ action: string }>>`
+      SELECT action FROM audit_logs WHERE user_id = ${userId} ORDER BY created_at`;
+    expect(after.map((row) => row.action)).toContain('CONSENT_REVOKED');
+  });
 });

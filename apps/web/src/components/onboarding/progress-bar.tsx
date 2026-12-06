@@ -17,17 +17,21 @@ export function ProgressBar({
   completedSteps,
   firstStep = 1,
   context,
+  labels = STEP_LABELS,
+  ariaLabel = 'Progresso do cadastro',
 }: {
   currentStep: number;
   completedSteps: readonly number[];
   firstStep?: number;
   context?: string;
+  labels?: readonly string[];
+  ariaLabel?: string;
 }) {
-  const steps = STEP_LABELS.map((label, index) => ({ label, number: index + 1 })).filter(
-    (step) => step.number >= firstStep,
-  );
+  const steps = labels
+    .map((label, index) => ({ label, number: index + 1 }))
+    .filter((step) => step.number >= firstStep);
   const position = steps.findIndex((step) => step.number === currentStep) + 1;
-  const label = STEP_LABELS[currentStep - 1];
+  const label = labels[currentStep - 1];
 
   return (
     <div className="sticky top-0 z-20 -mx-5 flex flex-col gap-2.5 border-b border-border bg-white/95 px-5 pb-3 pt-2 backdrop-blur-sm sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:pt-0 sm:backdrop-blur-none">
@@ -43,7 +47,7 @@ export function ProgressBar({
       </p>
       <div
         role="progressbar"
-        aria-label="Progresso do cadastro"
+        aria-label={ariaLabel}
         aria-valuemin={1}
         aria-valuemax={steps.length}
         aria-valuenow={position}

@@ -29,6 +29,7 @@ const EXPECTED_TABLES = [
   'short_links',
   'conversations',
   'subscriptions',
+  'subscription_cancellation_feedbacks',
   'payments',
   'expenses',
   'model_pricing',

@@ -16,6 +16,7 @@ export * from './staff-admin.schema';
 export * from './privacy-overview.schema';
 export * from './idea-assistant.schema';
 export * from './subscription.schema';
+export * from './cancellation-feedback.schema';
 export * from './expense.schema';
 export * from './faq.schema';
 export * from './guardrail.schema';

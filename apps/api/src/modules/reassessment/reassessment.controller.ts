@@ -5,6 +5,7 @@ import {
   Header,
   Headers,
   HttpCode,
+  Ip,
   NotFoundException,
   Delete,
   Param,
@@ -19,7 +20,12 @@ import 'multer';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 
-import { cycleReassessmentAnswersSchema, photoAngleSchema, uuidSchema } from '@movivo/shared';
+import {
+  cycleReassessmentAnswersSchema,
+  photoAngleSchema,
+  photoConsentInputSchema,
+  uuidSchema,
+} from '@movivo/shared';
 
 import { parseBody } from '../../core/validation/strict-input';
 import { imageForVision } from '../nutrition/image-guard';
@@ -83,6 +89,29 @@ export class ReassessmentController {
       uuidSchema.parse(id),
       photoAngleSchema.parse(angle),
       file?.buffer ?? Buffer.alloc(0),
+    );
+  }
+
+  @Put(':id/photo-consent')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Autoriza ou revoga o uso das fotos do corpo pelo próprio aluno',
+    description:
+      'Autorizar registra o termo vigente com data, IP e navegador. Revogar apaga todas as fotos do corpo já enviadas e impede novas análises. Devolve o estado das fotos da reavaliação.',
+  })
+  async photoConsent(
+    @Param('id') id: string,
+    @Body() raw: unknown,
+    @Ip() ip: string,
+    @Headers('authorization') authorization?: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    const userId = await this.access.requireUser(authorization);
+    return this.photos.setConsent(
+      userId,
+      uuidSchema.parse(id),
+      parseBody(photoConsentInputSchema, raw),
+      { ip: ip || null, userAgent: userAgent ?? null },
     );
   }
 

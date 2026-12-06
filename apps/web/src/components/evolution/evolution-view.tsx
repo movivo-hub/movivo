@@ -11,7 +11,6 @@ import {
   type StudentProgress,
 } from '@movivo/shared';
 import {
-  Activity,
   CalendarDays,
   Check,
   ChevronDown,
@@ -20,10 +19,13 @@ import {
   Gauge,
   Moon,
   Ruler,
+  Target,
   Timer,
   Trophy,
   X,
+  type LucideIcon,
 } from 'lucide-react';
+import Image from 'next/image';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { StudentAlert, StudentGreeting, StudentShell } from '@/components/training/student-nav';
@@ -101,70 +103,266 @@ function Sparkline({ values, label }: { values: number[]; label: string }) {
   );
 }
 
+const EYEBROW =
+  'truncate text-[0.6875rem] font-semibold tracking-wider text-muted-foreground uppercase';
+const PANEL = 'flex flex-col gap-3 rounded-2xl border border-border p-4 sm:p-5';
+
 function Card({
   label,
   title,
   icon,
+  description,
   children,
 }: {
   label: string;
   title: string;
   icon?: ReactNode;
+  description?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={label} className="flex flex-col gap-4 rounded-3xl bg-card p-5 shadow-sm">
-      <h2 className="flex items-center gap-2 text-h3 font-extrabold text-foreground">
-        {icon}
-        {title}
-      </h2>
+    <section
+      aria-label={label}
+      className="flex flex-col gap-4 rounded-3xl bg-card p-5 shadow-sm sm:p-6"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="flex items-center gap-2 text-h3 font-extrabold text-foreground">
+          {icon}
+          {title}
+        </h2>
+        {description ? <p className="text-label text-muted-foreground">{description}</p> : null}
+      </div>
       {children}
     </section>
   );
 }
 
-function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {
+function tileLayout(count: number): { columns: string; spanLast: boolean } {
+  const mobile = count % 2 === 0 ? 'grid-cols-2' : 'grid-cols-1';
+  const desktop =
+    count === 1 ? 'sm:grid-cols-1' : count % 3 === 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2';
+  return {
+    columns: `${mobile} ${desktop}`,
+    spanLast: count > 1 && count % 2 === 1 && count % 3 !== 0,
+  };
+}
+
+function TileGrid<T>({
+  items,
+  keyOf,
+  label,
+  columns,
+  wide,
+  children,
+}: {
+  items: readonly T[];
+  keyOf: (item: T) => string;
+  label?: string;
+  columns?: string;
+  wide?: (item: T) => boolean;
+  children: (item: T) => ReactNode;
+}) {
+  const regular = wide ? items.filter((item) => !wide(item)) : items;
+  const layout = tileLayout(regular.length);
+  const lastRegular = regular[regular.length - 1];
   return (
-    <div className="flex min-w-0 flex-col items-center justify-center rounded-2xl bg-muted px-2 py-3 text-center">
-      <p className="w-full truncate text-[0.7rem] font-bold tracking-wide text-muted-foreground uppercase">
-        {label}
-      </p>
-      <p className="mt-1 text-lg font-extrabold whitespace-nowrap text-foreground tabular-nums sm:text-h3">
-        {value}
-        {unit ? (
-          <span className="ml-0.5 text-label font-bold text-muted-foreground">{unit}</span>
-        ) : null}
-      </p>
+    <ul
+      aria-label={label}
+      className={`grid auto-rows-fr gap-px overflow-hidden rounded-2xl border border-border bg-border ${columns ?? layout.columns}`}
+    >
+      {items.map((item) => {
+        const span = wide?.(item)
+          ? 'col-span-full'
+          : !columns && layout.spanLast && item === lastRegular
+            ? 'sm:col-span-2'
+            : '';
+        return (
+          <li
+            key={keyOf(item)}
+            className={`flex min-w-0 flex-col gap-1 bg-card p-3.5 sm:p-5 ${span}`}
+          >
+            {children(item)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function TileValue({
+  children,
+  unit,
+  compact = false,
+}: {
+  children: ReactNode;
+  unit?: string;
+  compact?: boolean;
+}) {
+  return (
+    <span
+      className={`font-bold tracking-tight whitespace-nowrap text-foreground tabular-nums ${compact ? 'text-lg sm:text-2xl' : 'text-xl sm:text-2xl'}`}
+    >
+      {children}
+      {unit ? (
+        <>
+          {unit === '%' ? '' : ' '}
+          <span className="text-label font-semibold text-muted-foreground sm:text-body">
+            {unit}
+          </span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function TileCaption({ children, bottom = false }: { children: ReactNode; bottom?: boolean }) {
+  return (
+    <span className={`text-label text-muted-foreground ${bottom ? 'mt-auto pt-2' : ''}`}>
+      {children}
+    </span>
+  );
+}
+
+function recordParts(label: string): { kind: string; subject: string | null } {
+  const [kind = label, ...rest] = label.split(' · ');
+  return { kind, subject: rest.length > 0 ? rest.join(' · ') : null };
+}
+
+function RecordGrid({ records }: { records: StudentProgress['records'] }) {
+  return (
+    <TileGrid items={records} keyOf={(record) => record.label}>
+      {(record) => {
+        const { kind, subject } = recordParts(record.label);
+        const [main, reps] = record.value.split(' × ');
+        return (
+          <>
+            <span className={EYEBROW}>{kind}</span>
+            <TileValue unit={reps ? `× ${reps}` : undefined}>{main}</TileValue>
+            {subject ? (
+              <span className="line-clamp-2 text-label hyphens-auto text-foreground [overflow-wrap:anywhere]">
+                {subject}
+              </span>
+            ) : null}
+            <TileCaption bottom>
+              <time dateTime={record.date}>{shortDate(record.date)}</time>
+            </TileCaption>
+          </>
+        );
+      }}
+    </TileGrid>
+  );
+}
+
+type Stat = { label: string; value: string; unit?: string };
+
+function StatGrid({ stats }: { stats: Stat[] }) {
+  return (
+    <TileGrid items={stats} keyOf={(stat) => stat.label} columns="grid-cols-3">
+      {(stat) => (
+        <>
+          <span className={EYEBROW}>{stat.label}</span>
+          <TileValue unit={stat.unit} compact>
+            {stat.value}
+          </TileValue>
+        </>
+      )}
+    </TileGrid>
+  );
+}
+
+type Bar = { date: string; value: number; display: string; description: string };
+
+function WeekBars({ label, total, bars }: { label: string; total: string; bars: Bar[] }) {
+  const max = Math.max(1, ...bars.map((bar) => bar.value));
+  return (
+    <div role="region" aria-label={label} className={PANEL}>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className={EYEBROW}>{label}</p>
+        <span className="shrink-0 text-label text-muted-foreground tabular-nums">{total}</span>
+      </div>
+      <ul
+        aria-label={label}
+        className="grid h-28 items-end gap-1.5 sm:gap-3"
+        style={{ gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }}
+      >
+        {bars.map((bar, index) => {
+          const current = index === bars.length - 1;
+          return (
+            <li
+              key={bar.date}
+              className="flex h-full min-w-0 flex-col items-center justify-end gap-1.5"
+            >
+              <span className="text-[0.6875rem] font-medium text-muted-foreground tabular-nums">
+                {bar.value > 0 ? bar.display : ''}
+              </span>
+              <div
+                role="img"
+                aria-label={bar.description}
+                className={`w-full max-w-10 rounded-md ${bar.value === 0 ? 'bg-border' : current ? 'bg-verde-pulso' : 'bg-petroleo/80'}`}
+                style={{
+                  height: bar.value === 0 ? '2px' : `${Math.max(6, (bar.value / max) * 64)}px`,
+                }}
+              />
+              <span
+                className={`text-[0.625rem] tabular-nums ${current ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+              >
+                {shortDate(bar.date)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
 
-const STREAK_DAY: Record<
-  StreakDayState,
-  { label: string; className: string; icon: ReactNode | null }
-> = {
-  DONE: {
-    label: 'treinou',
-    className: 'bg-verde-pulso text-petroleo',
-    icon: <Check size={14} strokeWidth={3} aria-hidden="true" />,
-  },
-  REST: {
-    label: 'descanso',
-    className: 'bg-white/10 text-white/60',
-    icon: <Moon size={12} aria-hidden="true" />,
-  },
-  MISSED: {
-    label: 'treino não feito',
-    className: 'border border-destructive/80 text-destructive',
-    icon: <X size={12} aria-hidden="true" />,
-  },
-  PENDING: {
-    label: 'hoje, em aberto',
-    className: 'border-2 border-dashed border-verde-pulso text-verde-pulso',
-    icon: null,
-  },
-  FUTURE: { label: 'ainda não chegou', className: 'bg-white/5 text-white/25', icon: null },
-};
+function Trend({
+  label,
+  children,
+  values,
+  description,
+}: {
+  label: string;
+  children: ReactNode;
+  values: number[];
+  description: string;
+}) {
+  return (
+    <div className={PANEL}>
+      <p className={EYEBROW}>{label}</p>
+      <p className="text-label text-foreground tabular-nums">{children}</p>
+      <Sparkline values={values} label={description} />
+    </div>
+  );
+}
+
+const STREAK_DAY: Record<StreakDayState, { label: string; className: string; icon?: LucideIcon }> =
+  {
+    DONE: { label: 'treinou', className: 'bg-verde-pulso text-petroleo', icon: Dumbbell },
+    REST: { label: 'descanso', className: 'bg-white/12 text-white/70', icon: Moon },
+    MISSED: {
+      label: 'treino não feito',
+      className: 'border-[1.5px] border-coral/80 text-coral',
+      icon: X,
+    },
+    PENDING: { label: 'hoje, em aberto', className: 'border-[1.5px] border-verde-pulso' },
+    FUTURE: { label: 'ainda não chegou', className: 'bg-white/[0.04]' },
+  };
+
+function StreakDot({ state, size }: { state: StreakDayState; size: string }) {
+  const { className, icon: Icon } = STREAK_DAY[state];
+  return (
+    <span className={`grid place-items-center rounded-full ${size} ${className}`}>
+      {Icon ? <Icon aria-hidden="true" strokeWidth={2.25} className="size-[56%]" /> : null}
+    </span>
+  );
+}
+
+const STREAK_LEGEND: ReadonlyArray<{ state: StreakDayState; text: string }> = [
+  { state: 'DONE', text: 'treinou' },
+  { state: 'REST', text: 'descanso' },
+  { state: 'MISSED', text: 'não feito' },
+];
 
 const WEEKDAYS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 
@@ -182,14 +380,18 @@ function StreakCard({ streak }: { streak: StudentProgress['streak'] }) {
   return (
     <section
       aria-label="Constância"
-      className="overflow-hidden rounded-3xl bg-petroleo text-white shadow-sm"
+      className="flex flex-col gap-5 overflow-hidden rounded-3xl bg-petroleo p-5 text-white shadow-sm sm:p-6"
     >
-      <div className="flex items-center gap-4 px-5 pt-5">
-        <div className="grid size-16 shrink-0 place-items-center rounded-2xl bg-verde-pulso/15 text-verde-pulso">
-          <Activity size={36} aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-label font-bold tracking-widest text-verde-pulso uppercase">
+      <div className="flex items-end justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="flex items-center gap-2 text-label font-bold tracking-widest text-verde-pulso uppercase">
+            <Image
+              src="/brand/movivo-symbol.svg"
+              alt=""
+              width={22}
+              height={17}
+              className="h-[17px] w-[22px]"
+            />
             Constância
           </p>
           <p className="text-[2.5rem] leading-none font-extrabold tabular-nums">
@@ -198,42 +400,62 @@ function StreakCard({ streak }: { streak: StudentProgress['streak'] }) {
               {streak.current === 1 ? 'dia ativo' : 'dias ativos'}
             </span>
           </p>
-          <p className="mt-1 text-label text-white/70">Recorde: {streak.best} dias</p>
         </div>
-      </div>
-      <p className="px-5 pt-4 text-label font-bold">{message}</p>
-      <div className="px-5 pt-4 pb-5">
-        <div className="mx-auto w-full max-w-[22rem]">
-          <div className="grid grid-cols-7 gap-1.5 text-center" aria-hidden="true">
-            {WEEKDAYS.map((d, i) => (
-              <span key={i} className="text-[0.68rem] font-bold text-white/50">
-                {d}
-              </span>
-            ))}
-          </div>
-          <ol aria-label="Dias das últimas 4 semanas" className="mt-1.5 grid grid-cols-7 gap-1.5">
-            {streak.days.map((day) => {
-              const style = STREAK_DAY[day.state];
-              return (
-                <li
-                  key={day.date}
-                  title={`${shortDate(day.date)}: ${style.label}`}
-                  aria-label={`${shortDate(day.date)}: ${style.label}`}
-                  className={`grid aspect-square place-items-center rounded-full ${style.className}`}
-                >
-                  {style.icon}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-        <p className="mt-4 text-label text-white/70">
-          Dias de descanso do seu plano não quebram a sua constância. Só um treino previsto e não
-          feito zera a contagem.
+        <p className="shrink-0 text-right text-label text-white/60">
+          Recorde
+          <span className="block text-body font-bold text-white tabular-nums">
+            {streak.best} {streak.best === 1 ? 'dia' : 'dias'}
+          </span>
         </p>
       </div>
+      <p className="text-label text-white/80">{message}</p>
+      <div className="w-full">
+        <div className="grid grid-cols-7 text-center" aria-hidden="true">
+          {WEEKDAYS.map((d, i) => (
+            <span key={i} className="text-[0.6875rem] font-semibold text-white/40">
+              {d}
+            </span>
+          ))}
+        </div>
+        <ol
+          aria-label="Dias das últimas 4 semanas"
+          className="mt-2 grid grid-cols-7 justify-items-center gap-y-2 sm:gap-y-3"
+        >
+          {streak.days.map((day) => {
+            const style = STREAK_DAY[day.state];
+            return (
+              <li
+                key={day.date}
+                title={`${shortDate(day.date)}: ${style.label}`}
+                aria-label={`${shortDate(day.date)}: ${style.label}`}
+                className="grid size-9 place-items-center sm:size-11"
+              >
+                <StreakDot state={day.state} size="size-full" />
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <ul
+        className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-white/10 pt-4 text-label text-white/60"
+        aria-hidden="true"
+      >
+        {STREAK_LEGEND.map(({ state, text }) => (
+          <li key={state} className="flex items-center gap-1.5">
+            <StreakDot state={state} size="size-4" />
+            {text}
+          </li>
+        ))}
+      </ul>
     </section>
   );
+}
+
+function ends(values: readonly number[]): { first: number; last: number } | null {
+  const first = values[0];
+  const last = values[values.length - 1];
+  if (values.length < 2 || first === undefined || last === undefined) return null;
+  return { first, last };
 }
 
 function StrengthCard({ strength }: { strength: StudentProgress['strength'] }) {
@@ -242,46 +464,49 @@ function StrengthCard({ strength }: { strength: StudentProgress['strength'] }) {
       label="Força"
       title="Força"
       icon={<Dumbbell size={20} className="text-verde-pulso" aria-hidden="true" />}
+      description="A série mais pesada de cada treino e o 1RM estimado (a carga que você levantaria uma vez)."
     >
-      <p className="-mt-2 text-label text-muted-foreground">
-        A série mais pesada de cada treino e o 1RM estimado (a carga que você levantaria uma vez).
-      </p>
-      <ul className="grid gap-3 sm:grid-cols-2">
-        {strength.map((exercise) => {
+      <TileGrid items={strength} keyOf={(exercise) => exercise.exerciseId}>
+        {(exercise) => {
           const first = exercise.points[0];
           const last = exercise.points[exercise.points.length - 1];
           const e1rm = exercise.points.map((p) => p.e1rmKg).filter((v): v is number => v !== null);
+          const evolved = exercise.points.length > 1 && first?.topLoadKg && last?.topLoadKg;
           return (
-            <li
-              key={exercise.exerciseId}
-              className="flex flex-col gap-1.5 rounded-2xl border border-border p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="min-w-0 font-extrabold text-foreground">{exercise.name}</h3>
-                <span className="shrink-0 text-label text-muted-foreground">
-                  {exercise.sessions} treinos
-                </span>
-              </div>
-              {first?.topLoadKg && last?.topLoadKg ? (
-                <p className="text-label text-foreground">
-                  Carga: {number(first.topLoadKg)} → <strong>{number(last.topLoadKg)} kg</strong>
-                  {last.reps ? ` × ${last.reps}` : ''} (
-                  <Delta value={last.topLoadKg - first.topLoadKg} unit="kg" better="up" />)
-                </p>
+            <>
+              <h3 className="line-clamp-2 text-label font-semibold hyphens-auto text-foreground [overflow-wrap:anywhere]">
+                {exercise.name}
+              </h3>
+              {last?.topLoadKg ? (
+                <TileValue unit={last.reps ? `× ${last.reps}` : undefined}>
+                  {number(last.topLoadKg)} kg
+                </TileValue>
               ) : null}
+              <TileCaption>
+                {evolved && first?.topLoadKg && last?.topLoadKg ? (
+                  <>
+                    <Delta value={last.topLoadKg - first.topLoadKg} unit="kg" better="up" /> desde{' '}
+                    {number(first.topLoadKg)} kg
+                  </>
+                ) : (
+                  `${exercise.sessions} ${exercise.sessions === 1 ? 'treino' : 'treinos'}`
+                )}
+              </TileCaption>
               {e1rm.length > 1 ? (
-                <p className="text-label text-muted-foreground">
+                <TileCaption>
                   1RM estimado: {number(e1rm[0] ?? 0)} → {number(e1rm[e1rm.length - 1] ?? 0)} kg
-                </p>
+                </TileCaption>
               ) : null}
-              <Sparkline
-                values={e1rm.length > 1 ? e1rm : exercise.points.map((p) => p.topLoadKg ?? 0)}
-                label={`Evolução de ${exercise.name}`}
-              />
-            </li>
+              <div className="mt-auto pt-2">
+                <Sparkline
+                  values={e1rm.length > 1 ? e1rm : exercise.points.map((p) => p.topLoadKg ?? 0)}
+                  label={`Evolução de ${exercise.name}`}
+                />
+              </div>
+            </>
           );
-        })}
-      </ul>
+        }}
+      </TileGrid>
     </Card>
   );
 }
@@ -291,36 +516,32 @@ function RunningCard({ running }: { running: NonNullable<StudentProgress['runnin
     .map((p) => p.paceSecondsPerKm)
     .filter((v): v is number => v !== null);
   const hrs = running.points.map((p) => p.avgHeartRate).filter((v): v is number => v !== null);
-  const maxKm = Math.max(1, ...running.weeks.map((w) => w.km));
+  const pace = ends(paces);
+  const totalKm = running.weeks.reduce((sum, w) => sum + w.km, 0);
   return (
     <Card
       label="Corrida"
       title="Corrida"
       icon={<Footprints size={20} className="text-verde-pulso" aria-hidden="true" />}
     >
-      <div className="grid grid-cols-3 gap-2">
-        <Stat label="Total" value={number(running.totalKm)} unit="km" />
-        <Stat label="Mais longa" value={number(running.longestKm)} unit="km" />
-        <Stat
-          label="Ritmo"
-          value={running.bestPaceSecondsPerKm ? clock(running.bestPaceSecondsPerKm) : '—'}
-          unit={running.bestPaceSecondsPerKm ? '/km' : undefined}
-        />
-      </div>
-      {paces.length > 1 ? (
-        <div>
-          <p className="text-label text-foreground">
-            Ritmo médio: {clock(paces[0] ?? 0)} →{' '}
-            <strong>{clock(paces[paces.length - 1] ?? 0)} /km</strong> (
-            <Delta
-              value={(paces[paces.length - 1] ?? 0) - (paces[0] ?? 0)}
-              unit="s/km"
-              better="down"
-            />
-            )
-          </p>
-          <Sparkline values={paces.map((p) => -p)} label="Evolução do ritmo médio" />
-        </div>
+      <StatGrid
+        stats={[
+          { label: 'Total', value: number(running.totalKm), unit: 'km' },
+          { label: 'Mais longa', value: number(running.longestKm), unit: 'km' },
+          running.bestPaceSecondsPerKm
+            ? { label: 'Ritmo', value: clock(running.bestPaceSecondsPerKm), unit: '/km' }
+            : { label: 'Ritmo', value: '—' },
+        ]}
+      />
+      {pace ? (
+        <Trend
+          label="Ritmo médio"
+          values={paces.map((p) => -p)}
+          description="Evolução do ritmo médio"
+        >
+          {clock(pace.first)} → <strong className="font-semibold">{clock(pace.last)} /km</strong>{' '}
+          <Delta value={pace.last - pace.first} unit="s/km" better="down" />
+        </Trend>
       ) : null}
       {hrs.length > 1 ? (
         <p className="text-label text-muted-foreground">
@@ -328,66 +549,60 @@ function RunningCard({ running }: { running: NonNullable<StudentProgress['runnin
           coração mais calmo é sinal de resistência.
         </p>
       ) : null}
-      <div>
-        <p className="mb-2 text-label font-bold text-foreground">Quilômetros por semana</p>
-        <ul aria-label="Quilômetros por semana" className="flex h-24 items-end gap-1.5">
-          {running.weeks.map((w, i) => (
-            <li
-              key={w.weekStart}
-              className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
-            >
-              <span className="text-[0.68rem] font-bold text-foreground tabular-nums">
-                {w.km > 0 ? number(w.km, 0) : ''}
-              </span>
-              <div
-                className={`w-full rounded-t-md ${i === running.weeks.length - 1 ? 'bg-verde-pulso' : 'bg-petroleo/70'}`}
-                style={{ height: `${Math.max(3, (w.km / maxKm) * 64)}px` }}
-              />
-              <span className="text-[0.62rem] text-muted-foreground tabular-nums">
-                {shortDate(w.weekStart)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <WeekBars
+        label="Quilômetros por semana"
+        total={`${number(totalKm)} km`}
+        bars={running.weeks.map((w) => ({
+          date: w.weekStart,
+          value: w.km,
+          display: number(w.km, 0),
+          description: `${number(w.km)} km na semana de ${shortDate(w.weekStart)}`,
+        }))}
+      />
     </Card>
   );
 }
 
 function HyroxCard({ hyrox }: { hyrox: NonNullable<StudentProgress['hyrox']> }) {
   const totals = hyrox.points.map((p) => p.totalSeconds).filter((v): v is number => v !== null);
+  const total = ends(totals);
   return (
     <Card
       label="HYROX"
       title="HYROX"
       icon={<Timer size={20} className="text-verde-pulso" aria-hidden="true" />}
     >
-      {totals.length > 1 ? (
-        <div>
-          <p className="text-label text-foreground">
-            Tempo total: {clock(totals[0] ?? 0)} →{' '}
-            <strong>{clock(totals[totals.length - 1] ?? 0)}</strong> (
-            <Delta
-              value={((totals[totals.length - 1] ?? 0) - (totals[0] ?? 0)) / 60}
-              unit="min"
-              better="down"
-            />
-            )
-          </p>
-          <Sparkline values={totals.map((t) => -t)} label="Evolução do tempo total no HYROX" />
-        </div>
+      {total ? (
+        <Trend
+          label="Tempo total"
+          values={totals.map((t) => -t)}
+          description="Evolução do tempo total no HYROX"
+        >
+          {clock(total.first)} → <strong className="font-semibold">{clock(total.last)}</strong>{' '}
+          <Delta value={(total.last - total.first) / 60} unit="min" better="down" />
+        </Trend>
       ) : (
-        <p className="text-label text-muted-foreground">{hyrox.sessions} sessão registrada.</p>
+        <p className="text-label text-muted-foreground">
+          {hyrox.sessions} {hyrox.sessions === 1 ? 'sessão registrada' : 'sessões registradas'}.
+        </p>
       )}
       {hyrox.stations.length > 0 ? (
-        <ul className="flex flex-col divide-y divide-border">
+        <ul
+          aria-label="Estações"
+          className="flex flex-col divide-y divide-border rounded-2xl border border-border"
+        >
           {hyrox.stations.map((s) => (
-            <li key={s.station} className="flex items-baseline justify-between gap-3 py-2">
-              <span className="font-bold text-foreground">{HYROX_STATION_LABELS[s.station]}</span>
+            <li
+              key={s.station}
+              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3 sm:px-5"
+            >
+              <span className="text-label font-semibold text-foreground">
+                {HYROX_STATION_LABELS[s.station]}
+              </span>
               <span className="text-label text-muted-foreground tabular-nums">
                 {clock(s.firstSeconds)} →{' '}
-                <strong className="text-foreground">{clock(s.bestSeconds)}</strong> (
-                <Delta value={s.bestSeconds - s.firstSeconds} unit="s" better="down" />)
+                <strong className="font-semibold text-foreground">{clock(s.bestSeconds)}</strong>{' '}
+                <Delta value={s.bestSeconds - s.firstSeconds} unit="s" better="down" />
               </span>
             </li>
           ))}
@@ -404,73 +619,77 @@ const RACE_LABELS: Record<StudentPredictions['running'][number]['race'], string>
   MARATHON: 'Maratona (42 km)',
 };
 
-const CONFIDENCE: Record<PredictionConfidence, { label: string; className: string }> = {
-  HIGH: { label: 'confiável', className: 'bg-primary/15 text-petroleo' },
-  MEDIUM: { label: 'aproximada', className: 'bg-muted text-foreground' },
-  LOW: { label: 'só um norte', className: 'bg-destructive/10 text-destructive' },
+const CONFIDENCE: Record<PredictionConfidence, { label: string; dot: string }> = {
+  HIGH: { label: 'confiável', dot: 'bg-verde-pulso' },
+  MEDIUM: { label: 'aproximada', dot: 'bg-amber-400' },
+  LOW: { label: 'só um norte', dot: 'bg-coral' },
 };
 
 function ConfidenceChip({ value }: { value: PredictionConfidence }) {
   const chip = CONFIDENCE[value];
   return (
-    <span className={`rounded-full px-2 py-0.5 text-[0.7rem] font-bold ${chip.className}`}>
+    <span className="inline-flex items-center gap-1.5 text-label text-muted-foreground">
+      <span aria-hidden="true" className={`size-1.5 rounded-full ${chip.dot}`} />
       {chip.label}
     </span>
   );
 }
 
+type Prediction =
+  | { kind: 'race'; race: StudentPredictions['running'][number] }
+  | { kind: 'hyrox'; hyrox: NonNullable<StudentPredictions['hyrox']> };
+
 function PredictionsCard({ predictions }: { predictions: StudentPredictions }) {
   const { basedOn, hyrox } = predictions;
+  const items: Prediction[] = [
+    ...predictions.running.map((race) => ({ kind: 'race' as const, race })),
+    ...(hyrox ? [{ kind: 'hyrox' as const, hyrox }] : []),
+  ];
   return (
     <Card
       label="Previsões"
       title="Previsões de prova"
       icon={<Gauge size={20} className="text-verde-pulso" aria-hidden="true" />}
+      description={
+        basedOn
+          ? `Estimativa pelo seu melhor treino recente: ${number(basedOn.distanceKm, 2)} km em ${clock(basedOn.seconds)} (${shortDate(basedOn.date)}).`
+          : undefined
+      }
     >
-      {basedOn ? (
-        <p className="-mt-2 text-label text-muted-foreground">
-          Estimativa pelo seu melhor treino recente: {number(basedOn.distanceKm, 2)} km em{' '}
-          {clock(basedOn.seconds)} ({shortDate(basedOn.date)}).
-        </p>
-      ) : null}
-      <ul className="grid grid-cols-2 gap-3">
-        {predictions.running.map((race) => (
-          <li
-            key={race.race}
-            className="flex min-w-0 flex-col items-center gap-1 rounded-2xl bg-muted px-2 py-3 text-center"
-          >
-            <span className="text-[0.7rem] font-bold tracking-wide text-muted-foreground uppercase">
-              {RACE_LABELS[race.race]}
-            </span>
-            <span className="text-xl font-extrabold whitespace-nowrap text-petroleo tabular-nums sm:text-h3">
-              {clock(race.seconds)}
-            </span>
-            <span className="text-label text-muted-foreground tabular-nums">
-              {clock(race.paceSecondsPerKm)} /km
-            </span>
-            <ConfidenceChip value={race.confidence} />
-          </li>
-        ))}
-        {hyrox ? (
-          <li className="col-span-2 flex flex-col items-center gap-1 rounded-2xl bg-muted px-4 py-3 text-center">
-            <span className="text-[0.7rem] font-bold tracking-wide text-muted-foreground uppercase">
-              Prova HYROX (Open)
-            </span>
-            <span className="text-xl font-extrabold whitespace-nowrap text-petroleo tabular-nums sm:text-h3">
-              {clock(hyrox.seconds)}
-            </span>
-            <span className="text-label text-muted-foreground tabular-nums">
-              Corrida 8 km {clock(hyrox.runSeconds)} · estações {clock(hyrox.stationsSeconds)} ·
-              trocas {clock(hyrox.roxzoneSeconds)}
-            </span>
-            <ConfidenceChip value={hyrox.confidence} />
-            <span className="mt-1 text-label text-muted-foreground">
-              {hyrox.measuredStations} de 8 estações medidas nos seus treinos; as outras usam um
-              tempo de referência.
-            </span>
-          </li>
-        ) : null}
-      </ul>
+      <TileGrid
+        items={items}
+        keyOf={(item) => (item.kind === 'race' ? item.race.race : 'hyrox')}
+        wide={(item) => item.kind === 'hyrox'}
+      >
+        {(item) =>
+          item.kind === 'race' ? (
+            <>
+              <span className={EYEBROW}>{RACE_LABELS[item.race.race]}</span>
+              <TileValue>{clock(item.race.seconds)}</TileValue>
+              <TileCaption>{clock(item.race.paceSecondsPerKm)} /km</TileCaption>
+              <span className="mt-auto pt-2">
+                <ConfidenceChip value={item.race.confidence} />
+              </span>
+            </>
+          ) : (
+            <>
+              <span className={EYEBROW}>Prova HYROX (Open)</span>
+              <TileValue>{clock(item.hyrox.seconds)}</TileValue>
+              <TileCaption>
+                Corrida 8 km {clock(item.hyrox.runSeconds)} · estações{' '}
+                {clock(item.hyrox.stationsSeconds)} · trocas {clock(item.hyrox.roxzoneSeconds)}
+              </TileCaption>
+              <TileCaption>
+                {item.hyrox.measuredStations} de 8 estações medidas nos seus treinos; as outras usam
+                um tempo de referência.
+              </TileCaption>
+              <span className="mt-auto pt-2">
+                <ConfidenceChip value={item.hyrox.confidence} />
+              </span>
+            </>
+          )
+        }
+      </TileGrid>
       <p className="text-label text-muted-foreground">
         É uma estimativa, não uma promessa: treinos leves deixam o número mais conservador e provas
         longas pedem treinos longos. Quanto mais você registra, mais certeira ela fica.
@@ -542,7 +761,6 @@ export function EvolutionView() {
   }
 
   const progress = data.progress;
-  const maxSessions = Math.max(1, ...data.weeks.map((w) => w.sessions));
   const totalSessions = data.weeks.reduce((sum, w) => sum + w.sessions, 0);
   const consistency = progress?.consistency;
   return (
@@ -559,46 +777,29 @@ export function EvolutionView() {
         icon={<CalendarDays size={20} className="text-verde-pulso" aria-hidden="true" />}
       >
         {consistency ? (
-          <div className="grid grid-cols-3 gap-2">
-            <Stat
-              label="Do plano"
-              value={consistency.adherencePct === null ? '—' : String(consistency.adherencePct)}
-              unit={consistency.adherencePct === null ? undefined : '%'}
-            />
-            <Stat label="Treinos" value={String(consistency.sessions28d)} />
-            <Stat
-              label="Tempo"
-              value={`${Math.floor(consistency.minutes28d / 60)}h${String(consistency.minutes28d % 60).padStart(2, '0')}`}
-            />
-          </div>
+          <StatGrid
+            stats={[
+              consistency.adherencePct === null
+                ? { label: 'Do plano', value: '—' }
+                : { label: 'Do plano', value: String(consistency.adherencePct), unit: '%' },
+              { label: 'Treinos', value: String(consistency.sessions28d) },
+              {
+                label: 'Tempo',
+                value: `${Math.floor(consistency.minutes28d / 60)}h${String(consistency.minutes28d % 60).padStart(2, '0')}`,
+              },
+            ]}
+          />
         ) : null}
-        <div aria-label="Treinos por semana" role="region" className="flex flex-col gap-2">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="text-label font-bold text-foreground">Treinos por semana</p>
-            <span className="text-label text-muted-foreground">{totalSessions} no total</span>
-          </div>
-          <ul className="flex h-28 items-end gap-1.5" aria-label="Treinos concluídos por semana">
-            {data.weeks.map((w, index) => (
-              <li
-                key={w.weekStart}
-                className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
-              >
-                <span className="text-[0.68rem] font-bold text-foreground tabular-nums">
-                  {w.sessions}
-                </span>
-                <div
-                  className={`w-full rounded-t-lg ${index === data.weeks.length - 1 ? 'bg-verde-pulso' : 'bg-petroleo/70'}`}
-                  style={{ height: `${Math.max(4, (w.sessions / maxSessions) * 72)}px` }}
-                  role="img"
-                  aria-label={`${w.sessions} treino(s) na semana de ${shortDate(w.weekStart)}`}
-                />
-                <span className="text-[0.62rem] font-bold text-muted-foreground tabular-nums">
-                  {shortDate(w.weekStart)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <WeekBars
+          label="Treinos por semana"
+          total={`${totalSessions} no total`}
+          bars={data.weeks.map((w) => ({
+            date: w.weekStart,
+            value: w.sessions,
+            display: String(w.sessions),
+            description: `${w.sessions} treino(s) na semana de ${shortDate(w.weekStart)}`,
+          }))}
+        />
       </Card>
 
       {progress && progress.records.length > 0 ? (
@@ -607,24 +808,7 @@ export function EvolutionView() {
           title="Seus recordes"
           icon={<Trophy size={20} className="text-verde-pulso" aria-hidden="true" />}
         >
-          <ul className="grid gap-x-6 sm:grid-cols-2">
-            {progress.records.map((record) => (
-              <li
-                key={record.label}
-                className="flex items-center justify-between gap-3 border-b border-border py-2.5 last:border-b-0 sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0"
-              >
-                <span className="min-w-0">
-                  <span className="block font-bold text-foreground">{record.label}</span>
-                  <span className="text-label text-muted-foreground">
-                    {record.date ? `em ${shortDate(record.date)}` : ''}
-                  </span>
-                </span>
-                <span className="shrink-0 font-extrabold whitespace-nowrap text-petroleo tabular-nums">
-                  {record.value}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <RecordGrid records={progress.records} />
         </Card>
       ) : null}
 
@@ -638,105 +822,130 @@ export function EvolutionView() {
       {progress?.running ? <RunningCard running={progress.running} /> : null}
       {progress?.hyrox ? <HyroxCard hyrox={progress.hyrox} /> : null}
 
-      <section aria-label="Estratégia" className="overflow-hidden rounded-3xl bg-card shadow-sm">
-        <div className="bg-petroleo px-5 py-5 text-white">
-          <p className="text-label font-bold tracking-widest text-verde-pulso uppercase">
-            Sua estratégia
-          </p>
-          <p className="mt-2 text-h3 font-extrabold">
-            {data.strategyTitle ?? 'Estamos montando a sua estratégia.'}
-          </p>
-        </div>
-        {data.milestones.length > 0 || data.tasks.length > 0 ? (
-          <ul aria-label="Metas" className="flex flex-col divide-y divide-border">
-            {data.tasks.map((t) => {
-              const done = t.target > 0 && t.progress >= t.target;
-              const pct =
-                t.target > 0 ? Math.min(100, Math.round((t.progress / t.target) * 100)) : 0;
-              return (
-                <li key={`${t.title}-${t.windowEnd}`} className="flex flex-col gap-2 px-5 py-4">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="flex items-center gap-1.5 font-bold text-foreground">
-                      {done ? (
-                        <Check size={16} className="text-emerald-700" aria-hidden="true" />
-                      ) : null}
-                      {t.title}
-                    </span>
-                    <span className="shrink-0 text-label text-muted-foreground tabular-nums">
-                      {t.progress}/{t.target}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-                  </div>
-                </li>
-              );
-            })}
-            {data.milestones.map((m) => (
-              <li
-                key={m.milestone.description}
-                className="flex items-start justify-between gap-3 px-5 py-4"
-              >
-                <span className="text-body text-foreground">{m.milestone.description}</span>
-                <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-label font-bold text-petroleo">
-                  até {shortDate(m.dueOn)}
-                </span>
-              </li>
-            ))}
-          </ul>
+      <Card
+        label="Estratégia"
+        title="Sua estratégia"
+        icon={<Target size={20} className="text-verde-pulso" aria-hidden="true" />}
+      >
+        <p className="-mt-2 text-body font-semibold text-foreground">
+          {data.strategyTitle ?? 'Estamos montando a sua estratégia.'}
+        </p>
+        {data.tasks.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className={EYEBROW}>Metas</p>
+            <ul
+              aria-label="Metas"
+              className="flex flex-col divide-y divide-border rounded-2xl border border-border"
+            >
+              {data.tasks.map((t) => {
+                const done = t.target > 0 && t.progress >= t.target;
+                const pct =
+                  t.target > 0 ? Math.min(100, Math.round((t.progress / t.target) * 100)) : 0;
+                return (
+                  <li
+                    key={`${t.title}-${t.windowEnd}`}
+                    className="flex flex-col gap-2.5 px-4 py-3.5 sm:px-5"
+                  >
+                    <div className="flex items-baseline justify-between gap-4">
+                      <span className="flex min-w-0 items-center gap-1.5 text-label font-semibold text-foreground">
+                        {done ? (
+                          <Check
+                            size={14}
+                            className="shrink-0 text-emerald-700"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        {t.title}
+                      </span>
+                      <span className="shrink-0 text-label text-muted-foreground tabular-nums">
+                        {t.progress}/{t.target}
+                      </span>
+                    </div>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-border">
+                      <div
+                        className={`h-full rounded-full ${done ? 'bg-verde-pulso' : 'bg-petroleo'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ) : null}
-      </section>
+        {data.milestones.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className={EYEBROW}>Marcos</p>
+            <ul
+              aria-label="Marcos"
+              className="flex flex-col divide-y divide-border rounded-2xl border border-border"
+            >
+              {data.milestones.map((m) => (
+                <li
+                  key={m.milestone.description}
+                  className="flex items-baseline justify-between gap-4 px-4 py-3.5 sm:px-5"
+                >
+                  <span className="min-w-0 text-label text-foreground">
+                    {m.milestone.description}
+                  </span>
+                  <span className="shrink-0 text-label text-muted-foreground tabular-nums">
+                    até {shortDate(m.dueOn)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </Card>
 
       <Card
         label="Medidas"
         title="Corpo e medidas"
         icon={<Ruler size={20} className="text-verde-pulso" aria-hidden="true" />}
+        description={
+          Object.keys(data.measurements).length === 0
+            ? 'Opcional, mas ajuda muito: medir de tempos em tempos mostra o que a balança não conta.'
+            : undefined
+        }
       >
-        {Object.keys(data.measurements).length === 0 ? (
-          <p className="text-body text-muted-foreground">
-            Opcional, mas ajuda muito: medir de tempos em tempos mostra o que a balança não conta.
-          </p>
-        ) : (
-          <ul className="grid grid-cols-2 gap-3">
-            {Object.entries(data.measurements).map(([k, points]) => {
+        {Object.keys(data.measurements).length > 0 ? (
+          <TileGrid items={Object.entries(data.measurements)} keyOf={([k]) => k}>
+            {([k, points]) => {
               const first = points[0];
               const last = points[points.length - 1];
               const unit = MEASUREMENT_UNITS[k as MeasurementKind] ?? '';
               const delta = first && last && points.length > 1 ? last.value - first.value : null;
+              const name = MEASUREMENT_LABELS[k as MeasurementKind] ?? k;
               return (
-                <li key={k} className="flex flex-col gap-1 rounded-2xl bg-muted p-4">
-                  <p className="text-label font-bold text-muted-foreground">
-                    {MEASUREMENT_LABELS[k as MeasurementKind] ?? k}
-                  </p>
-                  <p className="text-h3 font-extrabold text-foreground">
-                    {last?.value.toLocaleString('pt-BR')}{' '}
-                    <span className="font-sans text-label font-normal">{unit}</span>
-                  </p>
+                <>
+                  <span className={EYEBROW}>{name}</span>
+                  <TileValue unit={unit}>{last?.value.toLocaleString('pt-BR')}</TileValue>
                   {delta !== null && first ? (
-                    <p className="text-label text-muted-foreground">
-                      {`${delta > 0 ? '+' : ''}${delta.toFixed(1)} desde ${shortDate(first.on)}`}
-                    </p>
-                  ) : null}
-                  <Sparkline
-                    values={points.map((p) => p.value)}
-                    label={`Evolução de ${MEASUREMENT_LABELS[k as MeasurementKind] ?? k}`}
-                  />
-                </li>
+                    <TileCaption>
+                      {`${delta > 0 ? '+' : ''}${delta.toFixed(1).replace('.', ',')} desde ${shortDate(first.on)}`}
+                    </TileCaption>
+                  ) : (
+                    <TileCaption>primeira medida</TileCaption>
+                  )}
+                  <div className="mt-auto pt-2">
+                    <Sparkline values={points.map((p) => p.value)} label={`Evolução de ${name}`} />
+                  </div>
+                </>
               );
-            })}
-          </ul>
-        )}
+            }}
+          </TileGrid>
+        ) : null}
         <form
           onSubmit={save}
           className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
         >
-          <label className="flex flex-col gap-1 text-label">
+          <label className="flex flex-col gap-1.5 text-label text-muted-foreground">
             Medida
             <span className="relative">
               <select
                 value={kind}
                 onChange={(e) => setKind(e.target.value as MeasurementKind)}
-                className="h-12 w-full appearance-none rounded-xl border border-verde-pulso bg-card pr-10 pl-3 text-body"
+                className="h-11 w-full appearance-none rounded-xl border border-border bg-card pr-10 pl-3 text-body text-foreground outline-none focus-visible:border-petroleo focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {MEASURE_KINDS.map((m) => (
                   <option key={m} value={m}>
@@ -746,23 +955,23 @@ export function EvolutionView() {
               </select>
               <ChevronDown
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 text-petroleo"
+                className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
               />
             </span>
           </label>
-          <label className="flex flex-col gap-1 text-label">
+          <label className="flex flex-col gap-1.5 text-label text-muted-foreground">
             Valor ({kind === 'WEIGHT' ? 'kg' : 'cm'})
             <input
               inputMode="decimal"
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              className="h-12 w-full rounded-xl border border-verde-pulso bg-card px-3 text-body"
+              className="h-11 w-full rounded-xl border border-border bg-card px-3 text-body text-foreground tabular-nums outline-none focus-visible:border-petroleo focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
           <Button
             type="submit"
             disabled={busy || value.trim() === ''}
-            className="col-span-2 h-12 rounded-xl bg-petroleo px-6 font-bold text-white hover:bg-petroleo/85 sm:col-span-1"
+            className="col-span-2 h-11 rounded-xl bg-petroleo px-6 font-semibold text-white hover:bg-petroleo/85 sm:col-span-1"
           >
             Registrar
           </Button>

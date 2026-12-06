@@ -2,9 +2,14 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, RotateCcw, Undo2, X } from 'lucide-react';
+import { AlertTriangle, RotateCcw, Undo2 } from 'lucide-react';
 
-import type { PaymentMethodId, SubscriptionPlanId, SubscriptionStatus } from '@movivo/shared';
+import type {
+  CancelSubscriptionBody,
+  PaymentMethodId,
+  SubscriptionPlanId,
+  SubscriptionStatus,
+} from '@movivo/shared';
 
 import { Button } from '@/components/ui/button';
 import { captureEvent } from '@/lib/analytics/posthog';
@@ -15,6 +20,7 @@ import {
   type ManageAction,
 } from '@/lib/subscription-api';
 
+import { CancelSubscription } from './cancel-subscription';
 import styles from './manage-subscription.module.css';
 
 function track(event: string, props?: Record<string, unknown>): void {
@@ -47,7 +53,6 @@ export function ManageSubscription({
   const router = useRouter();
   const [busy, setBusy] = React.useState<ManageAction | 'refund' | 'repurchase' | null>(null);
   const [error, setError] = React.useState(false);
-  const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [confirmRefund, setConfirmRefund] = React.useState(false);
   const [refundOutcome, setRefundOutcome] = React.useState<'REFUNDED' | 'PENDING_MANUAL' | null>(
     null,
@@ -57,12 +62,15 @@ export function ManageSubscription({
     track('subscription_manage_viewed', { status });
   }, [status]);
 
-  async function run(action: ManageAction) {
+  async function run(action: ManageAction, body?: CancelSubscriptionBody) {
     setBusy(action);
     setError(false);
-    track('subscription_managed', { action });
+    track('subscription_managed', {
+      action,
+      ...(body?.feedback ? { reason: body.feedback.reason } : {}),
+    });
     try {
-      await manageSubscription(token, action);
+      await manageSubscription(token, action, body);
       router.refresh();
     } catch {
       setError(true);
@@ -145,52 +153,19 @@ export function ManageSubscription({
       ) : null}
 
       {CAN_CANCEL.includes(status) ? (
-        confirmCancel ? (
-          <div className={styles.confirmBox} role="alertdialog" aria-labelledby="cancel-title">
-            <span className={styles.alertIcon}>
-              <AlertTriangle aria-hidden="true" />
-            </span>
-            <div>
-              <h3 id="cancel-title">Confirmar cancelamento?</h3>
-              <p>
-                {status === 'PENDING_PAYMENT'
-                  ? 'O pagamento pendente será cancelado e nenhuma cobrança será concluída.'
-                  : paymentMethod === 'CARD' && plan === 'MONTHLY'
-                    ? 'Não haverá novas mensalidades. Seu acesso segue até o fim do período pago.'
-                    : paymentMethod === 'CARD'
-                      ? 'Não haverá renovação automática. As parcelas da compra atual continuam devidas.'
-                      : 'Não haverá renovação automática. Seu acesso segue até o fim do período pago.'}
-              </p>
-            </div>
-            <div className={styles.confirmActions}>
-              <Button
-                className={styles.dangerAction}
-                variant="destructive"
-                onClick={() => void run('cancel')}
-                disabled={busy !== null}
-              >
-                {busy === 'cancel' ? 'Cancelando…' : 'Sim, cancelar'}
-              </Button>
-              <Button
-                className={styles.backAction}
-                variant="ghost"
-                onClick={() => setConfirmCancel(false)}
-                disabled={busy !== null}
-              >
-                Voltar
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button
-            className={styles.cancelAction}
-            variant="ghost"
-            onClick={() => setConfirmCancel(true)}
-          >
-            <X aria-hidden="true" />
-            Cancelar assinatura
-          </Button>
-        )
+        <CancelSubscription
+          busy={busy !== null}
+          consequence={
+            status === 'PENDING_PAYMENT'
+              ? 'O pagamento pendente será cancelado e nenhuma cobrança será concluída.'
+              : paymentMethod === 'CARD' && plan === 'MONTHLY'
+                ? 'Não haverá novas mensalidades. Seu acesso segue até o fim do período pago.'
+                : paymentMethod === 'CARD'
+                  ? 'Não haverá renovação automática. As parcelas da compra atual continuam devidas.'
+                  : 'Não haverá renovação automática. Seu acesso segue até o fim do período pago.'
+          }
+          onConfirm={(body) => void run('cancel', body)}
+        />
       ) : null}
 
       {refundDeadline && !refundOutcome ? (

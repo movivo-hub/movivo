@@ -6,6 +6,7 @@ import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
 import type { PinnedModel } from '../../core/agents/agent-runner';
+import { FOOD_CHANGE_DELAY_MS, FOOD_CHANGE_DOMAIN } from './food-change';
 import { PlanGenerationService } from './plan-generation.service';
 
 const RETRY_ON_RESOLVED_KINDS = new Set(['SAFETY']);
@@ -47,6 +48,18 @@ export class PlanGenerationWorker implements OnModuleInit {
       },
     });
     this.handlers.register({
+      name: 'planning.rebuild-nutrition-on-food-change',
+      eventTypes: ['PreferenceObserved'],
+      handle: async (event) => {
+        if (!event.userId || event.payload.domain !== FOOD_CHANGE_DOMAIN) return;
+        const data: PlanGenerationJob = { userId: event.userId, triggerEventId: event.id };
+        await this.queues.enqueue(QUEUE.planGeneration, 'food-change', data, {
+          jobId: `plan-food-change_${event.id}`,
+          delay: FOOD_CHANGE_DELAY_MS,
+        });
+      },
+    });
+    this.handlers.register({
       name: 'planning.regenerate-on-race',
       eventTypes: ['RaceRegistered'],
       handle: async (event) => {
@@ -84,13 +97,15 @@ export class PlanGenerationWorker implements OnModuleInit {
             ? this.service.regenerateFromCase(userId, exceptionCaseId, { triggerEventId })
             : job.name === 'routine' && triggerEventId
               ? this.service.regenerateForRoutine(userId, triggerEventId)
-              : job.name === 'race' && triggerEventId
-                ? this.service.regenerateForRace(userId, triggerEventId)
-                : job.name === 'retry' && exceptionCaseId
-                  ? this.service.retryFromFailureCase(userId, exceptionCaseId, {
-                      triggerEventId,
-                    })
-                  : this.service.generate(userId, { triggerEventId }),
+              : job.name === 'food-change' && triggerEventId
+                ? this.service.regenerateNutritionForFood(userId, triggerEventId)
+                : job.name === 'race' && triggerEventId
+                  ? this.service.regenerateForRace(userId, triggerEventId)
+                  : job.name === 'retry' && exceptionCaseId
+                    ? this.service.retryFromFailureCase(userId, exceptionCaseId, {
+                        triggerEventId,
+                      })
+                    : this.service.generate(userId, { triggerEventId }),
       );
       this.logger.info(
         { userId, job: job.name, status: result.status, pinnedModel },

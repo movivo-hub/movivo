@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull } from 'drizzle-orm';
 
 import { ageInYears, type PlanRead, type TrainingPlanStructure } from '@movivo/shared';
 
 import {
+  bodyAssessments,
   bodyMeasurements,
+  consents,
   goalMilestones,
   goalTasks,
   nutritionPlans,
@@ -15,12 +17,14 @@ import {
   trainingPlans,
   users,
 } from '../../core/database/schema';
+import { HealthConsentService } from '../../core/database/health-consent.service';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { mondayOf } from './calc/week-planner';
 import { scheduleContextOf } from './inputs';
 import { PLAN_STATE_SLICES, todayIn } from './plan-generation.service';
+import { planPhysiqueOf } from './plan-physique';
 import { baseWeekOf } from './plan-publisher.service';
 import type { PdfStudent } from './protocol-pdf';
 import { parseStateView } from './state-view';
@@ -34,7 +38,41 @@ export class PlanViewService {
     private readonly db: TenantDatabase,
     private readonly stateReader: StudentStateReader,
     private readonly methodology: PublishedMethodologyReader,
+    private readonly healthConsent: HealthConsentService,
   ) {}
+
+  async physique(userId: string): Promise<PlanRead['physique']> {
+    if (!(await this.healthConsent.hasActiveForUser(userId))) return null;
+    const [consent] = await this.db.runAsSystem((tx) =>
+      tx
+        .select({ id: consents.id })
+        .from(consents)
+        .where(
+          and(
+            eq(consents.userId, userId),
+            eq(consents.consentType, 'BODY_PHOTOS'),
+            eq(consents.accepted, true),
+            isNull(consents.revokedAt),
+          ),
+        )
+        .limit(1),
+    );
+    if (!consent) return null;
+    const rows = await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx
+        .select({
+          id: bodyAssessments.id,
+          assessedOn: bodyAssessments.assessedOn,
+          photoIds: bodyAssessments.photoIds,
+          result: bodyAssessments.result,
+        })
+        .from(bodyAssessments)
+        .where(eq(bodyAssessments.userId, userId))
+        .orderBy(desc(bodyAssessments.assessedOn), desc(bodyAssessments.createdAt))
+        .limit(2),
+    );
+    return planPhysiqueOf(rows);
+  }
 
   private async baseWeek(
     userId: string,
@@ -146,6 +184,7 @@ export class PlanViewService {
 
       return {
         firstName: user?.name?.trim().split(/\s+/)[0] ?? null,
+        student: null,
         strategy: goal?.strategy ?? null,
         milestones: milestones.map((m) => ({
           milestone: m.milestone,
@@ -188,8 +227,13 @@ export class PlanViewService {
               structure: nutrition.structure,
             }
           : null,
+        physique: null,
       };
     });
+    if (plan) {
+      plan.student = await this.readStudent(userId, now);
+      plan.physique = await this.physique(userId);
+    }
     if (plan?.training) {
       plan.training.baseWeek = await this.baseWeek(userId, plan.training.structure, today, now);
     }
