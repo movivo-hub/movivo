@@ -10,15 +10,15 @@ describe('PoseGuide', () => {
   it('mostra o manequim do sexo e do ângulo da foto', () => {
     const { container, rerender } = render(<PoseGuide angle="RIGHT" sex="male" />);
     expect(screen.getByRole('img', { name: 'Posição da foto: lado direito' })).toBeInTheDocument();
-    expect(container.querySelector('[data-pose="male-RIGHT"]')).toHaveStyle({
-      backgroundImage: 'url(/assets/pose-guide/male-right.webp)',
-    });
+    expect(
+      container.querySelector<HTMLElement>('[data-pose="male-RIGHT"]')?.style.backgroundImage,
+    ).toBe('url("/assets/pose-guide/male-right.webp")');
 
     rerender(<PoseGuide angle="LEFT" sex="female" />);
     expect(screen.getByRole('img', { name: 'Posição da foto: lado esquerdo' })).toBeInTheDocument();
-    expect(container.querySelector('[data-pose="female-LEFT"]')).toHaveStyle({
-      backgroundImage: 'url(/assets/pose-guide/female-left.webp)',
-    });
+    expect(
+      container.querySelector<HTMLElement>('[data-pose="female-LEFT"]')?.style.backgroundImage,
+    ).toBe('url("/assets/pose-guide/female-left.webp")');
   });
 
   it('cada sexo tem uma imagem por ângulo publicada em public/', () => {
