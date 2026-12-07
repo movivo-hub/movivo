@@ -13,10 +13,12 @@ import { checkTrainingPlan, type PlanCheckContext } from '../calc/plan-check';
 import { hybridRules, runningRules } from '../calc/params';
 import { blockOutputSchema } from './blocks';
 import {
+  internalLanguageViolations,
   outputLanguageViolations,
   weekdayMentionViolations,
   BODY_COMPOSITION_RULE,
   PROFESSIONAL_INSTRUCTION_RULE,
+  STUDENT_TEXT_RULE,
   professionalInstructionSchema,
 } from './common';
 
@@ -136,6 +138,8 @@ export const hybridValidators: Validator<HybridInput, HybridOutput>[] = [
   (_input, output) => weekdayMentionViolations([{ path: 'summary', text: output.summary }]),
 
   (_input, output) => outputLanguageViolations(output),
+
+  (_input, output) => internalLanguageViolations(output),
 ];
 
 export const hybridTask = defineAgentTask<HybridInput, HybridOutput>({
@@ -151,7 +155,8 @@ Regras:
 5. modalityPriorities: reflita a prioridade recebida de cada modalidade (1 = principal). phases: organize o plano em fases coerentes, com semanas de recuperação quando a metodologia pedir. summary: 3 a 4 frases claras (no máximo 500 caracteres no total) que expliquem como as modalidades convivem na semana, sem prometer resultado e SEM citar dias da semana (segunda, terça, sábado…): quem define os dias é a agenda do aluno, calculada pelo sistema depois deste plano; fale em quantidade de sessões e na ordem A, B, C.
 6. Nunca "compense" sessão perdida empilhando treinos; a semana é o que cabe.
 7. ${BODY_COMPOSITION_RULE}
-8. ${PROFESSIONAL_INSTRUCTION_RULE}`,
+8. ${PROFESSIONAL_INSTRUCTION_RULE}
+9. ${STUDENT_TEXT_RULE} Vale para summary, fases e sessões.`,
   tier: 'REASONING',
   methodology: ['HYBRID', 'RUNNING'],
   state: ['goals', 'availability', 'training', 'bodyComposition'],

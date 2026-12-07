@@ -111,7 +111,7 @@ export function fallbackProtocol(
   }
   return {
     summary:
-      'Protocolo para a prova com base nas faixas da nossa metodologia e no seu peso. Ele é testado nos treinos e ajustado pelo que o seu corpo mostrar.',
+      'Protocolo montado para a sua prova e para o seu peso. Ele é testado nos treinos e ajustado pelo que o seu corpo mostrar.',
     targets,
     steps,
     ergogenics,

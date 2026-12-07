@@ -183,22 +183,13 @@ export function NutritionPlan({
               ? [
                   'Escolha uma opção (A, B ou C) em cada refeição.',
                   'Use as trocas equivalentes para variar sem mudar o resultado.',
-                  'As metas valem pela média da semana, não por um dia perfeito.',
                 ]
-              : [
-                  'Use os exemplos como ideias, não como obrigação.',
-                  'Mantenha a proteína distribuída ao longo do dia.',
-                  'As metas valem pela média da semana, não por um dia perfeito.',
-                ]
+              : ['Mantenha a proteína distribuída ao longo do dia.']
           }
         />
       </PlanSection>
 
-      <PlanSection
-        id="dieta-metas"
-        title="Metas do dia"
-        hint="Metas de referência, não números para perseguir à risca. Cada barra mostra a parte das calorias que vem de cada macronutriente."
-      >
+      <PlanSection id="dieta-metas" title="Metas do dia">
         <div className="grid gap-4 md:grid-cols-2">
           <TargetCard label="Dia de treino" targets={s.trainingDay} />
           <TargetCard label="Dia de descanso" targets={s.restDay} />
@@ -211,7 +202,7 @@ export function NutritionPlan({
         hint={
           hasMenu
             ? 'Uma tabela por refeição. Escolha uma opção e, se quiser variar, use a troca indicada embaixo do alimento.'
-            : 'Como distribuir o seu dia. Os exemplos são ideias, não obrigações.'
+            : 'Como distribuir o seu dia.'
         }
       >
         <div className="flex flex-col gap-5">
@@ -267,11 +258,7 @@ export function NutritionPlan({
       ) : null}
 
       {s.supplements.length > 0 ? (
-        <PlanSection
-          id="dieta-suplementos"
-          title="Suplementos"
-          hint="Apenas dentro do que a metodologia de nutrição permite."
-        >
+        <PlanSection id="dieta-suplementos" title="Suplementos">
           <dl className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border">
             {s.supplements.map((supplement) => (
               <div

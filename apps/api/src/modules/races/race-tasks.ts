@@ -19,7 +19,13 @@ import {
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
 import type { Assertion, EvalCase } from '../../core/agents/eval-case';
-import { fold, languageViolations, outputLanguageViolations } from '../planning/tasks/common';
+import {
+  fold,
+  internalLanguageViolations,
+  languageViolations,
+  outputLanguageViolations,
+  STUDENT_TEXT_RULE,
+} from '../planning/tasks/common';
 
 export const raceIntakeInputSchema = z.object({
   message: z.string().trim().min(1).max(4_000),
@@ -435,7 +441,11 @@ export function fuelingViolations(
   if (MEDICATION.test(text)) {
     v.push({ path: 'steps', message: 'nunca cite medicamento no protocolo' });
   }
-  return [...v, ...outputLanguageViolations(protocol)];
+  return [
+    ...v,
+    ...outputLanguageViolations(protocol),
+    ...internalLanguageViolations({ ...protocol, professionalNote: undefined }),
+  ];
 }
 
 export const raceFuelingTask = defineAgentTask<FuelingInput, FuelingProtocol>({
@@ -454,7 +464,8 @@ Regras:
 4. "cautions": o que observar (desconforto gastrointestinal, beber além do suor, cafeína perto de dormir, nada novo no dia).
 5. "summary": 2 a 4 frases para o aluno, sem prometer resultado. "professionalNote": o que o nutricionista precisa revisar (escolhas, doses, riscos).
 6. Nunca cite medicamento. Nunca use "diagnóstico", "tratamento", "cura" ou "garantido".
-7. ${'Se "professionalInstruction" vier preenchida, siga-a com prioridade, dentro dos limites e da segurança.'}`,
+7. ${'Se "professionalInstruction" vier preenchida, siga-a com prioridade, dentro dos limites e da segurança.'}
+8. ${STUDENT_TEXT_RULE} Vale para tudo, menos "professionalNote", que é só para o nutricionista.`,
   tier: 'REASONING',
   methodology: ['NUTRITION'],
   state: ['identity', 'body', 'restrictions', 'preferences', 'safety'],

@@ -1469,24 +1469,16 @@ export function nutritionPlanPdf(plan: PlanRead, student?: PdfStudent): Promise<
         ? [
             ['01', 'Escolha uma opção (A, B ou C) em cada refeição.'],
             ['02', 'Use as trocas equivalentes para variar sem mudar o resultado.'],
-            ['03', 'As metas valem pela média da semana, não por um dia perfeito.'],
           ]
-        : [
-            ['01', 'Use os exemplos como ideias, não como obrigação.'],
-            ['02', 'Mantenha a proteína distribuída ao longo do dia.'],
-            ['03', 'As metas valem pela média da semana, não por um dia perfeito.'],
-          ],
+        : [['01', 'Mantenha a proteína distribuída ao longo do dia.']],
     }),
-    ...sectionTitle(
-      'Metas do dia',
-      'Metas de referência, não números para perseguir à risca. Cada barra mostra a parte das calorias que vem de cada macronutriente.',
-    ),
+    ...sectionTitle('Metas do dia'),
     targetsCards(s),
     ...sectionTitle(
       hasMenu ? 'Seu cardápio' : 'Suas refeições',
       hasMenu
         ? 'Uma tabela por refeição. Escolha uma opção e, se quiser variar, use a troca indicada embaixo do alimento.'
-        : 'Como distribuir o seu dia. Os exemplos são ideias, não obrigações.',
+        : 'Como distribuir o seu dia.',
     ),
     ...s.meals.map(mealTable),
     ...(s.freeMeals ? [freeMealsSection(s.freeMeals)] : []),
@@ -1494,7 +1486,7 @@ export function nutritionPlanPdf(plan: PlanRead, student?: PdfStudent): Promise<
     guidelinesTable(s.guidelines),
     ...(s.supplements.length > 0
       ? [
-          ...sectionTitle('Suplementos', 'Apenas dentro do que a metodologia de nutrição permite.'),
+          ...sectionTitle('Suplementos'),
           styledTable({
             headerRows: 1,
             widths: [110, '*'],
@@ -1617,7 +1609,7 @@ export function raceFuelingPdf(input: {
       ? [
           ...sectionTitle(
             'Recursos ergogênicos',
-            'Dose calculada para o seu peso, dentro da metodologia da nutricionista. Sempre testados antes.',
+            'Dose calculada para o seu peso. Sempre testados antes.',
           ),
           styledTable({
             headerRows: 1,

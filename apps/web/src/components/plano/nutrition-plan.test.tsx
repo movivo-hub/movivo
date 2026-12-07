@@ -93,7 +93,9 @@ describe('NutritionPlan', () => {
     expect(value('Custo estimado')).toHaveTextContent('não estimado');
     expect(value('Início do plano')).toHaveTextContent('04/11/2026');
     expect(screen.getByRole('heading', { name: 'Suas refeições' })).toBeVisible();
-    expect(screen.getByText(/Use os exemplos como ideias/)).toBeVisible();
+    expect(screen.getByText('Mantenha a proteína distribuída ao longo do dia.')).toBeVisible();
+    expect(screen.getByText('Como distribuir o seu dia.')).toBeVisible();
+    expect(screen.queryByText(/ideias|obrigaç|média da semana/)).not.toBeInTheDocument();
     expect(screen.getAllByText('2.100')).toHaveLength(2);
     expect(screen.queryByRole('heading', { name: /Refeições livres/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Orientações' })).not.toBeInTheDocument();

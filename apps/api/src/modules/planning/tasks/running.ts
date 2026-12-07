@@ -19,10 +19,12 @@ import {
 } from '../calc/running-week';
 import { blockOutputSchema, totalFrequency, type BlockOutput } from './blocks';
 import {
+  internalLanguageViolations,
   outputLanguageViolations,
   weekdayMentionViolations,
   BODY_COMPOSITION_RULE,
   PROFESSIONAL_INSTRUCTION_RULE,
+  STUDENT_TEXT_RULE,
   professionalInstructionSchema,
 } from './common';
 
@@ -341,6 +343,8 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
     ]),
 
   (_input, output) => outputLanguageViolations(output),
+
+  (_input, output) => internalLanguageViolations(output),
 ];
 
 export const runningTask = defineAgentTask<RunningInput, BlockOutput>({
@@ -360,7 +364,8 @@ Regras de montagem:
 9. Marque como KEY a sessão de qualidade e o longão (as que mais movem a evolução); título específico e curto que diga o treino (por exemplo, "Fartlek 6 × 1 min") e "purpose" com o objetivo do treino para o aluno, em uma frase. NÃO cite dias da semana em nenhum texto: os dias saem da agenda do aluno, calculada pelo sistema.
 10. notes: no MÁXIMO 5 notas, cada uma com NO MÁXIMO 250 caracteres e uma ideia só (progressão de volume, semana leve, evolução da qualidade, sinais para reduzir: cansaço fora do normal, dor que muda a passada). Nota longa é recusada: divida em mais de uma nota, dentro do limite de 5. summary: 2 a 3 frases claras, sem prometer tempo nem resultado.
 11. ${BODY_COMPOSITION_RULE}
-12. ${PROFESSIONAL_INSTRUCTION_RULE}`,
+12. ${PROFESSIONAL_INSTRUCTION_RULE}
+13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.`,
   tier: 'REASONING',
   methodology: ['RUNNING'],
   state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
