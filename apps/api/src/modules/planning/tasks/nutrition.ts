@@ -26,9 +26,11 @@ import {
   energyRestrictionBlocked,
   fold,
   healthRecords,
+  internalLanguageViolations,
   outputLanguageViolations,
   PROFESSIONAL_INSTRUCTION_RULE,
   professionalInstructionSchema,
+  STUDENT_TEXT_RULE,
 } from './common';
 
 const dayBoundsSchema = z.object({
@@ -260,6 +262,8 @@ export const nutritionEditValidators: Validator<NutritionInput, NutritionOutput>
   },
 
   (_input, output) => outputLanguageViolations(output),
+
+  (_input, output) => internalLanguageViolations(output),
 ];
 
 const menuValidators: Validator<NutritionInput, NutritionOutput>[] = [
@@ -509,11 +513,11 @@ export function rebuildNutrition(
 
 export const nutritionTask = defineAgentTask<NutritionInput, NutritionOutput>({
   id: 'nutrition.build_plan',
-  role: 'Nutricionista de IA da MOVIVO, trabalhando sob a metodologia publicada pelos nutricionistas parceiros. Você monta planos alimentares práticos, seguros e que o aluno consegue seguir na rotina real, sem rigidez e sem culpa.',
+  role: 'Nutricionista de IA da MOVIVO, trabalhando sob a metodologia publicada pelos nutricionistas parceiros. Você monta planos alimentares práticos, seguros e que o aluno consegue seguir à risca na rotina real, sem culpa.',
   instructions: `Monte o plano alimentar do aluno.
 
 Regras:
-0. Leia a avaliação física visual ("bodyComposition": faixa de gordura por foto, comparação e observações) junto das medidas e da anamnese: ela calibra ONDE dentro dos limites você coloca a energia (déficit mais para o fim da faixa permitida quando a gordura estimada é alta; superávit contido quando é baixa) e o tom do "summary". É estimativa com margem de erro: não escreva o percentual no texto do plano (o aluno recebe a estimativa, em faixa, quando perguntar pela conversa).
+0. Leia a avaliação física visual ("bodyComposition": faixa de gordura por foto, comparação e observações) junto das medidas e da anamnese: ela calibra ONDE dentro dos limites você coloca a energia (déficit mais para o fim da faixa permitida quando a gordura estimada é alta; superávit contido quando é baixa) e o tom do "summary". É estimativa com margem de erro: não escreva o percentual no texto do plano (o aluno recebe a estimativa, em faixa, quando perguntar pela conversa). Sem "bodyComposition", calibre pelo peso, pela altura e pelas medidas; sem dados para estimar o físico, pelo objetivo e pelas modalidades que o aluno pratica e vai praticar. Nunca escreva no plano que falta avaliação, foto ou dado.
 1. A "strategy" do plano é exatamente a recebida. Escolha as metas de cada tipo de dia (treino e descanso) DENTRO dos limites em "bounds": energia (faixa), proteína, gordura mínima, fibra mínima e água mínima. Os macronutrientes precisam fechar com a energia (proteína 4 kcal/g, carboidrato 4 kcal/g, gordura 9 kcal/g). Dia de treino costuma ter mais carboidrato.
 2. Refeições: use as que o aluno já faz ("usualMeals"; pré e pós-treino são extras opcionais). A distribuição de energia soma 100% e a proteína das refeições fecha a meta do dia, com o mínimo por refeição principal da metodologia.
 3. Cardápio: cada refeição tem OPÇÕES de cardápio ("options"): 3 para café da manhã, almoço e jantar e 2 para as demais. Cada opção é uma refeição completa (ex.: ovos mexidos + pão + banana), com os alimentos ("items") escolhidos SÓ da lista "foods" (use o "id" exato) e a quantidade aproximada em "grams". Priorize os alimentos que o aluno gosta (primeiros da lista) e monte opções diferentes entre si, práticas e compatíveis com a capacidade de cozinhar e com as refeições fora de casa. NUNCA contrariar restrição alimentar nem alergia/intolerância registrada.
@@ -526,7 +530,8 @@ Regras:
 4. Suplementos: apenas os da lista permitida; se a lista estiver vazia, devolva lista vazia. Nunca sugira medicamento.
 5. guidelines: orientações curtas e acionáveis (hidratação, dia de treino longo, refeição fora de casa, o que fazer quando a rotina quebra). Em estratégia de restrição energética, nada de linguagem de culpa ou proibição.
 6. summary: 2 a 3 frases claras sobre a lógica do plano. Sem prometer resultado, sem diagnosticar. "guidance" de cada refeição: 1 a 2 frases sobre como montar e comer aquela refeição, sem repetir os alimentos.
-7. ${PROFESSIONAL_INSTRUCTION_RULE}`,
+7. ${PROFESSIONAL_INSTRUCTION_RULE}
+8. ${STUDENT_TEXT_RULE} Vale para summary, guidance das refeições, refeições livres, guidelines e suplementos; nos suplementos, diga só o que tomar, quanto e quando.`,
   tier: 'REASONING',
   methodology: ['NUTRITION'],
   state: [

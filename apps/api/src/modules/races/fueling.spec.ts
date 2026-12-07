@@ -173,6 +173,19 @@ describe('adaptAfterTrial', () => {
   });
 });
 
+describe('linguagem do protocolo para o aluno', () => {
+  it('recusa linguagem interna no texto do aluno, mas não na nota do nutricionista', () => {
+    const limits = fuelingLimits(base);
+    const protocol = {
+      ...fallbackProtocol(limits, 'INITIAL', null),
+      summary: 'Doses dentro da metodologia, para validação do nutricionista.',
+      professionalNote: 'Proposta para validação: revisar as doses.',
+    };
+    const found = fuelingViolations(limits, 'INITIAL', protocol);
+    expect(found.map((v) => v.path)).toEqual(['summary', 'summary']);
+  });
+});
+
 describe('protocolo de reserva', () => {
   it.each([
     ['meia com cafeína', { ...base }],

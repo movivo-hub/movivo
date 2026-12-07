@@ -203,6 +203,17 @@ describe('goals.define_strategy', () => {
     });
   });
 
+  it('a mensagem ao aluno não usa linguagem interna; a nota da equipe pode', async () => {
+    const output = strategyOutput('SURPLUS');
+    output.studentMessage =
+      'Proponho quatro sessões semanais; a proposta precisa de validação profissional.';
+    output.professionalNote = 'Proposta para validação: revisar a divisão pela metodologia.';
+    const found = await run(strategyValidators, strategyInput(), output, context());
+    expect(
+      found.filter((v) => v.includes('linguagem interna')).map((v) => v.split(':')[0]),
+    ).toEqual(['studentMessage', 'studentMessage']);
+  });
+
   it('a mensagem não cita dias da semana', async () => {
     const output = strategyOutput('SURPLUS');
     output.studentMessage = 'Treinos na segunda, quarta e sexta.';
@@ -435,6 +446,19 @@ const FULL_BODY = [
 
 describe('strength.build_block', () => {
   const ctx = context({}, ['STRENGTH']);
+
+  it('recusa linguagem interna no texto do aluno', async () => {
+    const output = {
+      ...block([
+        strengthSession('A', FULL_BODY, { estimatedMinutes: 65 }),
+        strengthSession('B', FULL_BODY, { estimatedMinutes: 65 }),
+      ]),
+      summary: 'Proponho quatro sessões semanais; a proposta precisa de validação profissional.',
+    };
+    const found = (await run(strengthValidators, strengthInput(), output, ctx)).join(' | ');
+    expect(found).toContain('summary: texto para o aluno com linguagem interna ("validação")');
+    expect(found).toContain('linguagem interna ("tom de proposta")');
+  });
 
   it('aceita um bloco coerente', async () => {
     const output = block([
@@ -891,6 +915,20 @@ const easy = (meters: number) => [
 describe('running.build_block', () => {
   const ctx = context({}, ['RUNNING']);
 
+  it('recusa linguagem interna nas notas', async () => {
+    const output = {
+      ...block([
+        runSession('FACIL1', 'EASY', easy(4_000)),
+        runSession('FACIL2', 'EASY', easy(4_000)),
+        runSession('LONGAO', 'LONG', easy(5_000), { estimatedMinutes: 50 }),
+      ]),
+      notes: ['O volume segue os limites permitidos pela metodologia.'],
+    };
+    const found = (await run(runningValidators, runningInput(), output, ctx)).join(' | ');
+    expect(found).toContain('notes.0: texto para o aluno com linguagem interna ("metodologia")');
+    expect(found).toContain('linguagem interna ("limites permitidos")');
+  });
+
   it('aceita volume dentro do crescimento permitido', async () => {
     const output = block([
       runSession('FACIL1', 'EASY', easy(4_000)),
@@ -1140,6 +1178,19 @@ const run1k = { type: 'RUN', distanceMeters: 1_000, target: { by: 'ZONE', zone: 
 describe('hyrox.build_block', () => {
   const ctx = context({}, ['HYROX']);
 
+  it('recusa linguagem interna no resumo', async () => {
+    const output = {
+      ...block([
+        hyroxSession('COMP', 'COMPROMISED_RUNNING', [run1k, sledPush(100)]),
+        hyroxSession('ENGINE', 'ENGINE', [run1k], { priority: 'IMPORTANT' }),
+      ]),
+      summary: 'Sem avaliação física, as cargas são ajustadas pelo sistema.',
+    };
+    const found = (await run(hyroxValidators, hyroxInput(), output, ctx)).join(' | ');
+    expect(found).toContain('linguagem interna ("dado que falta")');
+    expect(found).toContain('linguagem interna ("ajuste pelo sistema")');
+  });
+
   it('aceita um bloco dentro das regras', async () => {
     const output = block([
       hyroxSession('COMP', 'COMPROMISED_RUNNING', [run1k, sledPush(100)]),
@@ -1238,6 +1289,16 @@ const planOf = (input: HybridInput, over: Partial<{ freq: Record<string, number>
 
 describe('hybrid.reconcile_week', () => {
   const ctx = context({}, ['HYBRID', 'RUNNING']);
+
+  it('recusa linguagem interna no resumo do plano', async () => {
+    const input = hybridInput();
+    const output = {
+      ...planOf(input),
+      summary: 'Proponho quatro sessões semanais; a proposta precisa de validação profissional.',
+    };
+    const found = (await run(hybridValidators, input, output, ctx)).join(' | ');
+    expect(found).toContain('summary: texto para o aluno com linguagem interna ("validação")');
+  });
 
   it('aceita um plano que cabe na semana', async () => {
     const input = hybridInput();
@@ -1507,6 +1568,41 @@ describe('nutrition.build_plan', () => {
     expect(found).toContain('energia mínima abaixo');
     expect(found).toContain('proteína de 100 g abaixo do mínimo');
     expect(found).toContain('gordura de 30 g abaixo do mínimo');
+  });
+
+  it('recusa linguagem interna de validação, sistema e dado que falta no texto do aluno', async () => {
+    const output = nutritionOutput({
+      summary:
+        'Proponho manter suas cinco refeições, dentro dos limites permitidos. Como não há avaliação visual disponível, a proposta precisa de validação profissional.',
+      guidelines: [
+        'As quantidades são referências para ajuste pelo sistema.',
+        'Queda persistente de desempenho pede revisão profissional.',
+        'Na revisão semanal, ajustamos o plano com você.',
+      ],
+      supplements: [
+        {
+          name: 'Creatina',
+          guidance: 'A porção deve ser validada pelo nutricionista, dentro da metodologia.',
+        },
+        { name: 'Whey', guidance: 'Sem aprovação do nutricionista, sem dados de peso.' },
+      ],
+    });
+    const found = await run(nutritionValidators, nutritionInput(), output, ctx);
+    const text = found.join(' | ');
+    for (const label of [
+      'tom de proposta',
+      'limites permitidos',
+      'avaliação visual',
+      'dado que falta',
+      'validação',
+      'ajuste pelo sistema',
+      'revisão profissional',
+      'metodologia',
+      'aprovação',
+    ]) {
+      expect(text).toContain(`linguagem interna ("${label}")`);
+    }
+    expect(found.filter((v) => v.includes('guidelines.2'))).toEqual([]);
   });
 
   it('macros que não fecham com a energia são recusados', async () => {

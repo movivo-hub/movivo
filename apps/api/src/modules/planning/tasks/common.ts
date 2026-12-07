@@ -68,6 +68,39 @@ export function outputLanguageViolations(output: unknown): Violation[] {
   return stringsOf(output).flatMap(({ path, text }) => languageViolations(text, path));
 }
 
+export const STUDENT_TEXT_RULE =
+  'Todo texto que o aluno lê é o plano final, elaborado pela equipe MOVIVO: escreva com segurança, como orientação já definida, para ele seguir. Nunca fale em validação, aprovação ou revisão de profissional, ajuste pelo sistema, metodologia, limites permitidos, "proposta" ou "proponho", nem em avaliação ou dado que falta.';
+
+const INTERNAL_PATTERNS: readonly { pattern: RegExp; label: string }[] = [
+  { pattern: /\bvalid(acao|acoes|ad[oa]s?|ar)\b/, label: 'validação' },
+  { pattern: /\baprov(acao|acoes|ad[oa]s? pel[oa])\b/, label: 'aprovação' },
+  {
+    pattern:
+      /\brevis(ao|ad[oa]) (profissional|d[oa] (profissional|nutricionista|equipe|treinador))/,
+    label: 'revisão profissional',
+  },
+  { pattern: /\bpelo sistema\b/, label: 'ajuste pelo sistema' },
+  { pattern: /\bmetodologia\b/, label: 'metodologia' },
+  { pattern: /\blimites? (permitid|aceitave)/, label: 'limites permitidos' },
+  { pattern: /\bpropo(nho|mos|nhamos)\b|\bpropostas?\b/, label: 'tom de proposta' },
+  { pattern: /\bavaliacao visual\b/, label: 'avaliação visual' },
+  {
+    pattern:
+      /\b(nao ha|na ausencia d[ae]|sem|faltam?|nao temos)( a| uma)? (avaliacao|avaliacoes|dados|medidas|fotos?)\b/,
+    label: 'dado que falta',
+  },
+];
+
+export function internalLanguageViolations(output: unknown): Violation[] {
+  return stringsOf(output).flatMap(({ path, text }) => {
+    const folded = fold(text);
+    return INTERNAL_PATTERNS.filter(({ pattern }) => pattern.test(folded)).map(({ label }) => ({
+      path,
+      message: `texto para o aluno com linguagem interna ("${label}"): escreva como plano final, já definido pela equipe, sem citar validação, revisão, sistema, metodologia, proposta nem dado que falta`,
+    }));
+  });
+}
+
 export function sliceOf<T extends object = Record<string, unknown>>(
   state: Record<string, unknown>,
   name: string,

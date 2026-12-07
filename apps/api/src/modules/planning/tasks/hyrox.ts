@@ -6,10 +6,12 @@ import { defineAgentTask, type Validator, type Violation } from '../../../core/a
 import { hyroxRules } from '../calc/params';
 import { blockOutputSchema, totalFrequency, type BlockOutput } from './blocks';
 import {
+  internalLanguageViolations,
   outputLanguageViolations,
   weekdayMentionViolations,
   BODY_COMPOSITION_RULE,
   PROFESSIONAL_INSTRUCTION_RULE,
+  STUDENT_TEXT_RULE,
   professionalInstructionSchema,
 } from './common';
 
@@ -138,6 +140,7 @@ export const hyroxValidators: Validator<HyroxInput, BlockOutput>[] = [
         ...output.notes.map((text, i) => ({ path: `notes.${i}`, text })),
       ]),
       ...outputLanguageViolations(output),
+      ...internalLanguageViolations(output),
     ];
   },
 ];
@@ -155,7 +158,8 @@ Regras de montagem:
 5. Cada estação usa UM volume (distância, repetições ou duração). Corridas e estações têm alvo de intensidade claro (zona, ritmo, FC ou PSE). Nas corridas, prefira a zona como alvo. Nunca preencha "paceReference": o ritmo ou a velocidade de referência é calculado pelo sistema a partir do 5 km do aluno.
 6. Marque ao menos uma sessão-chave. notes: como progredir e o que observar. summary: 2 a 3 frases claras, sem prometer tempo de prova e sem citar dias da semana (a agenda é calculada pelo sistema).
 7. ${BODY_COMPOSITION_RULE}
-8. ${PROFESSIONAL_INSTRUCTION_RULE}`,
+8. ${PROFESSIONAL_INSTRUCTION_RULE}
+9. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.`,
   tier: 'REASONING',
   methodology: ['HYROX'],
   state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
