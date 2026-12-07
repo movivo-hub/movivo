@@ -1,5 +1,3 @@
-import PDFDocument from 'pdfkit';
-
 import {
   externalSportName,
   HYROX_STATION_LABELS,
@@ -20,11 +18,6 @@ export const COLOR = {
   musgo: '#5B6B63',
   branco: '#FFFFFF',
 } as const;
-const MARGIN = 48;
-export const FOOTER =
-  'Protocolo da equipe MOVIVO: profissionais de Educação Física (CREF) e Nutrição (CRN), usando IA como ferramenta. ' +
-  'Sentiu dor, mal-estar ou ficou com dúvida? Fale com a gente pelo WhatsApp antes de seguir.';
-
 export const ENERGY_LABELS: Record<string, string> = {
   DEFICIT: 'Déficit moderado de calorias',
   MAINTENANCE: 'Manutenção de calorias',
@@ -49,8 +42,6 @@ export const TECHNIQUE_LABELS: Record<string, string> = {
   CONTROLLED_TEMPO: 'cadência controlada',
   PYRAMID: 'pirâmide',
 };
-
-type Doc = PDFKit.PDFDocument;
 
 export const PLAN_PDF_KINDS = { treino: 'training', alimentacao: 'nutrition' } as const;
 export type PlanPdfKind = keyof typeof PLAN_PDF_KINDS;
@@ -148,95 +139,4 @@ export function sessionLines(session: PlanSession): string[] {
   return [
     `${externalSportName(content.sport, content.label)}: ${content.plannedMinutes} min, esforço ~${content.plannedRpe}/10. Você já pratica; o plano se organiza em volta.`,
   ];
-}
-
-export function render(title: string, build: (doc: Doc) => void): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({
-      size: 'A4',
-      margins: { top: MARGIN, bottom: MARGIN + 24, left: MARGIN, right: MARGIN },
-      bufferPages: true,
-      info: { Title: `MOVIVO: ${title}`, Author: 'MOVIVO' },
-    });
-    const chunks: Buffer[] = [];
-    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
-    header(doc, title);
-    build(doc);
-    footers(doc);
-    doc.end();
-  });
-}
-
-function header(doc: Doc, title: string): void {
-  const width = doc.page.width;
-  doc.rect(0, 0, width, 96).fill(COLOR.petroleo);
-  doc.fillColor(COLOR.branco).font('Helvetica-Bold').fontSize(24).text('MOVIVO', MARGIN, 30);
-  doc.fillColor(COLOR.pulso).font('Helvetica').fontSize(10).text('move your potential', MARGIN, 60);
-  doc
-    .fillColor(COLOR.branco)
-    .font('Helvetica-Bold')
-    .fontSize(14)
-    .text(title, MARGIN, 40, { width: width - MARGIN * 2, align: 'right' });
-  doc.x = MARGIN;
-  doc.y = 124;
-}
-
-function footers(doc: Doc): void {
-  const range = doc.bufferedPageRange();
-  for (let i = range.start; i < range.start + range.count; i += 1) {
-    doc.switchToPage(i);
-    const bottom = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    const y = doc.page.height - MARGIN;
-    doc
-      .fillColor(COLOR.musgo)
-      .font('Helvetica')
-      .fontSize(7.5)
-      .text(FOOTER, MARGIN, y - 10, { width: doc.page.width - MARGIN * 2 - 40 })
-      .text(`${i + 1}/${range.count}`, doc.page.width - MARGIN - 30, y - 10, {
-        width: 30,
-        align: 'right',
-      });
-    doc.page.margins.bottom = bottom;
-  }
-}
-
-export function heading(doc: Doc, text: string): void {
-  if (doc.y > doc.page.height - 160) doc.addPage();
-  doc.moveDown(0.8);
-  doc.fillColor(COLOR.grafite).font('Helvetica-Bold').fontSize(14).text(pdfText(text), MARGIN);
-  const y = doc.y + 2;
-  doc
-    .moveTo(MARGIN, y)
-    .lineTo(MARGIN + 36, y)
-    .lineWidth(2)
-    .strokeColor(COLOR.pulso)
-    .stroke();
-  doc.moveDown(0.6);
-}
-
-export function paragraph(doc: Doc, text: string, color: string = COLOR.grafite, size = 10): void {
-  doc
-    .fillColor(color)
-    .font('Helvetica')
-    .fontSize(size)
-    .text(pdfText(text), MARGIN, doc.y, {
-      width: doc.page.width - MARGIN * 2,
-      lineGap: 2,
-    });
-}
-
-export function bullets(doc: Doc, items: readonly string[], size = 10): void {
-  for (const item of items) {
-    doc
-      .fillColor(COLOR.grafite)
-      .font('Helvetica')
-      .fontSize(size)
-      .text(`•  ${pdfText(item)}`, MARGIN + 8, doc.y, {
-        width: doc.page.width - MARGIN * 2 - 8,
-        lineGap: 2,
-      });
-  }
 }

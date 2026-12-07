@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { WeekMetrics } from '@movivo/shared';
 
+import type { TenantTransaction } from '../../core/database/tenant-database.service';
 import { languageViolations } from '../planning/tasks/common';
 import {
   formatDuration,
-  monthlyReportPdf,
+  loadMonthlyReport,
   previousMonth,
   raceEstimate,
   reportMessage,
@@ -48,7 +49,7 @@ describe('relatório mensal', () => {
     expect(formatDuration(3_725)).toBe('1h02min05s');
   });
 
-  it('compara só com o próprio mês anterior, sem promessa nem culpa, e gera o PDF', async () => {
+  it('compara só com o próprio mês anterior, sem promessa nem culpa', () => {
     const report = summarize(
       '2026-10',
       'Ana',
@@ -77,7 +78,42 @@ describe('relatório mensal', () => {
     expect(text).toContain('6 de 8 sessões (75%)');
     expect(text).toContain('no mês anterior foram 50%');
     expect(languageViolations(text, 'mensagem')).toEqual([]);
-    const pdf = await monthlyReportPdf(report);
-    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(text).not.toContain('—');
+  });
+
+  it('carrega o mês com o nome completo do aluno', async () => {
+    let queue: unknown[][] = [...Array.from({ length: 12 }, () => []), [{ name: 'Ana Souza' }]];
+    const query = () => {
+      const rows = queue.shift() ?? [];
+      const chain: object = new Proxy(
+        {},
+        {
+          get: (_target, prop) =>
+            prop === 'then' ? (resolve: (value: unknown) => unknown) => resolve(rows) : () => chain,
+        },
+      );
+      return chain;
+    };
+    const report = await loadMonthlyReport(
+      { select: query } as unknown as TenantTransaction,
+      'u1',
+      '2026-11',
+    );
+    expect(report?.fullName).toBe('Ana Souza');
+    expect(report?.firstName).toBe('Ana');
+    expect(report?.weeks.map((w) => w.weekStart)).toEqual([
+      '2026-11-02',
+      '2026-11-09',
+      '2026-11-16',
+      '2026-11-23',
+      '2026-11-30',
+    ]);
+    queue = [];
+    const unnamed = await loadMonthlyReport(
+      { select: query } as unknown as TenantTransaction,
+      'u1',
+      '2026-11',
+    );
+    expect(unnamed?.fullName).toBeNull();
   });
 });

@@ -14,11 +14,16 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 
 import { AppConfigService } from '../../core/config';
 import { AccessLinkService } from '../../core/database/access-link.service';
+import { HealthCipherService } from '../../core/database/health-cipher.service';
+import { HealthConsentService } from '../../core/database/health-consent.service';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import type { WhatsappOutboundJob } from '../jobs/whatsapp-outbound.contract';
-import { loadMonthlyReport, monthlyReportPdf, reportMessage } from './monthly-report';
+import { addDays } from '../planning/calc/week-planner';
+import { loadMonthlyReport, reportMessage } from './monthly-report';
+import { monthlyReportPdf } from './monthly-report-pdf';
+import { loadPhotoPairs } from './progress-photos';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const LINK_TTL_MS = 30 * 86_400_000;
@@ -64,6 +69,8 @@ export class MonthlyReportController {
   constructor(
     private readonly db: TenantDatabase,
     private readonly accessLinks: AccessLinkService,
+    private readonly cipher: HealthCipherService,
+    private readonly healthConsent: HealthConsentService,
   ) {}
 
   @Get('by-token/:token/:month')
@@ -81,7 +88,13 @@ export class MonthlyReportController {
       loadMonthlyReport(tx, verified.userId, month),
     );
     if (!report) throw new NotFoundException();
-    return new StreamableFile(await monthlyReportPdf(report), {
+    const lastWeek = report.weeks.at(-1)?.weekStart ?? `${month}-01`;
+    const photos = await loadPhotoPairs(
+      { db: this.db, cipher: this.cipher, healthConsent: this.healthConsent },
+      verified.userId,
+      addDays(lastWeek, 6),
+    );
+    return new StreamableFile(await monthlyReportPdf(report, photos), {
       type: 'application/pdf',
       disposition: `inline; filename="MOVIVO-relatorio-${month}.pdf"`,
     });

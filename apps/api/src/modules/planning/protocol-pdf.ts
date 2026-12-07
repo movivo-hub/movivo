@@ -54,7 +54,7 @@ import {
 const FONTS_DIR = join(__dirname, '../../../assets/fonts');
 const BRAND_DIR = join(__dirname, '../../../assets/brand');
 
-const COLOR = {
+export const COLOR = {
   ...BRAND,
   coralTenue: '#FFF0EC',
   coralBorda: '#FFC3B1',
@@ -64,7 +64,7 @@ const COLOR = {
 
 const PAGE_WIDTH_PT = 595.28;
 const MARGIN = { left: 40, top: 40, right: 40, bottom: 56 };
-const CONTENT_WIDTH = PAGE_WIDTH_PT - MARGIN.left - MARGIN.right;
+export const CONTENT_WIDTH = PAGE_WIDTH_PT - MARGIN.left - MARGIN.right;
 
 const LOAD_LABELS: Record<StrengthExercise['loadStrategy'], string> = {
   BODYWEIGHT: 'Peso corporal',
@@ -110,7 +110,7 @@ function pngDataUri(filename: string): string {
 }
 
 const t = (text: string) => pdfText(text);
-const br = (iso: string) => iso.split('-').reverse().join('/');
+export const br = (iso: string) => iso.split('-').reverse().join('/');
 
 function endDate(startsOn: string, weeks: number): string {
   const date = new Date(`${startsOn}T00:00:00Z`);
@@ -118,7 +118,7 @@ function endDate(startsOn: string, weeks: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function infoRow(label: string, value: string, mono = false): Content {
+export function infoRow(label: string, value: string, mono = false): Content {
   return {
     columns: [
       { text: `${label}:`, bold: true, width: '*' },
@@ -130,7 +130,7 @@ function infoRow(label: string, value: string, mono = false): Content {
   };
 }
 
-function infoGrid(left: Content[], right: Content[]): Content {
+export function infoGrid(left: Content[], right: Content[]): Content {
   return {
     columns: [
       { width: '*', stack: left },
@@ -203,7 +203,7 @@ function closing(): Content[] {
   ];
 }
 
-async function build(content: Content[], docTitle: string): Promise<Buffer> {
+export async function build(content: Content[], docTitle: string): Promise<Buffer> {
   ensureFontsRegistered();
   const definition: TDocumentDefinitions = {
     info: { title: `MOVIVO: ${docTitle}`, author: 'MOVIVO' },
@@ -821,7 +821,7 @@ const OPTION_LABELS = ['A', 'B', 'C'];
 const MENU_WIDTHS: Table['widths'] = ['*', 96, 52];
 const CARD_WIDTH = (CONTENT_WIDTH - 10 - 4 * 14) / 2;
 
-const caps = (text: string, color: string = COLOR.musgo): Content => ({
+export const caps = (text: string, color: string = COLOR.musgo): Content => ({
   text: text.toUpperCase(),
   font: 'JetBrainsMono',
   fontSize: 7.5,
@@ -830,7 +830,7 @@ const caps = (text: string, color: string = COLOR.musgo): Content => ({
   color,
 });
 
-function sectionTitle(text: string, hint?: string, top = 22): Content[] {
+export function sectionTitle(text: string, hint?: string, top = 22): Content[] {
   return [
     { text, style: 'h2', margin: [0, top, 0, 3] },
     {
@@ -1391,7 +1391,7 @@ function mealTable(meal: NutritionPlanStructure['meals'][number]): Content {
   };
 }
 
-function guidelinesTable(guidelines: readonly string[]): Content {
+export function guidelinesTable(guidelines: readonly string[]): Content {
   return {
     table: {
       widths: [22, '*'],
