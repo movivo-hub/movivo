@@ -10,7 +10,6 @@ import {
 } from '../../core/database/schema';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
-import { bullets, COLOR, heading, paragraph, render } from '../planning/plan-pdf';
 import { collectWeeks } from './review-data';
 
 const MONTHS = [
@@ -39,13 +38,15 @@ const RACES = [
 
 export interface RaceEstimate {
   basedOn: { date: string; meters: number; seconds: number };
-  races: { label: string; seconds: number }[];
+  races: { label: string; meters: number; seconds: number }[];
 }
 
 export interface MonthlyReport {
   month: string;
   label: string;
   firstName: string | null;
+  fullName: string | null;
+  weeks: WeekMetrics[];
   sessions: { planned: number; done: number; keyPlanned: number; keyDone: number };
   previousRate: number | null;
   checkIns: { answered: number; avgEnergy: number | null; avgSleep: number | null };
@@ -90,6 +91,7 @@ export function raceEstimate(
   const races = RACES.filter((race) => race.meters / best.meters <= MAX_EXTRAPOLATION).map(
     (race) => ({
       label: race.label,
+      meters: race.meters,
       seconds: Math.round(best.seconds * (race.meters / best.meters) ** RIEGEL_EXPONENT),
     }),
   );
@@ -107,7 +109,7 @@ export function formatDuration(seconds: number): string {
 
 export function summarize(
   month: string,
-  firstName: string | null,
+  name: string | null,
   weeks: readonly WeekMetrics[],
   previous: readonly WeekMetrics[],
   runs: readonly { date: string; meters: number; seconds: number }[],
@@ -122,7 +124,9 @@ export function summarize(
   return {
     month,
     label: monthLabel(month),
-    firstName,
+    firstName: name?.trim().split(/\s+/)[0] || null,
+    fullName: name?.trim() || null,
+    weeks: [...weeks],
     sessions: {
       planned: sum(weeks, 'planned'),
       done: sum(weeks, 'done'),
@@ -192,7 +196,7 @@ export async function loadMonthlyReport(
   const [user] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId));
   return summarize(
     month,
-    user?.name?.trim().split(/\s+/)[0] ?? null,
+    user?.name ?? null,
     weeks,
     previous,
     runs,
@@ -200,7 +204,7 @@ export async function loadMonthlyReport(
   );
 }
 
-const percent = (value: number | null) => (value === null ? '—' : `${Math.round(value * 100)}%`);
+const percent = (value: number | null) => (value === null ? '-' : `${Math.round(value * 100)}%`);
 
 export function reportMessage(report: MonthlyReport): string {
   const { sessions } = report;
@@ -217,72 +221,4 @@ export function reportMessage(report: MonthlyReport): string {
   ];
   if (report.focus[0]) lines.push(`Para o próximo mês, o foco sugerido é: ${report.focus[0]}`);
   return `${lines.join('\n---\n')}\n---\nO PDF com os detalhes vai logo abaixo. Qualquer dúvida, é só responder por aqui.`;
-}
-
-export function monthlyReportPdf(report: MonthlyReport): Promise<Buffer> {
-  return render(`Relatório de ${report.label}`, (doc) => {
-    const { sessions } = report;
-    paragraph(
-      doc,
-      `${report.firstName ? `${report.firstName}, este` : 'Este'} é o seu mês na MOVIVO. A comparação é sempre com você mesmo: somos melhores do que éramos ontem.`,
-      COLOR.musgo,
-      10,
-    );
-    heading(doc, 'Consistência');
-    bullets(doc, [
-      sessions.planned > 0
-        ? `Sessões concluídas: ${sessions.done} de ${sessions.planned} (${percent(rate(sessions.done, sessions.planned))}).`
-        : 'Nenhuma sessão agendada no mês.',
-      ...(sessions.keyPlanned > 0
-        ? [`Sessões-chave: ${sessions.keyDone} de ${sessions.keyPlanned}.`]
-        : []),
-      ...(report.previousRate !== null
-        ? [`No mês anterior: ${percent(report.previousRate)} das sessões.`]
-        : []),
-    ]);
-    heading(doc, 'Como você se sentiu');
-    bullets(
-      doc,
-      report.checkIns.answered > 0
-        ? [
-            `Check-ins respondidos: ${report.checkIns.answered}.`,
-            ...(report.checkIns.avgEnergy !== null
-              ? [`Energia média: ${String(report.checkIns.avgEnergy).replace('.', ',')} de 5.`]
-              : []),
-            ...(report.checkIns.avgSleep !== null
-              ? [`Sono médio: ${String(report.checkIns.avgSleep).replace('.', ',')} de 5.`]
-              : []),
-          ]
-        : ['Nenhum check-in respondido no mês. Eles ajudam a ajustar a semana ao seu momento.'],
-    );
-    if (report.weight) {
-      heading(doc, 'Peso');
-      const delta = Math.round((report.weight.last - report.weight.first) * 10) / 10;
-      paragraph(
-        doc,
-        `De ${String(report.weight.first).replace('.', ',')} kg para ${String(report.weight.last).replace('.', ',')} kg (${delta >= 0 ? '+' : ''}${String(delta).replace('.', ',')} kg). O peso varia de semana para semana; o que importa é a tendência ao longo dos meses.`,
-      );
-    }
-    if (report.race) {
-      heading(doc, 'Estimativa de ritmo de prova');
-      const base = report.race.basedOn;
-      paragraph(
-        doc,
-        `A partir do seu melhor treino do mês (${String(Math.round(base.meters / 100) / 10).replace('.', ',')} km em ${formatDuration(base.seconds)}), pela fórmula de Riegel. É uma referência de ritmo para conversar com o seu treinador, não uma meta nem uma promessa.`,
-        COLOR.musgo,
-        9.5,
-      );
-      bullets(
-        doc,
-        report.race.races.map((r) => `${r.label}: cerca de ${formatDuration(r.seconds)}`),
-      );
-    }
-    heading(doc, 'Foco para o próximo mês');
-    bullets(
-      doc,
-      report.focus.length > 0
-        ? report.focus
-        : ['Manter a rotina que está funcionando e responder aos check-ins da semana.'],
-    );
-  });
 }

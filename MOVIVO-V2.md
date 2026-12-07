@@ -52,11 +52,11 @@ Diferença para a v1: a v1 entregava protocolos de força e um chat; a v2 é um 
 
 Monorepo pnpm + Turborepo:
 
-| Pacote            | Stack                                                                  | Papel                                                                                                          |
-| ----------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `apps/api`        | NestJS, Drizzle, Postgres 17 (RLS FORCE), Redis + BullMQ, pino, pdfkit | Domínio, agentes, filas, WhatsApp (EvolutionAPI), pagamentos (Asaas)                                           |
-| `apps/web`        | Next.js, React, Tailwind                                               | Páginas do aluno (links mágicos) e painel; BFF em `/api/dashboard/control/[...path]` com allowlist de POST/PUT |
-| `packages/shared` | Zod                                                                    | Contratos únicos API ↔ web (rebuild com `pnpm --filter @movivo/shared run build`)                              |
+| Pacote            | Stack                                                                   | Papel                                                                                                          |
+| ----------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `apps/api`        | NestJS, Drizzle, Postgres 17 (RLS FORCE), Redis + BullMQ, pino, pdfmake | Domínio, agentes, filas, WhatsApp (EvolutionAPI), pagamentos (Asaas)                                           |
+| `apps/web`        | Next.js, React, Tailwind                                                | Páginas do aluno (links mágicos) e painel; BFF em `/api/dashboard/control/[...path]` com allowlist de POST/PUT |
+| `packages/shared` | Zod                                                                     | Contratos únicos API ↔ web (rebuild com `pnpm --filter @movivo/shared run build`)                              |
 
 Peças centrais (`apps/api/src`):
 
@@ -86,7 +86,7 @@ Concluídos no código: fundação e CI (M0); contratos, tabelas v2, RLS e outbo
 | Caso resolvido regera o plano         | `exceptions.service` grava `ExceptionResolved`; `planning/plan-generation.worker.ts` gera o plano quando um caso SAFETY/DECISION_FAILURE é resolvido                                                                                | PAR-Q aprovado nunca gerava plano (o único gatilho era o onboarding)                                |
 | Aprovar plano na fila publica e envia | `planning/plan-approval.handler.ts` (DecisionMade por STAFF → ativa rascunho, agenda, envia); `plan-delivery.service.ts`                                                                                                            | Com autonomia "encaminhar à equipe", o plano ficava em rascunho para sempre                         |
 | Revisão completa do protocolo         | `planning/protocol-review.service.ts`; rotas `GET/PUT exceptions/:id/protocol`, `POST exceptions/:id/request-adjustment`; ajuste refeito por `PlanGenerationService.adjustFromCase`; web `components/dashboard/protocol-review.tsx` | O profissional precisa ver, editar à mão e pedir ajuste antes de aprovar                            |
-| PDFs de treino e alimentação          | `planning/plan-pdf.ts` (pdfkit, cores da marca), rota `GET plans/by-token/:token/pdf/(treino\|alimentacao)`; enviados como documento pelo WhatsApp                                                                                  | O aluno recebe o plano em PDF além do link; URL em vez de base64 mantém dado de saúde fora do Redis |
+| PDFs de treino e alimentação          | `planning/protocol-pdf.ts` (pdfmake, cores da marca), rota `GET plans/by-token/:token/pdf/(treino\|alimentacao)`; enviados como documento pelo WhatsApp                                                                             | O aluno recebe o plano em PDF além do link; URL em vez de base64 mantém dado de saúde fora do Redis |
 | Tela de sucesso                       | "Treinador MOVIVO", menção à revisão pelos profissionais, convite CLUB                                                                                                                                                              | Pedido de produto                                                                                   |
 
 ### 4.3 Fase 2 — conselho de agentes
