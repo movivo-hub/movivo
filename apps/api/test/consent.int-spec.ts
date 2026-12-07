@@ -240,6 +240,9 @@ describe('CONSENT — prova de consentimento LGPD (US-1.2)', () => {
     await expect(
       service.grantForUser(userId, 'BODY_PHOTOS', 'consent-body-photos-2026-10-v1', ORIGIN),
     ).rejects.toThrow(/desatualizada/);
+    await expect(
+      service.grantForUser(userId, 'BODY_PHOTOS', 'consent-body-photos-2026-12-v2', ORIGIN),
+    ).rejects.toThrow(/desatualizada/);
 
     await service.grantForUser(userId, 'BODY_PHOTOS', CONSENT_TEXTS.BODY_PHOTOS.version, ORIGIN);
     const [granted] = await adminClient<
