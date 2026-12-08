@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  applyCheckoutCoupon,
   formatBRL,
   getCheckoutSummary,
   manageSubscription,
+  selectCheckoutPlan,
   startCheckoutPayment,
 } from './subscription-api';
 
@@ -64,5 +66,39 @@ describe('manageSubscription', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(manageSubscription('u1', 'cancel')).resolves.toEqual({ status: 'CANCELED' });
     expect((fetchMock.mock.calls[0] as [string])[0]).toContain('/subscription/u1/cancel');
+  });
+});
+
+describe('cupom e plano no checkout', () => {
+  function bodyOf(fetchMock: ReturnType<typeof mockFetch>) {
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    return { url, body: JSON.parse(String(init.body)) as unknown };
+  }
+
+  it('aplica o cupom junto com o plano escolhido na tela', async () => {
+    const fetchMock = mockFetch(200, { plan: 'ANNUAL' });
+    vi.stubGlobal('fetch', fetchMock);
+    await applyCheckoutCoupon('tok', 'MOVIVO5', 'ANNUAL');
+    expect(bodyOf(fetchMock)).toEqual({
+      url: expect.stringContaining('/subscription/checkout/tok/coupon'),
+      body: { code: 'MOVIVO5', plan: 'ANNUAL' },
+    });
+  });
+
+  it('sem plano envia só o código', async () => {
+    const fetchMock = mockFetch(200, { plan: 'MONTHLY' });
+    vi.stubGlobal('fetch', fetchMock);
+    await applyCheckoutCoupon('tok', 'MOVIVO5');
+    expect(bodyOf(fetchMock).body).toEqual({ code: 'MOVIVO5' });
+  });
+
+  it('troca o plano pelo token opaco', async () => {
+    const fetchMock = mockFetch(200, { plan: 'QUARTERLY' });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(selectCheckoutPlan('tok/x', 'QUARTERLY')).resolves.toEqual({ plan: 'QUARTERLY' });
+    expect(bodyOf(fetchMock)).toEqual({
+      url: expect.stringContaining('/subscription/checkout/tok%2Fx/plan'),
+      body: { plan: 'QUARTERLY' },
+    });
   });
 });

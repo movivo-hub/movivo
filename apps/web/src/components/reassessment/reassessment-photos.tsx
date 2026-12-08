@@ -37,9 +37,9 @@ function PrivacyNote() {
     <div className="flex items-start gap-3 rounded-xl border border-petroleo/20 bg-accent/60 px-4 py-3">
       <ScanEye aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-petroleo" />
       <p className="text-label text-foreground">
-        <strong className="font-semibold">Ninguém vê as suas fotos.</strong> A análise é feita por
-        inteligência artificial com visão computacional, e os profissionais recebem só o resultado
-        em texto, nunca a imagem.
+        <strong className="font-semibold">Ninguém da equipe vê as suas fotos.</strong> A análise é
+        feita por inteligência artificial com visão computacional, e os profissionais recebem só o
+        resultado em texto, nunca a imagem. Só você vê as fotos, no seu relatório mensal.
       </p>
     </div>
   );

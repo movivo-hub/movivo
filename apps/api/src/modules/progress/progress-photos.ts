@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 
-import type { PhotoAngle } from '@movivo/shared';
+import { CONSENT_TEXTS, type PhotoAngle } from '@movivo/shared';
 
 import type { HealthCipherService } from '../../core/database/health-cipher.service';
 import type { HealthConsentService } from '../../core/database/health-consent.service';
@@ -50,6 +50,7 @@ export async function loadPhotoPairs(
         and(
           eq(consents.userId, userId),
           eq(consents.consentType, 'BODY_PHOTOS'),
+          eq(consents.version, CONSENT_TEXTS.BODY_PHOTOS.version),
           eq(consents.accepted, true),
           isNull(consents.revokedAt),
         ),

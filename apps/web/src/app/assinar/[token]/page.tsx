@@ -13,7 +13,7 @@ export default async function AssinarPage({ params }: { params: Promise<{ token:
   const { token } = await params;
 
   return (
-    <SubscriptionFrame>
+    <SubscriptionFrame showCredential={false}>
       <PlanSelector token={token} />
     </SubscriptionFrame>
   );

@@ -109,6 +109,9 @@ export const createCheckoutSchema = z.discriminatedUnion('method', [
 ]);
 export type CreateCheckoutBody = z.infer<typeof createCheckoutSchema>;
 
+export const selectCheckoutPlanSchema = z.object({ plan: subscriptionPlanIdSchema });
+export type SelectCheckoutPlanBody = z.infer<typeof selectCheckoutPlanSchema>;
+
 export const appliedCouponSchema = z.object({
   code: z.string(),
   appliesTo: z.enum(['FULL_CONTRACT', 'FIRST_CHARGE']),

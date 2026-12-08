@@ -12,10 +12,12 @@ export function SubscriptionFrame({
   children,
   secureLabel = 'Ambiente seguro',
   footerLead = 'Pagamento processado com segurança pelo Asaas.',
+  showCredential = true,
 }: {
   children: ReactNode;
   secureLabel?: string;
   footerLead?: string;
+  showCredential?: boolean;
 }) {
   return (
     <div className={`protocolo-light ${landingFontVariables} ${styles.shell}`}>
@@ -43,7 +45,9 @@ export function SubscriptionFrame({
           {LEGAL_LINKS.terms ? <a href={LEGAL_LINKS.terms}>Termos</a> : null}
           {LEGAL_LINKS.privacy ? <a href={LEGAL_LINKS.privacy}>Privacidade</a> : null}
         </nav>
-        <p>Orientação supervisionada por profissional de Educação Física registrado no CREF.</p>
+        {showCredential ? (
+          <p>Orientação supervisionada por profissional de Educação Física registrado no CREF.</p>
+        ) : null}
       </footer>
     </div>
   );

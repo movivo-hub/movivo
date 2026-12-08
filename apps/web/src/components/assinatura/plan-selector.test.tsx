@@ -1,13 +1,18 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getCheckoutSummary = vi.fn();
 const startCheckoutPayment = vi.fn();
+const selectCheckoutPlan = vi.fn();
+const applyCheckoutCoupon = vi.fn();
 
 vi.mock('@/lib/subscription-api', () => ({
   getCheckoutSummary: (...args: unknown[]) => getCheckoutSummary(...args),
   startCheckoutPayment: (...args: unknown[]) => startCheckoutPayment(...args),
+  selectCheckoutPlan: (...args: unknown[]) => selectCheckoutPlan(...args),
+  applyCheckoutCoupon: (...args: unknown[]) => applyCheckoutCoupon(...args),
+  removeCheckoutCoupon: vi.fn(),
   formatBRL: (cents: number) => `R$ ${(cents / 100).toFixed(2)}`,
 }));
 
@@ -16,9 +21,10 @@ vi.mock('@/lib/landing/site', () => ({
 }));
 
 import { PlanSelector } from './plan-selector';
+import { OFFER_INCLUDES } from '@/lib/landing/pricing';
 import { LEGAL_LINKS } from '@/lib/landing/site';
 
-const SEAL = 'Treinos feitos para você. Tecnologia que potencializa. Ciência que orienta.';
+const SEAL = 'Desta vez, o plano acompanha você.';
 const HOSTED_URL = 'https://sandbox.asaas.com/000/checkoutSession/show/chk_1';
 
 const SUMMARY = {
@@ -81,6 +87,15 @@ function comingBack(value: 'sucesso' | 'cancelado' | 'expirado') {
 }
 
 describe('checkout MOVIVO — tela única', () => {
+  it('lista tudo que está incluso no plano, igual à landing page, numa coluna só', async () => {
+    render(<PlanSelector token="opaque" />);
+    const list = await screen.findByRole('list', { name: 'Benefícios incluídos' });
+    const items = within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent?.trim());
+    expect(items).toEqual(OFFER_INCLUDES.map((item) => item.title));
+  });
+
   it('mostra o selo da marca e só os dois meios reais, sem campos de cartão', async () => {
     render(<PlanSelector token="opaque" />);
     expect(await screen.findByRole('heading', TITLE)).toBeVisible();
@@ -123,6 +138,197 @@ describe('checkout MOVIVO — tela única', () => {
     render(<PlanSelector token="opaque" />);
     await screen.findByRole('heading', TITLE);
     expect(screen.getByRole('button', { name: 'Continuar para o pagamento seguro' })).toBeEnabled();
+  });
+
+  describe('cupom no pagamento seguro', () => {
+    const BLACK = {
+      code: 'BLACK15',
+      appliesTo: 'FULL_CONTRACT' as const,
+      description: '15% de desconto em todas as cobranças do plano',
+      listChargeCents: 81480,
+      discountCents: 12222,
+    };
+    const deferred = () => {
+      let resolve: (value: unknown) => void = () => undefined;
+      let reject: (reason: unknown) => void = () => undefined;
+      const promise = new Promise((ok, fail) => {
+        resolve = ok;
+        reject = fail;
+      });
+      return { promise, resolve, reject };
+    };
+
+    beforeEach(() => {
+      selectCheckoutPlan.mockReset();
+      applyCheckoutCoupon.mockReset();
+    });
+
+    it('o campo fica sempre aberto entre a forma de pagamento e os seus dados', async () => {
+      render(<PlanSelector token="opaque" />);
+      await screen.findByRole('heading', TITLE);
+      const field = screen.getByLabelText('Cupom de desconto');
+      expect(field).toHaveAttribute('placeholder', 'Ex.: MOVIVO5');
+      const payment = screen.getByRole('heading', { name: 'Pagamento seguro' }).closest('section');
+      expect(payment).toContainElement(field);
+      const methods = screen.getByRole('group', { name: 'Forma de pagamento' });
+      const data = screen.getByText('Seus dados');
+      expect(
+        methods.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(field.compareDocumentPosition(data) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('aplicar o cupom atualiza todos os valores da tela', async () => {
+      const user = userEvent.setup();
+      applyCheckoutCoupon.mockResolvedValueOnce({
+        ...SUMMARY,
+        monthlyCents: 5772,
+        totalCents: 69258,
+        coupon: BLACK,
+      });
+      render(<PlanSelector token="opaque" />);
+      await screen.findByRole('heading', TITLE);
+      await user.type(screen.getByLabelText('Cupom de desconto'), 'black15');
+      await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+
+      expect(applyCheckoutCoupon).toHaveBeenCalledWith('opaque', 'BLACK15', 'ANNUAL');
+      expect(await screen.findByText('Cupom BLACK15 aplicado')).toBeVisible();
+      expect(screen.getByText('R$ 57.72')).toBeVisible();
+      expect(screen.getByText('R$ 692.58')).toBeVisible();
+      expect(screen.getByText(/Valor total de R\$ 692\.58/)).toBeVisible();
+      expect(screen.getByText('Até 12x no cartão · total R$ 692.58')).toBeVisible();
+      await user.click(screen.getByRole('button', { name: /Pix à vista/ }));
+      expect(screen.getByText('R$ 692.58 à vista')).toBeVisible();
+      expect(screen.getByText(/Você pagará R\$ 692\.58/)).toBeVisible();
+      expect(screen.getByText('Cobrança única de R$ 692.58')).toBeVisible();
+    });
+
+    it('trocar de plano com cupom recalcula o valor no servidor', async () => {
+      const user = userEvent.setup();
+      getCheckoutSummary.mockResolvedValueOnce({ ...SUMMARY, totalCents: 69258, coupon: BLACK });
+      selectCheckoutPlan.mockResolvedValueOnce({
+        ...SUMMARY,
+        plan: 'SEMIANNUAL',
+        label: 'Semestral',
+        monthlyCents: 6112,
+        totalCents: 36669,
+        months: 6,
+        maxInstallments: 6,
+        coupon: { ...BLACK, listChargeCents: 43140, discountCents: 6471 },
+      });
+      render(<PlanSelector token="opaque" />);
+      await screen.findByRole('heading', TITLE);
+      await user.click(screen.getByRole('radio', { name: /Semestral/ }));
+
+      expect(selectCheckoutPlan).toHaveBeenCalledWith('opaque', 'SEMIANNUAL');
+      expect(await screen.findByText('Até 6x no cartão · total R$ 366.69')).toBeVisible();
+      expect(screen.getByText('R$ 61.12')).toBeVisible();
+      expect(screen.getByText('Cupom BLACK15 aplicado')).toBeVisible();
+    });
+
+    it('cupom que não vale para o novo plano sai do valor com aviso', async () => {
+      const user = userEvent.setup();
+      getCheckoutSummary.mockResolvedValueOnce({ ...SUMMARY, totalCents: 69258, coupon: BLACK });
+      selectCheckoutPlan.mockResolvedValueOnce({
+        ...SUMMARY,
+        plan: 'MONTHLY',
+        label: 'Mensal',
+        monthlyCents: 7990,
+        totalCents: 7990,
+        months: 1,
+        maxInstallments: 1,
+        coupon: null,
+      });
+      render(<PlanSelector token="opaque" />);
+      await screen.findByRole('heading', TITLE);
+      await user.click(screen.getByRole('radio', { name: /Mensal/ }));
+
+      expect(
+        await screen.findByText('O cupom BLACK15 não vale para o plano Mensal e saiu do valor.'),
+      ).toBeVisible();
+      expect(screen.getByLabelText('Cupom de desconto')).toBeVisible();
+    });
+
+    it('falha ao recalcular o plano mostra o erro e libera a tela', async () => {
+      const user = userEvent.setup();
+      getCheckoutSummary.mockResolvedValueOnce({ ...SUMMARY, totalCents: 69258, coupon: BLACK });
+      selectCheckoutPlan.mockRejectedValueOnce(new Error('falhou'));
+      render(<PlanSelector token="opaque" />);
+      await screen.findByRole('heading', TITLE);
+      await user.click(screen.getByRole('radio', { name: /Trimestral/ }));
+
+      expect(
+        await screen.findByText('Não foi possível atualizar o valor com o cupom. Tente de novo.'),
+      ).toBeVisible();
+      expect(
+        screen.getByRole('button', { name: 'Continuar para o pagamento seguro' }),
+      ).toBeEnabled();
+    });
+
+    it('respostas fora de ordem não sobrescrevem o plano mais recente', async () => {
+      const user = userEvent.setup();
+      getCheckoutSummary.mockResolvedValueOnce({ ...SUMMARY, totalCents: 69258, coupon: BLACK });
+      const slowOk = deferred();
+      const slowFail = deferred();
+      selectCheckoutPlan
+        .mockReturnValueOnce(slowOk.promise)
+        .mockReturnValueOnce(slowFail.promise)
+        .mockResolvedValueOnce({
+          ...SUMMARY,
+          plan: 'SEMIANNUAL',
+          label: 'Semestral',
+          monthlyCents: 6112,
+          totalCents: 36669,
+          months: 6,
+          maxInstallments: 6,
+          coupon: { ...BLACK, listChargeCents: 43140, discountCents: 6471 },
+        });
+      render(<PlanSelector token="opaque" />);
+      await screen.findByRole('heading', TITLE);
+      await user.click(screen.getByRole('radio', { name: /Trimestral/ }));
+      await user.click(screen.getByRole('radio', { name: /Mensal/ }));
+      await user.click(screen.getByRole('radio', { name: /Semestral/ }));
+      expect(await screen.findByText('Até 6x no cartão · total R$ 366.69')).toBeVisible();
+
+      await act(async () => {
+        slowOk.resolve({ ...SUMMARY, plan: 'QUARTERLY', label: 'Trimestral', coupon: BLACK });
+        slowFail.reject(new Error('falhou'));
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Até 6x no cartão · total R$ 366.69')).toBeVisible();
+      expect(
+        screen.queryByText('Não foi possível atualizar o valor com o cupom. Tente de novo.'),
+      ).toBeNull();
+    });
+
+    it('cupom só na primeira cobrança do mensal explica o valor dos meses seguintes', async () => {
+      const user = userEvent.setup();
+      getCheckoutSummary.mockResolvedValueOnce({
+        ...SUMMARY,
+        plan: 'MONTHLY',
+        label: 'Mensal',
+        monthlyCents: 6792,
+        totalCents: 6792,
+        months: 1,
+        maxInstallments: 1,
+        coupon: {
+          code: 'MOVIVO15',
+          appliesTo: 'FIRST_CHARGE',
+          description: '15% de desconto só na primeira cobrança',
+          listChargeCents: 7990,
+          discountCents: 1198,
+        },
+      });
+      render(<PlanSelector token="opaque" />);
+      await screen.findByRole('heading', TITLE);
+      expect(screen.getByText('R$ 67.92 no 1º mês, depois R$ 79.90 mensal')).toBeVisible();
+      expect(
+        screen.getByText('R$ 67.92 no primeiro mês, depois R$ 79.90 por mês, até o cancelamento'),
+      ).toBeVisible();
+      expect(screen.getByText(/O desconto do cupom vale só na primeira cobrança\./)).toBeVisible();
+      await user.click(screen.getByRole('button', { name: /Pix à vista/ }));
+      expect(screen.getByText('Cobrança única de R$ 67.92')).toBeVisible();
+    });
   });
 
   it('cupom desativado depois de aplicado: avisa, recarrega o valor e volta ao formulário', async () => {
