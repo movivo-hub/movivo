@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 describe('CouponBox', () => {
-  it('começa fechado e aplica o cupom digitado', async () => {
+  it('mostra o campo aberto e aplica o cupom no plano escolhido', async () => {
     const onChange = vi.fn();
     applyCheckoutCoupon.mockResolvedValue({
       ...base,
@@ -50,36 +50,35 @@ describe('CouponBox', () => {
       },
     });
     render(
-      <CouponBox
-        token="t"
-        summary={base}
-        disabled={false}
-        planChangedOnScreen={false}
-        onChange={onChange}
-      />,
+      <CouponBox token="t" summary={base} plan="MONTHLY" disabled={false} onChange={onChange} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Tem um cupom de desconto?' }));
+    expect(screen.getByLabelText('Cupom de desconto')).toHaveAttribute(
+      'placeholder',
+      'Ex.: MOVIVO5',
+    );
+    expect(screen.getByRole('button', { name: 'Aplicar' })).toBeDisabled();
     await userEvent.type(screen.getByLabelText('Cupom de desconto'), 'maria15');
     await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
-    expect(applyCheckoutCoupon).toHaveBeenCalledWith('t', 'MARIA15');
+    expect(applyCheckoutCoupon).toHaveBeenCalledWith('t', 'MARIA15', 'MONTHLY');
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ monthlyCents: 6792 }));
   });
 
   it('mostra o erro do servidor em português', async () => {
     applyCheckoutCoupon.mockRejectedValue(new Error('Este cupom expirou.'));
     render(
-      <CouponBox
-        token="t"
-        summary={base}
-        disabled={false}
-        planChangedOnScreen={false}
-        onChange={vi.fn()}
-      />,
+      <CouponBox token="t" summary={base} plan="MONTHLY" disabled={false} onChange={vi.fn()} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Tem um cupom de desconto?' }));
-    await userEvent.type(screen.getByLabelText('Cupom de desconto'), 'VELHO10');
-    await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await userEvent.type(screen.getByLabelText('Cupom de desconto'), 'VELHO10{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('Este cupom expirou.');
+    expect(applyCheckoutCoupon).toHaveBeenCalledWith('t', 'VELHO10', 'MONTHLY');
+  });
+
+  it('Enter sem cupom digitado não chama a API', async () => {
+    render(
+      <CouponBox token="t" summary={base} plan="ANNUAL" disabled={false} onChange={vi.fn()} />,
+    );
+    await userEvent.type(screen.getByLabelText('Cupom de desconto'), '{Enter}');
+    expect(applyCheckoutCoupon).not.toHaveBeenCalled();
   });
 
   it('cupom aplicado mostra o desconto e permite remover', async () => {
@@ -98,8 +97,8 @@ describe('CouponBox', () => {
             discountCents: 1198,
           },
         }}
+        plan="MONTHLY"
         disabled={false}
-        planChangedOnScreen={false}
         onChange={onChange}
       />,
     );

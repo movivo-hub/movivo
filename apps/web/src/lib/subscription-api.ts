@@ -5,6 +5,7 @@ import type {
   CheckoutSummary,
   CreateCheckoutBody,
   RefundResult,
+  SubscriptionPlanId,
 } from '@movivo/shared';
 
 import { publicEnv } from './env';
@@ -87,10 +88,24 @@ async function postWithMessage<T>(path: string, body?: unknown): Promise<T> {
   return value as T;
 }
 
-export function applyCheckoutCoupon(token: string, code: string): Promise<CheckoutSummary> {
+export function applyCheckoutCoupon(
+  token: string,
+  code: string,
+  plan?: SubscriptionPlanId,
+): Promise<CheckoutSummary> {
   return postWithMessage<CheckoutSummary>(
     `/subscription/checkout/${encodeURIComponent(token)}/coupon`,
-    { code },
+    plan ? { code, plan } : { code },
+  );
+}
+
+export function selectCheckoutPlan(
+  token: string,
+  plan: SubscriptionPlanId,
+): Promise<CheckoutSummary> {
+  return postWithMessage<CheckoutSummary>(
+    `/subscription/checkout/${encodeURIComponent(token)}/plan`,
+    { plan },
   );
 }
 

@@ -319,3 +319,58 @@ describe('SubscriptionController — arrependimento, novo checkout e acesso sem 
     await expect(controller.renewLink({ code: 'curto' })).rejects.toBeInstanceOf(ZodError);
   });
 });
+
+describe('SubscriptionController — plano e cupom no checkout', () => {
+  function withCoupons(overrides: Partial<Record<keyof SubscriptionService, unknown>> = {}) {
+    const { svc } = make({ selectCheckoutPlan: vi.fn(() => Promise.resolve()), ...overrides });
+    const coupons = { apply: vi.fn(() => Promise.resolve()) };
+    const tokens = {
+      verify: vi.fn((token: string) =>
+        token === 'opaque' ? { userId: VALID, expiresAt: Date.parse(summary.expiresAt) } : null,
+      ),
+    } as never;
+    const controller = new SubscriptionController(
+      svc,
+      {} as never,
+      tokens,
+      {} as never,
+      coupons as never,
+    );
+    return { controller, coupons, svc };
+  }
+
+  it('escolher o plano recalcula e devolve o resumo autoritativo', async () => {
+    const { controller, svc } = withCoupons();
+    await expect(controller.selectPlan('opaque', { plan: 'ANNUAL' })).resolves.toEqual(summary);
+    expect(svc.selectCheckoutPlan).toHaveBeenCalledWith(VALID, 'ANNUAL');
+  });
+
+  it('plano fora do catálogo é rejeitado antes de tocar na assinatura', async () => {
+    const { controller, svc } = withCoupons();
+    await expect(controller.selectPlan('opaque', { plan: 'VITALICIO' })).rejects.toBeInstanceOf(
+      ZodError,
+    );
+    expect(svc.selectCheckoutPlan).not.toHaveBeenCalled();
+  });
+
+  it('sem resumo depois da troca responde 404', async () => {
+    const { controller } = withCoupons({ getCheckoutSummary: vi.fn(() => Promise.resolve(null)) });
+    await expect(controller.selectPlan('opaque', { plan: 'ANNUAL' })).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('cupom com o plano da tela troca o plano antes de aplicar', async () => {
+    const { controller, coupons, svc } = withCoupons();
+    await controller.applyCoupon('opaque', { code: 'movivo5', plan: 'QUARTERLY' });
+    expect(svc.selectCheckoutPlan).toHaveBeenCalledWith(VALID, 'QUARTERLY');
+    expect(coupons.apply).toHaveBeenCalledWith(VALID, 'MOVIVO5');
+  });
+
+  it('cupom sem plano aplica no plano já gravado', async () => {
+    const { controller, coupons, svc } = withCoupons();
+    await controller.applyCoupon('opaque', { code: 'MOVIVO5' });
+    expect(svc.selectCheckoutPlan).not.toHaveBeenCalled();
+    expect(coupons.apply).toHaveBeenCalledWith(VALID, 'MOVIVO5');
+  });
+});

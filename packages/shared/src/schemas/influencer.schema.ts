@@ -245,6 +245,7 @@ export type InfluencerEmailInput = z.infer<typeof influencerEmailInputSchema>;
 
 export const applyCouponSchema = z.object({
   code: z.string().trim().toUpperCase().min(1, 'Digite o cupom.').max(40),
+  plan: subscriptionPlanIdSchema.optional(),
 });
 
 export const influencerMetricsSchema = z.object({

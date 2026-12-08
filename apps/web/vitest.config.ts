@@ -32,7 +32,7 @@ export default defineConfig({
       thresholds: {
         autoUpdate: (atual) => Math.floor(atual),
         statements: 80,
-        branches: 71,
+        branches: 72,
         functions: 76,
         lines: 82,
       },
