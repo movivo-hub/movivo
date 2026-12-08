@@ -282,7 +282,7 @@ describe('ReassessmentForm', () => {
       angles: [],
     });
     render(<ReassessmentForm />);
-    expect(await screen.findAllByText('Ninguém vê as suas fotos.')).toHaveLength(2);
+    expect(await screen.findAllByText('Ninguém da equipe vê as suas fotos.')).toHaveLength(2);
     expect(screen.getByText(/visão computacional, e os profissionais recebem só/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Enviar fotos' })).toBeDisabled();
     const box = screen.getByRole('checkbox', { name: /Autorizo a MOVIVO a guardar as fotos/ });

@@ -326,10 +326,10 @@ export function BodyPhotosField({
 
       <p className="text-label text-muted-foreground">
         As fotos são opcionais e a escolha é sua. Elas ajudam a comparar a sua evolução ao longo do
-        tempo: quanto mais o corpo estiver à mostra, mais precisa é a leitura. Ninguém vê as
-        imagens: a análise é feita por inteligência artificial com visão computacional, e os
-        profissionais recebem só o resultado em texto. As fotos ficam criptografadas e nunca são
-        usadas em divulgação.
+        tempo: quanto mais o corpo estiver à mostra, mais precisa é a leitura. Ninguém da equipe vê
+        as imagens: a análise é feita por inteligência artificial com visão computacional, e os
+        profissionais recebem só o resultado em texto. Só você vê as fotos, no seu relatório mensal.
+        Elas ficam criptografadas e nunca são usadas em divulgação.
       </p>
       <BodyPhotoUploader
         photos={photos}
