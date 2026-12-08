@@ -177,8 +177,8 @@ describe('CouponService.apply', () => {
       redemption: {
         appliesTo: 'FULL_CONTRACT',
         plan: 'MONTHLY',
-        listMonthlyCents: 7990,
-        listTotalCents: 7990,
+        listMonthlyCents: 9990,
+        listTotalCents: 9990,
         discountCents: 1199,
         restoredAt: null,
       },

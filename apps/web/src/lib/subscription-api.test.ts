@@ -21,8 +21,8 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('checkout API', () => {
   it('formata centavos inteiros em BRL', () => {
-    expect(formatBRL(7990)).toContain('79,90');
-    expect(formatBRL(81480)).toContain('814,80');
+    expect(formatBRL(9990)).toContain('99,90');
+    expect(formatBRL(101940)).toContain('1.019,40');
   });
 
   it('busca o resumo pelo token opaco com cache desabilitado', async () => {

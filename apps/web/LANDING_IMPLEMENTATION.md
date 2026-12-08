@@ -142,8 +142,8 @@ src/components/landing/
 ## 5. Preços
 
 Fonte única: `SUBSCRIPTION_PRICING` em `packages/shared/src/schemas/subscription.schema.ts`
-(Mensal R$ 79,90; Trimestral R$ 75,90/mês; Semestral R$ 71,90/mês, recomendado; Anual
-R$ 67,90/mês). O "a partir de" do Hero e do CTA final é `lowestMonthlyCents()`. Nenhum
+(Mensal R$ 99,90; Trimestral R$ 94,95/mês; Semestral R$ 89,95/mês, recomendado; Anual
+R$ 84,95/mês). O "a partir de" do Hero e do CTA final é `lowestMonthlyCents()`. Nenhum
 número de preço é digitado na landing.
 
 ## 6. Analytics

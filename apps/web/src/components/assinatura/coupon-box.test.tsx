@@ -20,8 +20,8 @@ import { CouponBox } from './coupon-box';
 const base: CheckoutSummary = {
   plan: 'MONTHLY',
   label: 'Mensal',
-  monthlyCents: 7990,
-  totalCents: 7990,
+  monthlyCents: 9990,
+  totalCents: 9990,
   months: 1,
   maxInstallments: 1,
   status: 'TRIALING',
@@ -45,7 +45,7 @@ describe('CouponBox', () => {
         code: 'MARIA15',
         appliesTo: 'FULL_CONTRACT',
         description: '15% de desconto em todas as cobranças do plano',
-        listChargeCents: 7990,
+        listChargeCents: 9990,
         discountCents: 1198,
       },
     });
@@ -93,7 +93,7 @@ describe('CouponBox', () => {
             code: 'MARIA15',
             appliesTo: 'FIRST_CHARGE',
             description: '15% de desconto só na primeira cobrança',
-            listChargeCents: 7990,
+            listChargeCents: 9990,
             discountCents: 1198,
           },
         }}

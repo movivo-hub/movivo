@@ -4,36 +4,52 @@ import {
   SUBSCRIPTION_PLAN_IDS,
   SUBSCRIPTION_PLANS,
   SUBSCRIPTION_PRICING,
-  planDiscountPercent,
+  discountedMonthlyCents,
   planPriceCents,
 } from './subscription.schema';
 
 describe('planPriceCents', () => {
   it('é a mensalidade do plano × meses, em centavos inteiros', () => {
-    expect(planPriceCents(1, 7990)).toBe(7990);
-    expect(planPriceCents(3, 7590)).toBe(22770);
-    expect(planPriceCents(12, 6790)).toBe(81480);
+    expect(planPriceCents(1, 9990)).toBe(9990);
+    expect(planPriceCents(3, 9495)).toBe(28485);
+    expect(planPriceCents(12, 8495)).toBe(101940);
   });
 });
 
-describe('planDiscountPercent', () => {
-  it('arredonda o desconto real sobre a base ao inteiro', () => {
-    expect(planDiscountPercent(7990)).toBe(0);
-    expect(planDiscountPercent(7590)).toBe(5);
-    expect(planDiscountPercent(7190)).toBe(10);
-    expect(planDiscountPercent(6790)).toBe(15);
+describe('discountedMonthlyCents', () => {
+  it('aplica o desconto sobre a base e arredonda para cima, de 5 em 5 centavos', () => {
+    expect(discountedMonthlyCents(5)).toBe(9495);
+    expect(discountedMonthlyCents(10)).toBe(8995);
+    expect(discountedMonthlyCents(15)).toBe(8495);
   });
 
-  it('nunca negativo (mensalidade acima da base não vira desconto)', () => {
-    expect(planDiscountPercent(9000)).toBe(0);
+  it('segue a regra dos exemplos: 73,86 vira 73,90 e 73,83 vira 73,85', () => {
+    expect(discountedMonthlyCents(0, 7386)).toBe(7390);
+    expect(discountedMonthlyCents(0, 7383)).toBe(7385);
+  });
+
+  it('valor já redondo não muda', () => {
+    expect(discountedMonthlyCents(10, 10000)).toBe(9000);
+    expect(discountedMonthlyCents(0, 7385)).toBe(7385);
   });
 });
 
 describe('SUBSCRIPTION_PLANS', () => {
-  it('cobra R$79,90 / 75,90 / 71,90 / 67,90 por mês, total = mensal × meses', () => {
+  it('cobra R$ 99,90 / 94,95 / 89,95 / 84,95 por mês, total = mensal × meses', () => {
+    const monthly = Object.fromEntries(
+      SUBSCRIPTION_PLANS.map((plan) => [plan.id, plan.monthlyCents]),
+    );
+    expect(monthly).toEqual({ MONTHLY: 9990, QUARTERLY: 9495, SEMIANNUAL: 8995, ANNUAL: 8495 });
     const byId = Object.fromEntries(SUBSCRIPTION_PLANS.map((plan) => [plan.id, plan.priceCents]));
-    expect(byId).toEqual({ MONTHLY: 7990, QUARTERLY: 22770, SEMIANNUAL: 43140, ANNUAL: 81480 });
+    expect(byId).toEqual({ MONTHLY: 9990, QUARTERLY: 28485, SEMIANNUAL: 53970, ANNUAL: 101940 });
     expect(SUBSCRIPTION_PLANS.map((plan) => plan.discountPercent)).toEqual([0, 5, 10, 15]);
+  });
+
+  it('nenhum valor tem centavos quebrados', () => {
+    for (const plan of SUBSCRIPTION_PLANS) {
+      expect(plan.monthlyCents % 5).toBe(0);
+      expect(plan.priceCents % 5).toBe(0);
+    }
   });
 
   it('mantém os identificadores e a ordem do contrato de checkout', () => {

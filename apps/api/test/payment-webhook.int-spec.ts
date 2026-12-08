@@ -298,7 +298,7 @@ describe('conciliação: uma linha por cobrança (US-8.5)', () => {
       externalSubscriptionId: `sub_${RUN}_${seq}`,
       externalPaymentId: `pay_${RUN}_${seq}`,
       userId,
-      amountCents: 7990,
+      amountCents: 9990,
     };
     const job = (event: GatewayEvent) =>
       ({ data: { gateway: 'MOCK', event, rawPayload: {}, correlationId: 'c' } }) as never;
@@ -310,7 +310,7 @@ describe('conciliação: uma linha por cobrança (US-8.5)', () => {
       SELECT count(*)::int AS count, coalesce(sum(amount_cents), 0)::int AS total
       FROM payments WHERE user_id = ${userId}`;
     expect(count).toBe(1);
-    expect(total).toBe(7990);
+    expect(total).toBe(9990);
   }, 20_000);
 
   it('primeira cobrança do Checkout hospedado (só traz a sessão, sem userId) liga à assinatura certa', async () => {
@@ -328,7 +328,7 @@ describe('conciliação: uma linha por cobrança (US-8.5)', () => {
       externalSubscriptionId: `pay_${RUN}_${seq}`,
       externalPaymentId: `pay_${RUN}_${seq}`,
       externalCheckoutSessionId: session,
-      amountCents: 7990,
+      amountCents: 9990,
     };
     await worker.process({
       data: { gateway: 'MOCK', event, rawPayload: {}, correlationId: 'c' },

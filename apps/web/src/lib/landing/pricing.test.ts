@@ -21,23 +21,23 @@ describe('LANDING_PLANS', () => {
     expect(LANDING_PLANS.map((plan) => plan.id)).toEqual(SUBSCRIPTION_PLANS.map((plan) => plan.id));
   });
 
-  it('mensal de 79,90 / 75,90 / 71,90 / 67,90, total = mensal × meses e economia sobre o mensal', () => {
+  it('mensal de 99,90 / 94,95 / 89,95 / 84,95, total = mensal × meses e economia sobre o mensal', () => {
     const byId = Object.fromEntries(LANDING_PLANS.map((plan) => [plan.id, plan]));
-    expect(byId.MONTHLY).toMatchObject({ monthlyEquivalentCents: 7990, totalCents: 7990 });
+    expect(byId.MONTHLY).toMatchObject({ monthlyEquivalentCents: 9990, totalCents: 9990 });
     expect(byId.QUARTERLY).toMatchObject({
-      monthlyEquivalentCents: 7590,
-      totalCents: 22770,
-      savingsCents: 1200,
+      monthlyEquivalentCents: 9495,
+      totalCents: 28485,
+      savingsCents: 1485,
     });
     expect(byId.SEMIANNUAL).toMatchObject({
-      monthlyEquivalentCents: 7190,
-      totalCents: 43140,
-      savingsCents: 4800,
+      monthlyEquivalentCents: 8995,
+      totalCents: 53970,
+      savingsCents: 5970,
     });
     expect(byId.ANNUAL).toMatchObject({
-      monthlyEquivalentCents: 6790,
-      totalCents: 81480,
-      savingsCents: 14400,
+      monthlyEquivalentCents: 8495,
+      totalCents: 101940,
+      savingsCents: 17940,
     });
   });
 
@@ -75,8 +75,8 @@ describe('LANDING_PLANS', () => {
 
 describe('formatação', () => {
   it('formata centavos em reais (pt-BR)', () => {
-    expect(formatBRL(81480)).toBe(`R$${NBSP}814,80`);
-    expect(formatAmount(6790)).toBe('67,90');
+    expect(formatBRL(101940)).toBe(`R$${NBSP}1.019,40`);
+    expect(formatAmount(8495)).toBe('84,95');
   });
 
   it('descreve a periodicidade da cobrança', () => {
@@ -105,7 +105,7 @@ describe('formatação', () => {
 
 describe('lowestDailyCents', () => {
   it('converte a menor mensalidade em custo por dia, arredondando para cima', () => {
-    expect(lowestDailyCents()).toBe(224);
+    expect(lowestDailyCents()).toBe(280);
     expect(lowestDailyCents() * 365).toBeGreaterThanOrEqual(lowestMonthlyCents() * 12);
   });
 });

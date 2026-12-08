@@ -17,7 +17,7 @@ test('a landing carrega com hero, CTA e respaldo CREF', async ({ page }) => {
   await expect(
     page.locator('#topo').getByText(/sem cartão e sem cobrança automática/),
   ).toBeVisible();
-  await expect(page.locator('#topo')).toContainText('67,90/mês');
+  await expect(page.locator('#topo')).toContainText('84,95/mês');
 
   await expect(page.getByText(/profissionais registrados/i).first()).toBeAttached();
   await expect(page.getByText(/Regulamentado CREF sob o nº 206778-G\/SP/).first()).toBeAttached();
@@ -76,8 +76,8 @@ test('oferta no desktop: plano único, valores do catálogo e período preservad
   await expect(offer).toContainText('Recomendado');
 
   await offer.getByRole('radio', { name: /Anual/ }).check();
-  await expect(offer).toContainText('67,90');
-  await expect(offer).toContainText('814,80 por ano');
+  await expect(offer).toContainText('84,95');
+  await expect(offer).toContainText('1.019,40 por ano');
   await expect(offer).toContainText('15% OFF');
 
   const cta = offer.getByRole('link', { name: /Começar meus 7 dias grátis/ });
@@ -94,7 +94,7 @@ test('mobile: seletor de plano leva o plano escolhido à anamnese', async ({ pag
   await page.getByRole('radio', { name: /Trimestral/ }).check();
   const detailCta = page.locator('#planos a[href="/anamnese?plano=QUARTERLY"]:visible');
   await expect(detailCta).toHaveCount(1);
-  await expect(page.locator('#planos')).toContainText('227,70 a cada 3 meses');
+  await expect(page.locator('#planos')).toContainText('284,85 a cada 3 meses');
 
   await expect(page.locator('[data-analytics-event="hero_start_trial"]')).toHaveAttribute(
     'href',

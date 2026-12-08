@@ -12,8 +12,8 @@ describe('MockGateway (US-4.1)', () => {
       subscriptionId: 's1',
       userId: '11111111-1111-4111-8111-111111111111',
       plan: 'MONTHLY',
-      monthlyCents: 7990,
-      totalCents: 7990,
+      monthlyCents: 9990,
+      totalCents: 9990,
       months: 1,
       method: 'CARD',
       payer: {
