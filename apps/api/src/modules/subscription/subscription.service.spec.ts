@@ -822,6 +822,54 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
     expect(patch).not.toHaveBeenCalled();
   });
 
+  describe('escolha de plano no checkout antes do pagamento', () => {
+    it('sem assinatura responde 404', async () => {
+      const { svc } = make(null);
+      await expect(svc.selectCheckoutPlan(USER, 'ANNUAL')).rejects.toThrow(
+        'Assinatura não encontrada.',
+      );
+    });
+
+    it.each(['ACTIVE', 'PAUSED'] as const)(
+      'assinatura %s não troca de plano aqui',
+      async (status) => {
+        const { svc, patch } = make(row({ status }));
+        await expect(svc.selectCheckoutPlan(USER, 'ANNUAL')).rejects.toThrow(
+          'assinatura não aceita troca de plano neste estado',
+        );
+        expect(patch).not.toHaveBeenCalled();
+      },
+    );
+
+    it('o mesmo plano não regrava o contrato nem recalcula o cupom', async () => {
+      const coupons = { repriceAfterPlanSwitch: vi.fn(() => Promise.resolve()) };
+      const { svc, patch } = make(row({ plan: 'MONTHLY' }), 'MOCK', coupons);
+      await svc.selectCheckoutPlan(USER, 'MONTHLY');
+      expect(patch).not.toHaveBeenCalled();
+      expect(coupons.repriceAfterPlanSwitch).not.toHaveBeenCalled();
+    });
+
+    it('troca o plano pelo preço do catálogo e recalcula o cupom', async () => {
+      const coupons = { repriceAfterPlanSwitch: vi.fn(() => Promise.resolve()) };
+      const { svc, patch } = make(row({ plan: 'MONTHLY' }), 'MOCK', coupons);
+      await svc.selectCheckoutPlan(USER, 'QUARTERLY');
+      expect(patch).toHaveBeenCalledWith(USER, 's1', {
+        plan: 'QUARTERLY',
+        priceCents: 22770,
+        monthlyPriceCents: 7590,
+        totalPriceCents: 22770,
+        commitmentMonths: 3,
+      });
+      expect(coupons.repriceAfterPlanSwitch).toHaveBeenCalledWith(USER);
+    });
+
+    it('sem módulo de cupons só troca o plano', async () => {
+      const { svc, patch } = make(row({ plan: 'MONTHLY' }));
+      await expect(svc.selectCheckoutPlan(USER, 'ANNUAL')).resolves.toBeUndefined();
+      expect(patch).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('troca de plano no checkout', () => {
     const body = {
       method: 'PIX' as const,

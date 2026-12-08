@@ -77,7 +77,7 @@ export default defineConfig({
         statements: 69,
         branches: 63,
         functions: 69,
-        lines: 70,
+        lines: 71,
         'src/modules/coaching/policy/autonomy-policy.ts': {
           statements: 100,
           branches: 100,

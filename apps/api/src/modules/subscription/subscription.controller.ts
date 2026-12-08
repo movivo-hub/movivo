@@ -23,6 +23,7 @@ import {
   checkoutPaymentResultSchema,
   checkoutSummarySchema,
   refundResultSchema,
+  selectCheckoutPlanSchema,
   subscriptionViewSchema,
   type CheckoutLinkResult,
   type CheckoutPaymentResult,
@@ -116,7 +117,29 @@ export class SubscriptionController {
     const verified = await this.checkoutToken(token);
     if (!this.coupons) throw new NotFoundException();
     const input = parseBody(applyCouponSchema, body);
+    if (input.plan) await this.subs.selectCheckoutPlan(verified.userId, input.plan);
     await this.coupons.apply(verified.userId, input.code);
+    const summary = await this.subs.getCheckoutSummary(verified.userId, verified.expiresAt);
+    if (!summary) throw new NotFoundException();
+    return summary;
+  }
+
+  @Post('checkout/:token/plan')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Referrer-Policy', 'no-referrer')
+  @ApiOperation({
+    summary: 'Escolhe o plano no checkout',
+    description:
+      'Troca o plano antes do pagamento e recalcula o cupom aplicado para o novo plano. Se o cupom não vale para o plano escolhido, ele sai do contrato.',
+  })
+  @ApiParam({ name: 'token', description: 'Token opaco, autenticado e expirável do checkout.' })
+  @ApiBody({ schema: zodSchemaToOpenApi(selectCheckoutPlanSchema) })
+  @ApiResponse({ status: 200, schema: zodSchemaToOpenApi(checkoutSummarySchema) })
+  @ApiResponse({ status: 409, description: 'Assinatura ativa ou pausada não troca de plano aqui.' })
+  async selectPlan(@Param('token') token: string, @Body() body: unknown): Promise<CheckoutSummary> {
+    const verified = await this.checkoutToken(token);
+    const input = parseBody(selectCheckoutPlanSchema, body);
+    await this.subs.selectCheckoutPlan(verified.userId, input.plan);
     const summary = await this.subs.getCheckoutSummary(verified.userId, verified.expiresAt);
     if (!summary) throw new NotFoundException();
     return summary;

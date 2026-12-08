@@ -15,13 +15,19 @@ import {
 } from '@movivo/shared';
 
 import { Button } from '@/components/ui/button';
+import { OFFER_INCLUDES } from '@/lib/landing/pricing';
 import { LEGAL_LINKS } from '@/lib/landing/site';
-import { formatBRL, getCheckoutSummary, startCheckoutPayment } from '@/lib/subscription-api';
+import {
+  formatBRL,
+  getCheckoutSummary,
+  selectCheckoutPlan,
+  startCheckoutPayment,
+} from '@/lib/subscription-api';
 
 import { CouponBox } from './coupon-box';
 import styles from './plan-selector.module.css';
 
-const SEAL = 'Treinos feitos para você. Tecnologia que potencializa. Ciência que orienta.';
+const SEAL = 'Desta vez, o plano acompanha você.';
 
 const METHODS: {
   id: PaymentMethodId;
@@ -83,8 +89,10 @@ export function PlanSelector({ token }: { token: string }) {
   const [secondsLeft, setSecondsLeft] = React.useState<number>();
   const [slowConfirmation, setSlowConfirmation] = React.useState(false);
   const [regenerateCard, setRegenerateCard] = React.useState(false);
+  const [repricing, setRepricing] = React.useState(false);
   const redirecting = React.useRef(false);
   const paymentRef = React.useRef<HTMLElement>(null);
+  const planRequest = React.useRef(0);
 
   const loadSummary = React.useCallback(
     async (initial = false) => {
@@ -161,6 +169,31 @@ export function PlanSelector({ token }: { token: string }) {
     const timer = window.setInterval(update, 1_000);
     return () => window.clearInterval(timer);
   }, [result?.qrCode?.expirationDate]);
+
+  async function choosePlan(plan: SubscriptionPlanId) {
+    setSelectedPlan(plan);
+    setError('');
+    setNotice('');
+    if (state === 'ERROR' || state === 'PENDING') backToForm();
+    const coupon = server?.coupon;
+    if (!coupon) return;
+    const request = ++planRequest.current;
+    setRepricing(true);
+    try {
+      const next = await selectCheckoutPlan(token, plan);
+      if (request !== planRequest.current) return;
+      setServer(next);
+      setSelectedPlan(next.plan);
+      if (!next.coupon) {
+        setNotice(`O cupom ${coupon.code} não vale para o plano ${next.label} e saiu do valor.`);
+      }
+    } catch {
+      if (request !== planRequest.current) return;
+      setError('Não foi possível atualizar o valor com o cupom. Tente de novo.');
+    } finally {
+      if (request === planRequest.current) setRepricing(false);
+    }
+  }
 
   function backToForm() {
     setResult(undefined);
@@ -302,11 +335,7 @@ export function PlanSelector({ token }: { token: string }) {
                 name="plan"
                 value={option.id}
                 checked={summary.plan === option.id}
-                onChange={() => {
-                  setSelectedPlan(option.id);
-                  setError('');
-                  if (state === 'ERROR' || state === 'PENDING') backToForm();
-                }}
+                onChange={() => void choosePlan(option.id)}
               />
               <span className={styles.planOptionText}>
                 <strong>{option.label}</strong>
@@ -352,31 +381,12 @@ export function PlanSelector({ token }: { token: string }) {
           </dl>
         </div>
 
-        {summary.status !== 'ACTIVE' ? (
-          <CouponBox
-            token={token}
-            summary={server ?? summary}
-            disabled={state === 'SUBMITTING' || waitingForAsaas}
-            planChangedOnScreen={Boolean(server && summary.plan !== server.plan)}
-            onChange={(next) => {
-              setServer(next);
-              setSelectedPlan(next.plan);
-              setError('');
-              if (state === 'ERROR' || state === 'PENDING') backToForm();
-            }}
-          />
-        ) : null}
-
         <ul className={styles.benefits} aria-label="Benefícios incluídos">
-          <li>
-            <Check aria-hidden="true" /> Protocolo individualizado
-          </li>
-          <li>
-            <Check aria-hidden="true" /> Acompanhamento pelo WhatsApp
-          </li>
-          <li>
-            <Check aria-hidden="true" /> Cancele quando quiser, sem burocracia
-          </li>
+          {OFFER_INCLUDES.map((item) => (
+            <li key={item.title}>
+              <Check aria-hidden="true" /> {item.title}
+            </li>
+          ))}
         </ul>
       </section>
 
@@ -477,6 +487,21 @@ export function PlanSelector({ token }: { token: string }) {
               </div>
             </fieldset>
 
+            <CouponBox
+              token={token}
+              summary={summary}
+              plan={summary.plan}
+              disabled={state === 'SUBMITTING' || repricing}
+              onChange={(next) => {
+                planRequest.current += 1;
+                setRepricing(false);
+                setServer(next);
+                setSelectedPlan(next.plan);
+                setError('');
+                setNotice('');
+              }}
+            />
+
             <div className={styles.fields}>
               <p className={styles.fieldsTitle}>Seus dados</p>
               <Field name="name" label="Nome completo" autoComplete="name" />
@@ -531,7 +556,7 @@ export function PlanSelector({ token }: { token: string }) {
                   <strong>Cartão no ambiente seguro do Asaas</strong>
                   <p>
                     {summary.months === 1
-                      ? 'Cobrança mensal recorrente no cartão, até você cancelar. '
+                      ? `Cobrança mensal recorrente no cartão, até você cancelar.${firstChargeOnly(summary) ? ' O desconto do cupom vale só na primeira cobrança.' : ''} `
                       : `Valor total de ${formatBRL(summary.totalCents)}, parcelável em até ${summary.maxInstallments}x. `}
                     Você digita os dados do cartão na página do Asaas, e a MOVIVO nunca os vê.
                   </p>
@@ -594,14 +619,16 @@ export function PlanSelector({ token }: { token: string }) {
             <Button
               className={styles.submit}
               size="lg"
-              disabled={state === 'SUBMITTING' || !checkoutOpen}
+              disabled={state === 'SUBMITTING' || repricing || !checkoutOpen}
             >
               {state === 'SUBMITTING' ? 'Processando com segurança…' : ctaLabel(method)}
             </Button>
             <p className={styles.chargeSummary}>
               {method === 'CARD'
                 ? summary.months === 1
-                  ? `${formatBRL(summary.monthlyCents)} por mês, até o cancelamento`
+                  ? firstChargeOnly(summary)
+                    ? `${formatBRL(summary.monthlyCents)} no primeiro mês, depois ${formatBRL(listMonthly(summary))} por mês, até o cancelamento`
+                    : `${formatBRL(summary.monthlyCents)} por mês, até o cancelamento`
                   : `Até ${summary.maxInstallments}x no cartão · total ${formatBRL(summary.totalCents)}`
                 : `Cobrança única de ${formatBRL(summary.totalCents)}`}
             </p>
@@ -750,6 +777,7 @@ function summaryFor(server: CheckoutSummary, plan: SubscriptionPlanId): Checkout
   if (!option) return server;
   return {
     ...server,
+    coupon: null,
     plan: option.id,
     label: option.label,
     monthlyCents: option.monthlyCents,
@@ -759,11 +787,24 @@ function summaryFor(server: CheckoutSummary, plan: SubscriptionPlanId): Checkout
   };
 }
 
+function firstChargeOnly(summary: CheckoutSummary): boolean {
+  return (
+    summary.months === 1 &&
+    summary.coupon?.appliesTo === 'FIRST_CHARGE' &&
+    summary.coupon.discountCents > 0
+  );
+}
+
+function listMonthly(summary: CheckoutSummary): number {
+  return summary.coupon?.listChargeCents ?? summary.monthlyCents;
+}
+
 function paymentExplanation(method: PaymentMethodId, summary: CheckoutSummary): string {
   if (method === 'PIX') return `${formatBRL(summary.totalCents)} à vista`;
-  return summary.months === 1
-    ? `${formatBRL(summary.monthlyCents)} mensal recorrente`
-    : `até ${summary.maxInstallments}x no cartão`;
+  if (summary.months !== 1) return `até ${summary.maxInstallments}x no cartão`;
+  return firstChargeOnly(summary)
+    ? `${formatBRL(summary.monthlyCents)} no 1º mês, depois ${formatBRL(listMonthly(summary))} mensal`
+    : `${formatBRL(summary.monthlyCents)} mensal recorrente`;
 }
 
 function renewalExplanation(method: PaymentMethodId, summary: CheckoutSummary): string {

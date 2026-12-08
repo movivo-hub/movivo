@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  NotFoundException,
   Inject,
   Injectable,
   Optional,
@@ -292,6 +293,17 @@ export class SubscriptionService {
     } finally {
       await this.redis.eval(RELEASE_LOCK, 1, lockKey, lockToken);
     }
+  }
+
+  async selectCheckoutPlan(userId: string, plan: SubscriptionPlan): Promise<void> {
+    const sub = await this.repo.findByUserId(userId);
+    if (!sub) throw new NotFoundException('Assinatura não encontrada.');
+    if (sub.status === 'ACTIVE' || sub.status === 'PAUSED') {
+      throw new ConflictException('assinatura não aceita troca de plano neste estado');
+    }
+    if (plan === sub.plan) return;
+    await this.switchPlan(userId, sub, plan);
+    await this.coupons?.repriceAfterPlanSwitch(userId);
   }
 
   private async switchPlan(
