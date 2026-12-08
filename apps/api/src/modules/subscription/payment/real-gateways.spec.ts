@@ -12,8 +12,8 @@ function input(overrides: Partial<StartPaymentInput> = {}): StartPaymentInput {
     subscriptionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     userId: USER,
     plan: 'MONTHLY',
-    monthlyCents: 7990,
-    totalCents: 7990,
+    monthlyCents: 9990,
+    totalCents: 9990,
     months: 1,
     method: 'CARD',
     installments: 1,
@@ -49,10 +49,10 @@ describe('AsaasGateway — operações Sandbox', () => {
   });
 
   it.each([
-    ['MONTHLY', 7990, 1, 'RECURRENT'],
-    ['QUARTERLY', 22770, 3, 'INSTALLMENT'],
-    ['SEMIANNUAL', 43140, 6, 'INSTALLMENT'],
-    ['ANNUAL', 81480, 12, 'INSTALLMENT'],
+    ['MONTHLY', 9990, 1, 'RECURRENT'],
+    ['QUARTERLY', 28485, 3, 'INSTALLMENT'],
+    ['SEMIANNUAL', 53970, 6, 'INSTALLMENT'],
+    ['ANNUAL', 101940, 12, 'INSTALLMENT'],
   ] as const)(
     'cartão %s abre o Checkout hospedado com o cliente já cadastrado, sem PAN/CVV',
     async (plan, totalCents, months, chargeType) => {
@@ -91,7 +91,7 @@ describe('AsaasGateway — operações Sandbox', () => {
           cancelUrl: 'https://movivo.test/assinar/opaque?retorno=cancelado',
           expiredUrl: 'https://movivo.test/assinar/opaque?retorno=expirado',
         },
-        items: [{ quantity: 1, value: (chargeType === 'RECURRENT' ? 7990 : totalCents) / 100 }],
+        items: [{ quantity: 1, value: (chargeType === 'RECURRENT' ? 9990 : totalCents) / 100 }],
       });
       expect(JSON.stringify(body)).not.toContain('creditCard"');
       expect(JSON.stringify(body)).not.toContain('411111');
@@ -192,7 +192,7 @@ describe('AsaasGateway — operações Sandbox', () => {
     expect(result.qrCode?.payload).toBe('pix-copia-cola');
     expect(result.qrCode?.expirationDate).toBe('2026-09-24T03:00:00.000Z');
     const body = JSON.parse(String((fetchMock.mock.calls[3]?.[1] as RequestInit).body));
-    expect(body).toMatchObject({ billingType: 'PIX', value: 79.9 });
+    expect(body).toMatchObject({ billingType: 'PIX', value: 99.9 });
   });
 
   it('o QR que o Asaas deixa valer por um ano é exibido só até o fim do dia de vencimento', async () => {
@@ -237,8 +237,8 @@ describe('AsaasGateway — operações Sandbox', () => {
     const result = await new AsaasGateway('sandbox-key', TOKEN, API).startPayment(
       input({
         plan: 'QUARTERLY',
-        monthlyCents: 7590,
-        totalCents: 22770,
+        monthlyCents: 9495,
+        totalCents: 28485,
         months: 3,
         method: 'PIX_AUTOMATIC',
         installments: undefined,
@@ -249,7 +249,7 @@ describe('AsaasGateway — operações Sandbox', () => {
     const body = JSON.parse(String((fetchMock.mock.calls[3]?.[1] as RequestInit).body));
     expect(body).toMatchObject({
       frequency: 'MONTHLY',
-      value: 75.9,
+      value: 94.95,
       paymentCreationMode: 'SUBSCRIPTION',
       retryPolicy: 'NOT_ALLOWED',
     });
@@ -405,8 +405,8 @@ describe('AsaasGateway — webhook autenticado', () => {
           id: 'pay_1',
           customer: 'cus_1',
           installment: 'ins_1',
-          value: 227.7,
-          netValue: 220,
+          value: 284.85,
+          netValue: 277.15,
           externalReference: `movivo:${USER}:QUARTERLY:terms-v1`,
         },
       }),
@@ -419,7 +419,7 @@ describe('AsaasGateway — webhook autenticado', () => {
       plan: 'QUARTERLY',
       externalPaymentId: 'pay_1',
       externalInstallmentId: 'ins_1',
-      amountCents: 22770,
+      amountCents: 28485,
       feeCents: 770,
     });
   });
@@ -435,7 +435,7 @@ describe('AsaasGateway — webhook autenticado', () => {
             customer: 'cus_1',
             checkoutSession: 'chk_1',
             subscription: 'sub_1',
-            value: 79.9,
+            value: 99.9,
           },
         }),
       ),
@@ -472,7 +472,7 @@ describe('AsaasGateway — webhook autenticado', () => {
   });
 
   it('evento autenticado sem efeito é IGNORADO (200), nunca confundido com forja (401)', () => {
-    const payment = { id: 'pay_1', customer: 'cus_1', value: 79.9 };
+    const payment = { id: 'pay_1', customer: 'cus_1', value: 99.9 };
     expect(typeOf({ id: 'evt_c', event: 'PAYMENT_CREATED', payment })).toBe('IGNORED');
     expect(
       typeOf({

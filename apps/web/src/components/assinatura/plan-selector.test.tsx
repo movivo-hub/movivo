@@ -24,8 +24,8 @@ const HOSTED_URL = 'https://sandbox.asaas.com/000/checkoutSession/show/chk_1';
 const SUMMARY = {
   plan: 'ANNUAL',
   label: 'Anual',
-  monthlyCents: 6790,
-  totalCents: 81480,
+  monthlyCents: 8495,
+  totalCents: 101940,
   months: 12,
   maxInstallments: 12,
   status: 'TRIALING',
@@ -135,7 +135,7 @@ describe('checkout MOVIVO — tela única', () => {
           code: 'BLACK15',
           appliesTo: 'FULL_CONTRACT',
           description: '15% de desconto em todas as cobranças do plano',
-          listChargeCents: 81480,
+          listChargeCents: 101940,
           discountCents: 12222,
         },
       })
@@ -250,7 +250,7 @@ describe('checkout MOVIVO — tela única', () => {
 
       await user.click(screen.getByRole('radio', { name: /Trimestral/ }));
       expect(screen.getByText('Plano Trimestral')).toBeVisible();
-      expect(screen.getAllByText('R$ 227.70').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('R$ 284.85').length).toBeGreaterThan(0);
 
       await user.click(screen.getByRole('button', { name: /Pix à vista/ }));
       await fillPayer(user);
@@ -266,7 +266,7 @@ describe('checkout MOVIVO — tela única', () => {
       render(<PlanSelector token="opaque" />);
       await screen.findByRole('heading', TITLE);
       await user.click(screen.getByRole('radio', { name: /Mensal/ }));
-      expect(screen.getByText('R$ 79.90 mensal recorrente')).toBeVisible();
+      expect(screen.getByText('R$ 99.90 mensal recorrente')).toBeVisible();
       expect(screen.getByText('Mensal, até cancelamento')).toBeVisible();
     });
 

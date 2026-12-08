@@ -26,9 +26,9 @@ function row(over: Partial<SubscriptionRow> = {}): SubscriptionRow {
     id: 's1',
     userId: USER,
     plan: 'MONTHLY',
-    priceCents: 7990,
-    monthlyPriceCents: 7990,
-    totalPriceCents: 7990,
+    priceCents: 9990,
+    monthlyPriceCents: 9990,
+    totalPriceCents: 9990,
     commitmentMonths: 1,
     currency: 'BRL',
     status: 'TRIALING',
@@ -130,6 +130,7 @@ function make(
       coupons as never,
     ),
     createShortLink,
+    repo,
     patch,
     insert,
     recordCancellationFeedback,
@@ -168,7 +169,7 @@ describe('SubscriptionService.startTrial (US-4.1)', () => {
     const { svc, insert } = make(null);
     await svc.startTrial(USER);
     expect(insert).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'TRIALING', plan: 'MONTHLY', priceCents: 7990 }),
+      expect.objectContaining({ status: 'TRIALING', plan: 'MONTHLY', priceCents: 9990 }),
     );
     const inserted = insert.mock.calls[0]?.[0] as Partial<SubscriptionRow>;
     expect(inserted.trialStartedAt).toBeInstanceOf(Date);
@@ -219,9 +220,9 @@ describe('SubscriptionService.applyGatewayEvent (US-4.1)', () => {
       row({
         status: 'TRIALING',
         plan: 'QUARTERLY',
-        priceCents: 22770,
-        monthlyPriceCents: 7590,
-        totalPriceCents: 22770,
+        priceCents: 28485,
+        monthlyPriceCents: 9495,
+        totalPriceCents: 28485,
         commitmentMonths: 3,
       }),
     );
@@ -233,7 +234,7 @@ describe('SubscriptionService.applyGatewayEvent (US-4.1)', () => {
       expect.objectContaining({
         status: 'ACTIVE',
         plan: 'QUARTERLY',
-        priceCents: 22770,
+        priceCents: 28485,
         externalSubscriptionId: 'sub_1',
       }),
       { actor: 'SYSTEM', reason: 'CHECKOUT_CONFIRMED' },
@@ -505,9 +506,9 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
       row({
         status: 'TRIALING',
         plan: 'ANNUAL',
-        priceCents: 81480,
-        monthlyPriceCents: 6790,
-        totalPriceCents: 81480,
+        priceCents: 101940,
+        monthlyPriceCents: 8495,
+        totalPriceCents: 101940,
         commitmentMonths: 12,
       }),
     );
@@ -531,8 +532,8 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
     expect(startPayment).toHaveBeenCalledWith(
       expect.objectContaining({
         plan: 'ANNUAL',
-        monthlyCents: 6790,
-        totalCents: 81480,
+        monthlyCents: 8495,
+        totalCents: 101940,
         method: 'PIX',
       }),
     );
@@ -548,6 +549,7 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
       dropIfUnavailable: vi.fn(async () => 'MARIA15'),
       consumePriceChanged: vi.fn(async () => true),
       repriceAfterPlanSwitch: vi.fn(),
+      current: vi.fn(async () => null),
     };
     const { svc, startPayment, evalLock } = make(row(), 'MOCK', coupons);
     await expect(
@@ -572,6 +574,7 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
       dropIfUnavailable: vi.fn(async () => null),
       consumePriceChanged: vi.fn(async () => false),
       repriceAfterPlanSwitch: vi.fn(),
+      current: vi.fn(async () => null),
     };
     const { svc, startPayment } = make(row(), 'MOCK', coupons);
     await svc.startCheckoutPayment(
@@ -822,6 +825,119 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
     expect(patch).not.toHaveBeenCalled();
   });
 
+  describe('preço do catálogo atualizado antes do pagamento', () => {
+    const OLD = { priceCents: 81480, monthlyPriceCents: 6790, totalPriceCents: 81480 };
+    const NEW = { priceCents: 101940, monthlyPriceCents: 8495, totalPriceCents: 101940 };
+    const annual = (over: Partial<SubscriptionRow> = {}) =>
+      row({ plan: 'ANNUAL', commitmentMonths: 12, ...OLD, ...over });
+
+    it.each(['TRIALING', 'EXPIRED'] as const)(
+      'assinatura %s com preço antigo passa a mostrar o preço atual',
+      async (status) => {
+        const { svc, patch, repo } = make(annual({ status }));
+        vi.mocked(repo.findByUserId)
+          .mockResolvedValueOnce(annual({ status }))
+          .mockResolvedValueOnce(annual({ status, ...NEW }));
+        const summary = await svc.getCheckoutSummary(USER, Date.now() + DAY_MS);
+        expect(patch).toHaveBeenCalledWith(USER, 's1', expect.objectContaining(NEW));
+        expect(summary).toMatchObject({ monthlyCents: 8495, totalCents: 101940 });
+      },
+    );
+
+    it('cancelada sem acesso vigente também recompra pelo preço atual', async () => {
+      const { svc, patch } = make(annual({ status: 'CANCELED', currentPeriodEnd: null }));
+      await svc.getCheckoutSummary(USER, Date.now() + DAY_MS);
+      expect(patch).toHaveBeenCalledWith(USER, 's1', expect.objectContaining(NEW));
+    });
+
+    it.each([
+      ['PENDING_PAYMENT', {}],
+      ['ACTIVE', {}],
+      ['CANCELED', { currentPeriodEnd: new Date(Date.now() + 10 * DAY_MS) }],
+    ] as const)('%s mantém o preço já contratado ou cobrado', async (status, over) => {
+      const { svc, patch } = make(annual({ status, ...over }));
+      const summary = await svc.getCheckoutSummary(USER, Date.now() + DAY_MS);
+      expect(patch).not.toHaveBeenCalled();
+      expect(summary?.totalCents).toBe(81480);
+    });
+
+    it('preço já atual não regrava nada', async () => {
+      const { svc, patch } = make(annual({ status: 'TRIALING', ...NEW }));
+      await svc.getCheckoutSummary(USER, Date.now() + DAY_MS);
+      expect(patch).not.toHaveBeenCalled();
+    });
+
+    it('com cupom, compara o preço de lista do cupom e recalcula o desconto', async () => {
+      const coupons = {
+        current: vi.fn(async () => ({
+          code: 'MOVIVO5',
+          appliesTo: 'FULL_CONTRACT',
+          description: '5%',
+          listChargeCents: 81480,
+          discountCents: 4074,
+        })),
+        repriceAfterPlanSwitch: vi.fn(async () => undefined),
+      };
+      const { svc, patch } = make(
+        annual({ status: 'TRIALING', priceCents: 77406 }),
+        'MOCK',
+        coupons,
+      );
+      await svc.getCheckoutSummary(USER, Date.now() + DAY_MS);
+      expect(patch).toHaveBeenCalledWith(USER, 's1', expect.objectContaining(NEW));
+      expect(coupons.repriceAfterPlanSwitch).toHaveBeenCalledWith(USER);
+    });
+
+    it('com cupom já no preço atual não mexe no contrato', async () => {
+      const coupons = {
+        current: vi.fn(async () => ({
+          code: 'MOVIVO5',
+          appliesTo: 'FULL_CONTRACT',
+          description: '5%',
+          listChargeCents: 101940,
+          discountCents: 5097,
+        })),
+        repriceAfterPlanSwitch: vi.fn(async () => undefined),
+      };
+      const { svc, patch } = make(
+        annual({ status: 'TRIALING', priceCents: 96843 }),
+        'MOCK',
+        coupons,
+      );
+      await svc.getCheckoutSummary(USER, Date.now() + DAY_MS);
+      expect(patch).not.toHaveBeenCalled();
+      expect(coupons.repriceAfterPlanSwitch).not.toHaveBeenCalled();
+    });
+
+    it('mensal compara a mensalidade e o pagamento já sai pelo preço atual', async () => {
+      const { svc, patch, startPayment } = make(row({ status: 'TRIALING' }));
+      const old = row({
+        status: 'TRIALING',
+        priceCents: 7990,
+        monthlyPriceCents: 7990,
+        totalPriceCents: 7990,
+      });
+      const { svc: stale, patch: stalePatch } = make(old);
+      await stale.startCheckoutPayment(
+        USER,
+        { method: 'PIX', payer: PAYER, acceptTerms: true },
+        '127.0.0.1',
+      );
+      expect(stalePatch).toHaveBeenCalledWith(
+        USER,
+        's1',
+        expect.objectContaining({ priceCents: 9990, monthlyPriceCents: 9990 }),
+      );
+      await svc.startCheckoutPayment(
+        USER,
+        { method: 'PIX', payer: PAYER, acceptTerms: true },
+        '127.0.0.1',
+      );
+      expect(patch.mock.calls.filter(([, , values]) => 'plan' in values)).toHaveLength(0);
+      expect(startPayment).toHaveBeenCalledWith(expect.objectContaining({ monthlyCents: 9990 }));
+    });
+  });
+
   describe('troca de plano no checkout', () => {
     const body = {
       method: 'PIX' as const,
@@ -841,9 +957,9 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
         row({
           status: 'TRIALING',
           plan: 'ANNUAL',
-          priceCents: 81480,
-          monthlyPriceCents: 6790,
-          totalPriceCents: 81480,
+          priceCents: 101940,
+          monthlyPriceCents: 8495,
+          totalPriceCents: 101940,
           commitmentMonths: 12,
         }),
       );
@@ -851,23 +967,32 @@ describe('SubscriptionService checkout transparente / getAccess (US-4.2)', () =>
 
       expect(patch).toHaveBeenNthCalledWith(1, USER, 's1', {
         plan: 'QUARTERLY',
-        priceCents: 22770,
-        monthlyPriceCents: 7590,
-        totalPriceCents: 22770,
+        priceCents: 28485,
+        monthlyPriceCents: 9495,
+        totalPriceCents: 28485,
         commitmentMonths: 3,
       });
       expect(startPayment).toHaveBeenCalledWith(
         expect.objectContaining({
           plan: 'QUARTERLY',
-          monthlyCents: 7590,
-          totalCents: 22770,
+          monthlyCents: 9495,
+          totalCents: 28485,
           months: 3,
         }),
       );
     });
 
     it('sem plano no body (ou o mesmo plano) não regrava o contrato', async () => {
-      const { svc, patch } = make(row({ status: 'TRIALING', plan: 'ANNUAL' }));
+      const { svc, patch } = make(
+        row({
+          status: 'TRIALING',
+          plan: 'ANNUAL',
+          priceCents: 101940,
+          monthlyPriceCents: 8495,
+          totalPriceCents: 101940,
+          commitmentMonths: 12,
+        }),
+      );
       await svc.startCheckoutPayment(USER, { ...body, plan: 'ANNUAL' }, '127.0.0.1');
       await svc.startCheckoutPayment(USER, body, '127.0.0.1');
 

@@ -80,7 +80,7 @@ describe('Landing', () => {
     const text = container.textContent ?? '';
     expect(text).toMatch(/Sem baixar outro aplicativo/);
     expect(text).toMatch(/Nutrição integrada/);
-    expect(text).toMatch(/a partir de R\$\s67,90\/mês/);
+    expect(text).toMatch(/a partir de R\$\s84,95\/mês/);
     expect(text).toMatch(/Um plano\. Tudo incluso\./);
   });
 

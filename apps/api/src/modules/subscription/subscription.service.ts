@@ -70,6 +70,17 @@ export function nextStatusForEvent(type: GatewayEventType): SubscriptionStatus {
   }
 }
 
+function catalogSnapshot(plan: SubscriptionPlan) {
+  const spec = PLAN_CATALOG[plan];
+  return {
+    plan,
+    priceCents: spec.priceCents,
+    monthlyPriceCents: spec.monthlyCents,
+    totalPriceCents: spec.priceCents,
+    commitmentMonths: spec.months,
+  };
+}
+
 @Injectable()
 export class SubscriptionService {
   private get hostedCard(): boolean {
@@ -144,8 +155,9 @@ export class SubscriptionService {
   }
 
   async getCheckoutSummary(userId: string, expiresAt: number): Promise<CheckoutSummary | null> {
-    const sub = await this.repo.findByUserId(userId);
-    if (!sub) return null;
+    const stored = await this.repo.findByUserId(userId);
+    if (!stored) return null;
+    const sub = await this.refreshCatalogPrice(userId, stored);
     const plan = SUBSCRIPTION_PLANS.find((candidate) => candidate.id === sub.plan);
     if (!plan) return null;
     return {
@@ -194,6 +206,7 @@ export class SubscriptionService {
       if (sub.status === 'CANCELED' && this.repurchaseAt(sub)) {
         throw new ConflictException('assinatura cancelada ainda tem acesso pago vigente');
       }
+      sub = await this.refreshCatalogPrice(userId, sub);
       const planChanged = body.plan !== undefined && body.plan !== sub.plan;
       if (body.plan !== undefined && planChanged) {
         sub = await this.switchPlan(userId, sub, body.plan);
@@ -294,19 +307,36 @@ export class SubscriptionService {
     }
   }
 
+  private async refreshCatalogPrice(
+    userId: string,
+    sub: SubscriptionRow,
+  ): Promise<SubscriptionRow> {
+    const unpaid =
+      sub.status === 'TRIALING' ||
+      sub.status === 'EXPIRED' ||
+      (sub.status === 'CANCELED' && !this.repurchaseAt(sub));
+    if (!unpaid) return sub;
+    const spec = PLAN_CATALOG[sub.plan];
+    const coupon = (await this.coupons?.current(userId)) ?? null;
+    const listCharge = sub.plan === 'MONTHLY' ? spec.monthlyCents : spec.priceCents;
+    const storedListCharge = coupon ? coupon.listChargeCents : sub.priceCents;
+    if (storedListCharge === listCharge) return sub;
+    const snapshot = catalogSnapshot(sub.plan);
+    await this.repo.patch(userId, sub.id, snapshot);
+    await this.coupons?.repriceAfterPlanSwitch(userId);
+    this.logger.info(
+      { event: 'checkout_price_updated', userId, plan: sub.plan },
+      'checkout_price_updated',
+    );
+    return (await this.repo.findByUserId(userId)) ?? { ...sub, ...snapshot };
+  }
+
   private async switchPlan(
     userId: string,
     sub: SubscriptionRow,
     plan: SubscriptionPlan,
   ): Promise<SubscriptionRow> {
-    const spec = PLAN_CATALOG[plan];
-    const snapshot = {
-      plan,
-      priceCents: spec.priceCents,
-      monthlyPriceCents: spec.monthlyCents,
-      totalPriceCents: spec.priceCents,
-      commitmentMonths: spec.months,
-    };
+    const snapshot = catalogSnapshot(plan);
     await this.repo.patch(userId, sub.id, snapshot);
     this.logger.info(
       { event: 'checkout_plan_changed', userId, from: sub.plan, to: plan },

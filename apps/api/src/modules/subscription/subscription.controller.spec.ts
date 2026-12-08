@@ -22,8 +22,8 @@ const view: SubscriptionView = {
 const summary: CheckoutSummary = {
   plan: 'QUARTERLY',
   label: 'Trimestral',
-  monthlyCents: 7590,
-  totalCents: 22770,
+  monthlyCents: 9495,
+  totalCents: 28485,
   months: 3,
   maxInstallments: 3,
   status: 'TRIALING',

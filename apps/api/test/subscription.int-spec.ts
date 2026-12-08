@@ -123,7 +123,7 @@ describe('SubscriptionModule — gateway MOCK e ciclo de vida (US-4.1)', () => {
     const [row] = await adminClient<Array<{ status: string; price_cents: number }>>`
       SELECT status, price_cents FROM subscriptions WHERE user_id = ${userId}`;
     expect(row.status).toBe('TRIALING');
-    expect(row.price_cents).toBe(7990);
+    expect(row.price_cents).toBe(9990);
   });
 
   it('checkout confirmado → ACTIVE; reenvio é idempotente', async () => {
@@ -157,7 +157,7 @@ describe('SubscriptionModule — gateway MOCK e ciclo de vida (US-4.1)', () => {
         userId,
         externalSubscriptionId: sub,
         plan: 'MONTHLY',
-        priceCents: 7990,
+        priceCents: 9990,
       }),
     );
     expect(
@@ -175,7 +175,7 @@ describe('SubscriptionModule — gateway MOCK e ciclo de vida (US-4.1)', () => {
           userId,
           externalSubscriptionId: sub,
           plan: 'MONTHLY',
-          priceCents: 7990,
+          priceCents: 9990,
         }),
       ),
     ).rejects.toBeInstanceOf(InvalidTransitionError);
@@ -203,7 +203,7 @@ describe('Fim do período pago (varredura de expiração)', () => {
         userId,
         externalSubscriptionId: `sub_${RUN}_${seq}`,
         plan: 'QUARTERLY',
-        priceCents: 22770,
+        priceCents: 28485,
       }),
     );
     const repo = app.get(SubscriptionRepository);
@@ -229,7 +229,7 @@ describe('Fim do período pago (varredura de expiração)', () => {
         userId,
         externalSubscriptionId: `sub_${RUN}_${seq}`,
         plan: 'ANNUAL',
-        priceCents: 81480,
+        priceCents: 101940,
       }),
     );
     await svc.cancel(userId, 'teste');
@@ -246,7 +246,7 @@ describe('Ações self-service: cancelar / pausar / retomar (US-4.5)', () => {
       userId,
       externalSubscriptionId: `ext_${userId}`,
       plan: 'MONTHLY',
-      priceCents: 7990,
+      priceCents: 9990,
     });
   }
 
@@ -296,7 +296,7 @@ describe('Endpoints US-4.6: checkout e portal (view)', () => {
     await svc.startTrial(userId, 'QUARTERLY');
     const { token } = await checkoutTokens.issue(userId);
     const res = await controller.checkoutSummary(token);
-    expect(res).toMatchObject({ plan: 'QUARTERLY', monthlyCents: 7590, totalCents: 22770 });
+    expect(res).toMatchObject({ plan: 'QUARTERLY', monthlyCents: 9495, totalCents: 28485 });
     expect(JSON.stringify(res)).not.toContain(userId);
   });
 
@@ -344,7 +344,7 @@ describe('Arrependimento, recompra e isolamento (checkout hospedado)', () => {
       userId,
       externalSubscriptionId: `sub_${RUN}_${(seq += 1)}`,
       plan,
-      priceCents: 22770,
+      priceCents: 28485,
     });
     await svc.applyGatewayEvent({ ...event, externalPaymentId: `pay_${RUN}_${seq}` });
   }
@@ -411,7 +411,7 @@ describe('Arrependimento, recompra e isolamento (checkout hospedado)', () => {
       userId,
       externalSubscriptionId: pending?.externalSubscriptionId ?? `sub_${RUN}_${(seq += 1)}`,
       plan: 'QUARTERLY',
-      priceCents: 22770,
+      priceCents: 28485,
     });
     await svc.applyGatewayEvent({ ...confirm, externalPaymentId: `pay_${RUN}_${(seq += 1)}` });
     const renewed = await svc.getForUser(userId);

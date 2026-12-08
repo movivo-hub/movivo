@@ -21,44 +21,47 @@ export interface SubscriptionPlanOption {
 }
 
 export const SUBSCRIPTION_PRICING = {
-  baseMonthlyCents: 7990,
+  baseMonthlyCents: 9990,
   plans: [
-    { id: 'MONTHLY', label: 'Mensal', months: 1, monthlyCents: 7990, periodDays: 30 },
-    { id: 'QUARTERLY', label: 'Trimestral', months: 3, monthlyCents: 7590, periodDays: 90 },
-    { id: 'SEMIANNUAL', label: 'Semestral', months: 6, monthlyCents: 7190, periodDays: 180 },
-    { id: 'ANNUAL', label: 'Anual', months: 12, monthlyCents: 6790, periodDays: 365 },
+    { id: 'MONTHLY', label: 'Mensal', months: 1, discountPercent: 0, periodDays: 30 },
+    { id: 'QUARTERLY', label: 'Trimestral', months: 3, discountPercent: 5, periodDays: 90 },
+    { id: 'SEMIANNUAL', label: 'Semestral', months: 6, discountPercent: 10, periodDays: 180 },
+    { id: 'ANNUAL', label: 'Anual', months: 12, discountPercent: 15, periodDays: 365 },
   ],
   recommendedPlan: 'SEMIANNUAL',
 } as const satisfies {
   baseMonthlyCents: number;
-  plans: readonly (Omit<
-    SubscriptionPlanOption,
-    'priceCents' | 'recommended' | 'discountPercent'
-  > & {
-    monthlyCents: number;
-  })[];
+  plans: readonly Omit<SubscriptionPlanOption, 'priceCents' | 'monthlyCents' | 'recommended'>[];
   recommendedPlan: SubscriptionPlanId;
 };
+
+const PRICE_STEP_CENTS = 5;
+
+export function discountedMonthlyCents(
+  discountPercent: number,
+  baseMonthlyCents: number = SUBSCRIPTION_PRICING.baseMonthlyCents,
+): number {
+  const exact = (baseMonthlyCents * (100 - discountPercent)) / 100;
+  return Math.ceil(exact / PRICE_STEP_CENTS - 1e-9) * PRICE_STEP_CENTS;
+}
 
 export function planPriceCents(months: number, monthlyCents: number): number {
   return months * monthlyCents;
 }
 
-export function planDiscountPercent(
-  monthlyCents: number,
-  baseMonthlyCents: number = SUBSCRIPTION_PRICING.baseMonthlyCents,
-): number {
-  return Math.max(0, Math.round((1 - monthlyCents / baseMonthlyCents) * 100));
-}
-
 export const SUBSCRIPTION_PLANS: readonly SubscriptionPlanOption[] = SUBSCRIPTION_PRICING.plans.map(
-  ({ monthlyCents, ...plan }) => ({
-    ...plan,
-    monthlyCents,
-    priceCents: planPriceCents(plan.months, monthlyCents),
-    discountPercent: planDiscountPercent(monthlyCents),
-    recommended: plan.id === SUBSCRIPTION_PRICING.recommendedPlan,
-  }),
+  (plan) => {
+    const monthlyCents =
+      plan.discountPercent === 0
+        ? SUBSCRIPTION_PRICING.baseMonthlyCents
+        : discountedMonthlyCents(plan.discountPercent);
+    return {
+      ...plan,
+      monthlyCents,
+      priceCents: planPriceCents(plan.months, monthlyCents),
+      recommended: plan.id === SUBSCRIPTION_PRICING.recommendedPlan,
+    };
+  },
 );
 
 const digits = (minimum: number, maximum = minimum) =>

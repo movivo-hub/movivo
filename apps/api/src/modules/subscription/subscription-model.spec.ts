@@ -19,15 +19,15 @@ describe('subscription-model — catálogo de planos (US-4.1)', () => {
     expect(Object.keys(PLAN_CATALOG).sort()).toEqual(
       ['ANNUAL', 'MONTHLY', 'QUARTERLY', 'SEMIANNUAL'].sort(),
     );
-    expect(PLAN_CATALOG.MONTHLY.priceCents).toBe(7990);
-    expect(PLAN_CATALOG.QUARTERLY.priceCents).toBe(22770);
-    expect(PLAN_CATALOG.SEMIANNUAL.priceCents).toBe(43140);
-    expect(PLAN_CATALOG.ANNUAL.priceCents).toBe(81480);
+    expect(PLAN_CATALOG.MONTHLY.priceCents).toBe(9990);
+    expect(PLAN_CATALOG.QUARTERLY.priceCents).toBe(28485);
+    expect(PLAN_CATALOG.SEMIANNUAL.priceCents).toBe(53970);
+    expect(PLAN_CATALOG.ANNUAL.priceCents).toBe(101940);
     expect(
       ['QUARTERLY', 'SEMIANNUAL', 'ANNUAL'].map((id) => {
         const months = { QUARTERLY: 3, SEMIANNUAL: 6, ANNUAL: 12 }[id] ?? 1;
         return Math.round(
-          (1 - PLAN_CATALOG[id as keyof typeof PLAN_CATALOG].priceCents / (7990 * months)) * 100,
+          (1 - PLAN_CATALOG[id as keyof typeof PLAN_CATALOG].priceCents / (9990 * months)) * 100,
         );
       }),
     ).toEqual([5, 10, 15]);

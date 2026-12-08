@@ -39,9 +39,9 @@ describe('PricingPlans', () => {
     const { container } = render(<PricingPlans />);
     await user.click(screen.getByRole('radio', { name: /Anual/ }));
     const text = normalized(container.textContent);
-    expect(text).toContain('67,90');
-    expect(text).toContain('R$ 814,80 por ano');
-    expect(text).toContain('economia de R$ 144,00');
+    expect(text).toContain('84,95');
+    expect(text).toContain('R$ 1.019,40 por ano');
+    expect(text).toContain('economia de R$ 179,40');
     expect(text).toContain('15% OFF');
 
     await user.click(screen.getByRole('radio', { name: /Mensal/ }));
