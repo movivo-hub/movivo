@@ -165,4 +165,11 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VPS: ${{ secrets.VPS_HOST }}
           SHA: ${{ needs.conferir.outputs.sha }}
-        run: infra/vps/deploy.sh "${SHA::7}"
+          DOMINIO_ATIVO: ${{ vars.VPS_DOMINIO_ATIVO }}
+        run: |
+          opcoes=()
+          if [ "$DOMINIO_ATIVO" != true ]; then
+            echo "::notice::O domínio ainda não aponta para a VPS nova: só o teste interno será feito."
+            opcoes+=(--interno)
+          fi
+          infra/vps/deploy.sh "${opcoes[@]}" "${SHA::7}"
