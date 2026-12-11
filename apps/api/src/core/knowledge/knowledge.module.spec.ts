@@ -36,6 +36,12 @@ describe('createEmbedding — gate neutro de dados', () => {
     );
   });
 
+  it('em produção sobe sem chave, que chega depois pelo painel', async () => {
+    const embedding = createEmbedding(config({ production: true, approved: true }));
+    expect(embedding).toBeInstanceOf(BatchingEmbedding);
+    await expect(embedding.embed('texto')).rejects.toThrow('sem chave');
+  });
+
   it('falha fechado em produção sem aprovação, mesmo que haja uma chave', () => {
     expect(() => createEmbedding(config({ production: true, key: 'sk-test' }))).toThrow(
       'KNOWLEDGE_OPENAI_EMBEDDING_HEALTH_DATA_APPROVED=true',

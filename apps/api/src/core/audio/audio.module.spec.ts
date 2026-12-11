@@ -74,6 +74,19 @@ describe('createAudioTranscription — cascata de STT com gate próprio por forn
     expect(legsOf(cascade).map((l) => l.name)).toEqual(['GROQ']);
   });
 
+  it('aprovada e sem chave: a perna existe e passa a valer quando a chave chega pelo painel', async () => {
+    const source = config({ openaiApproved: true });
+    const cascade = createAudioTranscription(source, fakeLogger()) as AudioTranscriptionCascade;
+    const audio = { audio: Buffer.from('x'), mimeType: 'audio/ogg' };
+    await expect(cascade.transcribe(audio)).rejects.toThrow('sem chave');
+    Object.assign(source.audioTranscription, { openaiApiKey: 'sk-painel' });
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ text: 'oi' }), { status: 200 }));
+    await expect(cascade.transcribe(audio)).resolves.toBe('oi');
+    fetchMock.mockRestore();
+  });
+
   it('nenhuma configurada: cascata vazia (lança ao transcrever, nunca finge)', async () => {
     const cascade = createAudioTranscription(config({}), fakeLogger());
     expect(legsOf(cascade as AudioTranscriptionCascade)).toEqual([]);

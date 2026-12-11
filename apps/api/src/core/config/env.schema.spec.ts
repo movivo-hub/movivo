@@ -89,13 +89,8 @@ describe('envSchema', () => {
     });
   });
 
-  it('exige chave e token de webhook quando o provedor é ASAAS', () => {
-    const result = envSchema.safeParse({ ...VALID, PAYMENT_PROVIDER: 'ASAAS' });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    const message = formatEnvError(result.error);
-    expect(message).toContain('ASAAS_API_KEY');
-    expect(message).toContain('ASAAS_WEBHOOK_SECRET');
+  it('sobe sem as chaves do Asaas, que são cadastradas pelo painel', () => {
+    expect(envSchema.safeParse({ ...VALID, PAYMENT_PROVIDER: 'ASAAS' }).success).toBe(true);
   });
 
   it('aceita somente os domínios oficiais e reserva o Asaas real ao ambiente de produção', () => {

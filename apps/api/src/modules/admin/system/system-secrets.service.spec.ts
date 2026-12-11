@@ -171,6 +171,21 @@ describe('SystemSecretsService.set', () => {
     expect(config.managedValue('ANTHROPIC_API_KEY')).toBe(cipherValue);
     expect(config.sourceOf('OPENAI_API_KEY')).toBe('MISSING');
   });
+
+  it('falha ao decifrar mantém o valor atual e tenta de novo na próxima rodada', async () => {
+    const { service, config, cipher } = setup();
+    const row = { key: 'OPENAI_API_KEY', valueCipher: 'cifra', updatedAt: new Date() };
+    (
+      service as unknown as { db: { runAsSystem: (cb: (tx: unknown) => unknown) => unknown } }
+    ).db.runAsSystem = (cb) => cb({ select: () => ({ from: async () => [row] }) });
+    config.setPanelOverride('OPENAI_API_KEY', 'sk-atual');
+    cipher.decryptText.mockRejectedValueOnce(new Error('vault fechado'));
+    await service.sync();
+    expect(config.managedValue('OPENAI_API_KEY')).toBe('sk-atual');
+    cipher.decryptText.mockResolvedValueOnce('sk-nova');
+    await service.sync();
+    expect(config.managedValue('OPENAI_API_KEY')).toBe('sk-nova');
+  });
 });
 
 describe('RBAC e reconfirmação', () => {

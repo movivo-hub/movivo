@@ -8,13 +8,13 @@ import { OpenAiEmbedding } from './openai-embedding';
 
 export function createEmbedding(config: AppConfigService): EmbeddingPort {
   const { openaiApiKey, timeoutMs } = config.llm;
-  if (openaiApiKey && config.knowledge.openaiEmbeddingHealthDataApproved) {
+  const approved = config.knowledge.openaiEmbeddingHealthDataApproved;
+  if (approved && (openaiApiKey || config.isProduction)) {
     return new BatchingEmbedding(new OpenAiEmbedding(() => config.llm.openaiApiKey, timeoutMs));
   }
   if (config.isProduction) {
     throw new Error(
-      'Embedding de produção exige OPENAI_API_KEY e ' +
-        'KNOWLEDGE_OPENAI_EMBEDDING_HEALTH_DATA_APPROVED=true.',
+      'Embedding de produção exige KNOWLEDGE_OPENAI_EMBEDDING_HEALTH_DATA_APPROVED=true.',
     );
   }
   return new FakeEmbedding();

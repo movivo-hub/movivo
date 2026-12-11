@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VPS="${VPS:-deploy@187.127.40.87}"
+VPS="${VPS:-deploy@189.24.26.50}"
 DEST=/opt/movivo/sites/convite
 SITE_URL="${CONVITE_SITE_URL:-https://convite.movivo.com.br}"
 ALLOW_INDEXING="${CONVITE_ALLOW_INDEXING:-false}"

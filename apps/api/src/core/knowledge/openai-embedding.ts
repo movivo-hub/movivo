@@ -29,6 +29,7 @@ export class OpenAiEmbedding implements EmbeddingPort {
 
   async embedBatch(texts: string[]): Promise<number[][]> {
     if (texts.length === 0) return [];
+    if (!this.apiKey) throw new Error('Provider de embedding sem chave configurada.');
 
     let response: Response;
     try {

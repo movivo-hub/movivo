@@ -66,19 +66,22 @@ export class SystemSecretsService implements OnModuleInit, OnModuleDestroy {
       .join('|');
     if (!force && signature === this.lastSync) return;
     const present = new Set<string>();
+    let failed = false;
     for (const row of rows) {
       if (!this.isManaged(row.key)) continue;
       try {
         this.config.setPanelOverride(row.key, await this.cipher.decryptText(row.valueCipher));
         present.add(row.key);
       } catch {
+        failed = true;
+        present.add(row.key);
         this.logger.error(`chave do painel não decifrou: ${row.key}`);
       }
     }
     for (const key of PANEL_MANAGED_KEYS) {
       if (!present.has(key)) this.config.setPanelOverride(key, null);
     }
-    this.lastSync = signature;
+    this.lastSync = failed ? '' : signature;
   }
 
   async list(actor: AuthenticatedUser): Promise<SystemSecretsResponse> {

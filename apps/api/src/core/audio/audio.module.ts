@@ -16,13 +16,13 @@ export function createAudioTranscription(
 ): AudioTranscriptionPort {
   const audio = config.audioTranscription;
   const legs: AudioTranscriptionLeg[] = [];
-  if (audio.openaiApiKey && audio.openaiHealthDataApproved) {
+  if (audio.openaiHealthDataApproved) {
     legs.push({
       name: 'OPENAI',
       port: new OpenAiTranscription(() => config.audioTranscription.openaiApiKey, audio.timeoutMs),
     });
   }
-  if (audio.groqApiKey && audio.groqHealthDataApproved) {
+  if (audio.groqHealthDataApproved) {
     legs.push({
       name: 'GROQ',
       port: new GroqTranscription(() => config.audioTranscription.groqApiKey, audio.timeoutMs),

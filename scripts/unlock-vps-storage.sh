@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-key_file="${MOVIVO_STORAGE_KEY_FILE:-$HOME/.local/share/movivo-security/production-recovery/storage-luks.key}"
-host="${MOVIVO_VPS_HOST:-deploy@187.127.40.87}"
+key_file="${MOVIVO_STORAGE_KEY_FILE:-$HOME/.local/share/movivo-security/production-recovery/storage-luks-srv2210028.key}"
+host="${MOVIVO_VPS_HOST:-deploy@189.24.26.50}"
 [[ -s "$key_file" ]] || { echo 'Chave privada de armazenamento ausente.' >&2; exit 1; }
 [[ "$(stat -f %Lp "$key_file")" == 600 ]] || {
   echo 'A chave deve ter permissão 0600.' >&2; exit 1;

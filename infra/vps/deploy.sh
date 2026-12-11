@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VPS="${VPS:-deploy@187.127.40.87}"
+VPS="${VPS:-deploy@189.24.26.50}"
 APP_DIR=/opt/movivo
 REGISTRY=ghcr.io/movivo-hub
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,11 +13,12 @@ SSH=(ssh -o ControlMaster=auto -o ControlPath="$ctl" -o ControlPersist=120 "$VPS
 log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
 
-build=0 rollback=0 version=""
+build=0 rollback=0 internal=0 version=""
 for arg in "$@"; do
   case "$arg" in
     --build) build=1 ;;
     --rollback) rollback=1 ;;
+    --interno) internal=1 ;;
     -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     -*) die "opção desconhecida: $arg" ;;
     *) version="$arg" ;;
@@ -64,7 +65,7 @@ cp scripts/provision-security.py scripts/verify-vault-restore.py scripts/renew-s
 cp scripts/verify-security.mjs "$stage/bin/"
 cp infra/security/movivo-*.service infra/security/movivo-*.timer "$stage/bin/"
 cp infra/vps/api.env "$stage/api.env"
-sed -i.bak -E '/^(ARARAHQ_|STRIPE_|WHATSAPP_TRANSPORT_PROVIDER=)/d' "$stage/api.env"
+sed -i.bak -E '/^(ARARAHQ_|STRIPE_|WHATSAPP_TRANSPORT_PROVIDER=|(ASAAS_API_KEY|ASAAS_WEBHOOK_SECRET|DEEPSEEK_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GROQ_API_KEY)_FILE=)/d' "$stage/api.env"
 rm -f "$stage/api.env.bak"
 cp infra/vps/nginx/conf.d/movivo.conf "$stage/nginx/conf.d/"
 cp -R infra/postgres infra/pgbouncer infra/redis infra/nginx "$stage/infra/"
@@ -98,20 +99,6 @@ COPYFILE_DISABLE=1 tar -C "$stage" --no-xattrs "${mac_tar_flags[@]}" -cf - \
 log "2/8 Segredos"
 "${SSH[@]}" 'bash -s' < infra/vps/gen-prod-secrets.sh
 "${SSH[@]}" "rm -f ${APP_DIR}/secrets/ararahq_* ${APP_DIR}/secrets/stripe_*"
-PRODUCTION_SECRETS_DIR="${PRODUCTION_SECRETS_DIR:-secrets/producao}"
-for key in asaas_api_key deepseek_api_key openai_api_key anthropic_api_key groq_api_key; do
-  if "${SSH[@]}" "test -s ${APP_DIR}/secrets/${key}"; then
-    echo "  = ${key} (já na VPS)"
-    continue
-  fi
-  [[ -s "${PRODUCTION_SECRETS_DIR}/${key}" ]] || die "${key} ausente na VPS e vazio em ${PRODUCTION_SECRETS_DIR}: preencha a credencial de produção"
-  if [[ -f "secrets/desenvolvimento/${key}" ]] && cmp -s "secrets/desenvolvimento/${key}" "${PRODUCTION_SECRETS_DIR}/${key}"; then
-    die "${key} repete a credencial local de desenvolvimento; gere chave exclusiva de produção no fornecedor"
-  fi
-  "${SSH[@]}" "umask 022; cat > ${APP_DIR}/secrets/${key}; chmod 644 ${APP_DIR}/secrets/${key}" < "${PRODUCTION_SECRETS_DIR}/${key}"
-  echo "  + ${key} (${PRODUCTION_SECRETS_DIR})"
-done
-
 "${SSH[@]}" "cd ${APP_DIR} && python3 bin/provision-security.py --root ${APP_DIR} --environment production"
 
 log "3/8 Certificado da origem"
@@ -192,6 +179,16 @@ log "8/8 Manutenção, backup, teste de restore e smoke test"
   sudo systemctl daemon-reload
   sudo systemctl enable --now movivo-backup.timer movivo-restore-test.timer movivo-vault-unseal.service movivo-vault-unseal.timer movivo-certificate-renewal.timer movivo-docker-prune.timer >/dev/null
   systemctl list-timers movivo-backup.timer movivo-restore-test.timer movivo-docker-prune.timer --no-pager | head -4"
+
+if [[ $internal -eq 1 ]]; then
+  "${SSH[@]}" "cd ${APP_DIR} && docker compose exec -T api node -e '
+    const urls = [\"https://localhost:3443/api/v1/health\", \"https://web:3444/\"];
+    Promise.all(urls.map((url) => fetch(url).then((r) => { console.log(r.status, url); return r.status === 200; })))
+      .then((ok) => process.exit(ok.every(Boolean) ? 0 : 1), () => process.exit(1));'" \
+    || die "teste interno falhou"
+  log "Versão ${version} instalada e respondendo dentro da VPS; o domínio público não foi testado"
+  exit 0
+fi
 
 smoke_ok=1
 for url in https://api.movivo.com.br/api/v1/health https://movivo.com.br/; do
