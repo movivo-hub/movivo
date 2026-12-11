@@ -35,7 +35,7 @@ export function buildFaq(plans: readonly LandingPlan[] = LANDING_PLANS): FaqItem
       id: 'quem-responde',
       question: 'Quem conversa comigo no WhatsApp?',
       answer:
-        'A assistente da MOVIVO, uma inteligência artificial que trabalha dentro da metodologia e das regras definidas por profissionais registrados nos seus conselhos. Ela responde a qualquer hora. Sinais de saúde, dores e situações fora dessas regras seguem para avaliação humana.',
+        'Quem conversa com você pelo WhatsApp são os agentes especialistas da MOVIVO, um time de inteligência artificial treinado por profissionais. Eles estão disponíveis a qualquer hora, sempre seguindo a metodologia e as regras definidas por profissionais. Sinais de saúde, dores e situações fora dessas regras seguem para avaliação humana.',
     },
     {
       id: 'profissional',
@@ -70,7 +70,7 @@ export function buildFaq(plans: readonly LandingPlan[] = LANDING_PLANS): FaqItem
       id: 'modalidades',
       question: 'Posso escolher a modalidade? E combinar mais de uma?',
       answer:
-        'Sim. Você escolhe entre musculação, corrida e HYROX, ou combina musculação com corrida no treino híbrido. Se pratica outro esporte, como futebol ou ciclismo, informe na anamnese: o plano considera essa carga.',
+        'Sim. Você escolhe entre musculação, corrida e HYROX, ou uma combinação entre as modalidades que você quiser praticar, estruturada para que a recuperação e a alimentação façam sentido e trabalhem juntas. Se pratica outro esporte, como futebol ou ciclismo, informe na anamnese: o plano considera essa carga.',
     },
     {
       id: 'nutricao',

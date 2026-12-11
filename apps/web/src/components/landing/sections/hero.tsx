@@ -64,8 +64,8 @@ export function Hero() {
               ))}
             </ul>
             <p className={styles.seal} data-hero-in="3">
-              Método com responsável técnico registrado no CREF.{' '}
-              <a href={`#${SECTION_IDS.trust}`}>Quem está por trás</a>
+              Método estruturado por um responsável profissional.{' '}
+              <a href={`#${SECTION_IDS.trust}`}>Veja quem está por trás</a>
             </p>
           </div>
         </div>

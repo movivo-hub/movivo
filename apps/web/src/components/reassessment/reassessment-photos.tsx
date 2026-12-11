@@ -137,7 +137,7 @@ export function ReassessmentPhotos({
         <div
           role="group"
           aria-labelledby="photo-consent-title"
-          className="flex flex-col gap-3 rounded-xl border border-border bg-secondary/40 p-4"
+          className="flex flex-col gap-3 rounded-xl border border-coral bg-coral/10 p-4"
         >
           <h3 id="photo-consent-title" className="text-body font-semibold text-foreground">
             {TERM.title}

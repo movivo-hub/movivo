@@ -41,7 +41,7 @@ const MODALITIES: readonly Modality[] = [
   {
     id: 'hybrid',
     name: 'Treino híbrido',
-    text: 'Musculação e corrida na mesma semana, sem uma atrapalhar a outra, com a recuperação no plano.',
+    text: 'Ou uma combinação entre as modalidades que você quiser praticar, estruturada para que a recuperação e a alimentação façam sentido e trabalhem juntas.',
     photo: { src: movivoAssets.photos.hybrid, position: '45% 50%' },
   },
 ];

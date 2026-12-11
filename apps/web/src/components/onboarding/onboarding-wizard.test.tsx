@@ -359,7 +359,7 @@ describe('OnboardingWizard — anamnese complementar', () => {
       screen.getByText(/a MOVIVO decide quantos treinos de corrida fazem sentido/),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('group', { name: /pratica algum esporte por fora/ })).getByRole(
+      within(screen.getByRole('group', { name: /pratica algum esporte na sua rotina/ })).getByRole(
         'radio',
         { name: 'Sim' },
       ),

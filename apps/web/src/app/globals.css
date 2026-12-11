@@ -249,6 +249,10 @@
     @apply bg-background text-foreground font-sans antialiased;
   }
 
+  textarea {
+    resize: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
