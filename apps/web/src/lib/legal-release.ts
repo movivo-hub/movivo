@@ -1,4 +1,4 @@
-import { CONSENT_VERSIONS } from '@movivo/shared';
+import { CONSENT_VERSIONS } from '@movivo/shared/consent-versions';
 
 export const LEGAL_RELEASE: {
   terms: string | null;

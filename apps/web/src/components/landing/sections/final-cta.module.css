@@ -7,6 +7,12 @@
   isolation: isolate;
 }
 
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
 .media {
   position: absolute;
   inset: 0;

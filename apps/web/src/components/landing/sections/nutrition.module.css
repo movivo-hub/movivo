@@ -75,7 +75,7 @@
 }
 
 .features li:last-child .featureIndex {
-  color: var(--color-coral);
+  color: #e03400;
 }
 
 .features span:not(.featureIndex) {

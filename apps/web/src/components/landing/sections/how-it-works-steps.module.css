@@ -157,7 +157,7 @@
   font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
-  color: var(--color-text-muted-light);
+  color: #727876;
 }
 
 .counter strong {
@@ -201,7 +201,7 @@
 
 .label span {
   font-variant-numeric: tabular-nums;
-  color: var(--color-coral);
+  color: #e03400;
 }
 
 .title {

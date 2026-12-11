@@ -19,6 +19,7 @@ export function FinalCta() {
       className={cn(landing.themeDeep, styles.final)}
       aria-labelledby="final-title"
     >
+      <div className={styles.backdrop} aria-hidden="true" />
       <div className={styles.media} data-reveal-media="" aria-hidden="true">
         <Image
           src={movivoAssets.photos.finale}

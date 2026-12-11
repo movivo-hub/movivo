@@ -6,6 +6,7 @@ export const cabinetGrotesk = localFont({
     { path: './fonts/CabinetGrotesk-800.woff2', weight: '800', style: 'normal' },
   ],
   display: 'swap',
+  preload: false,
   variable: '--font-cabinet',
   fallback: ['Helvetica Neue', 'Arial', 'sans-serif'],
 });
@@ -17,6 +18,7 @@ export const satoshi = localFont({
     { path: './fonts/Satoshi-700.woff2', weight: '700', style: 'normal' },
   ],
   display: 'swap',
+  preload: false,
   variable: '--font-satoshi',
   fallback: ['Helvetica Neue', 'Arial', 'system-ui', 'sans-serif'],
 });

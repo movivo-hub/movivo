@@ -86,7 +86,7 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
-  color: var(--color-text-muted-light);
+  color: #6c736f;
   transition: color var(--dur-state) var(--ease-out);
 }
 
@@ -158,12 +158,12 @@
   max-width: 17ch;
 }
 
-.act .actTitle {
+.layout[data-settled] .act .actTitle {
   transition: color 400ms var(--ease-out);
 }
 
 @media (min-width: 1024px) {
-  .act:not([data-active]) .actTitle {
+  .layout[data-engaged] .act:not([data-active]) .actTitle {
     color: rgba(20, 32, 28, 0.32);
   }
 }
