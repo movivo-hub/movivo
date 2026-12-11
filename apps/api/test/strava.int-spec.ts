@@ -20,7 +20,7 @@ import { QueueManager } from '../src/modules/jobs/queue-manager.service';
 import { StravaService, type StravaJob } from '../src/modules/training/strava/strava.service';
 import { createStudent } from './plan-fixtures';
 
-const ATHLETE = String(Date.now()).slice(-9);
+const ATHLETE = String(Date.now() % 1_000_000_000);
 
 let app: INestApplication;
 let db: TenantDatabase;
