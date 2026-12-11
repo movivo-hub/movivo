@@ -3,7 +3,7 @@ import {
   SUBSCRIPTION_PRICING,
   type SubscriptionPlanId,
   type SubscriptionPlanOption,
-} from '@movivo/shared';
+} from '@movivo/shared/subscription-plans';
 
 export interface LandingPlan {
   id: SubscriptionPlanId;

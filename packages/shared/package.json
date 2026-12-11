@@ -11,6 +11,14 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./consent-versions": {
+      "types": "./dist/consent-versions.d.ts",
+      "default": "./dist/consent-versions.js"
+    },
+    "./subscription-plans": {
+      "types": "./dist/subscription-plans.d.ts",
+      "default": "./dist/subscription-plans.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

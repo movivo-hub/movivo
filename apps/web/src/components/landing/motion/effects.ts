@@ -3,6 +3,22 @@ import type { MotionSetup } from './use-gsap';
 type EffectApi = Parameters<MotionSetup>[0];
 type Effect = (api: EffectApi) => void | (() => void);
 
+const ENGAGE_EVENTS = ['scroll', 'resize'] as const;
+
+function onEngage(target: HTMLElement, engage: () => void): () => void {
+  if (target.getBoundingClientRect().top < window.innerHeight) {
+    engage();
+    return () => undefined;
+  }
+  const stop = () => ENGAGE_EVENTS.forEach((type) => window.removeEventListener(type, start));
+  function start() {
+    stop();
+    engage();
+  }
+  ENGAGE_EVENTS.forEach((type) => window.addEventListener(type, start, { passive: true }));
+  return stop;
+}
+
 function converge({ gsap, root, conditions }: EffectApi) {
   if (!conditions.motion) return;
   const stage = root.querySelector<HTMLElement>('[data-converge]');
@@ -11,26 +27,35 @@ function converge({ gsap, root, conditions }: EffectApi) {
   if (!stage || !words.length) return;
 
   const spread = conditions.desktop ? [-34, 30, -18] : [-14, 12, -8];
-  const timeline = gsap.timeline({
-    defaults: { ease: 'none' },
-    scrollTrigger: {
-      trigger: stage,
-      start: 'top 85%',
-      end: conditions.desktop ? 'center 45%' : 'center 55%',
-      scrub: 0.5,
-    },
+  let timeline: ReturnType<typeof gsap.timeline> | undefined;
+  const stop = onEngage(stage, () => {
+    const built = gsap.timeline({
+      defaults: { ease: 'none' },
+      scrollTrigger: {
+        trigger: stage,
+        start: 'top 85%',
+        end: conditions.desktop ? 'center 45%' : 'center 55%',
+        scrub: 0.5,
+      },
+    });
+    words.forEach((word, index) => {
+      built.fromTo(
+        word,
+        { xPercent: spread[index % spread.length] as number, opacity: 0.28 },
+        { xPercent: 0, opacity: 1 },
+        0,
+      );
+    });
+    if (result) {
+      built.fromTo(result, { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.35 }, 0.65);
+    }
+    timeline = built;
   });
-  words.forEach((word, index) => {
-    timeline.fromTo(
-      word,
-      { xPercent: spread[index % spread.length] ?? 0, opacity: 0.28 },
-      { xPercent: 0, opacity: 1 },
-      0,
-    );
-  });
-  if (result) {
-    timeline.fromTo(result, { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.35 }, 0.65);
-  }
+
+  return () => {
+    stop();
+    timeline?.revert();
+  };
 }
 
 function lift({ gsap, root, conditions }: EffectApi) {
@@ -62,6 +87,13 @@ function howItWorks({ ScrollTrigger, root, conditions }: EffectApi) {
       else element.removeAttribute('data-active');
     });
 
+  const stop = onEngage(layout, () => {
+    layout.setAttribute('data-engaged', '');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => layout.setAttribute('data-settled', '')),
+    );
+  });
+
   acts.forEach((act, index) => {
     ScrollTrigger.create({
       trigger: act,
@@ -77,6 +109,9 @@ function howItWorks({ ScrollTrigger, root, conditions }: EffectApi) {
   });
 
   return () => {
+    stop();
+    layout.removeAttribute('data-engaged');
+    layout.removeAttribute('data-settled');
     layout.dataset.activeAct = '0';
     toggle(acts, -1);
     toggle(visuals, -1);

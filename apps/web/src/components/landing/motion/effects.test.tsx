@@ -33,6 +33,7 @@ function byTrigger(triggers: FakeTrigger[], element: Element, callback: keyof Fa
 
 beforeEach(() => {
   document.body.innerHTML = '';
+  vi.restoreAllMocks();
 });
 
 describe('movimento reduzido', () => {
@@ -71,6 +72,37 @@ describe('converge', () => {
       for (const move of moves ?? []) expect(move[3]).toMatchObject({ xPercent: 0, opacity: 1 });
     },
   );
+
+  it('abaixo da tela, as partes só saem do lugar na primeira rolagem e o cleanup desfaz', () => {
+    render(<Manifesto />);
+    const stage = document.querySelector<HTMLElement>('[data-converge]');
+    vi.spyOn(stage as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+      top: window.innerHeight + 400,
+    } as DOMRect);
+    const { timelines, cleanup } = run('converge', MOBILE_MOTION);
+    expect(timelines).toHaveLength(0);
+
+    window.dispatchEvent(new Event('scroll'));
+    expect(timelines).toHaveLength(1);
+    window.dispatchEvent(new Event('scroll'));
+    expect(timelines).toHaveLength(1);
+
+    cleanup?.();
+    expect(timelines[0]?.revert).toHaveBeenCalled();
+  });
+
+  it('sem rolagem, o cleanup cancela a espera e nada é criado', () => {
+    render(<Manifesto />);
+    const stage = document.querySelector<HTMLElement>('[data-converge]');
+    vi.spyOn(stage as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+      top: window.innerHeight + 400,
+    } as DOMRect);
+    const { timelines, cleanup } = run('converge', DESKTOP_MOTION);
+
+    cleanup?.();
+    window.dispatchEvent(new Event('resize'));
+    expect(timelines).toHaveLength(0);
+  });
 });
 
 describe('how it works', () => {
@@ -94,6 +126,28 @@ describe('how it works', () => {
     if (typeof cleanup === 'function') cleanup();
     expect(layout?.dataset.activeAct).toBe('0');
     expect(third).not.toHaveAttribute('data-active');
+  });
+
+  it('os atos só ficam apagados depois que a seção entra em jogo, e sem transição nesse instante', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    render(<HowItWorks />);
+    const { cleanup } = run('howItWorks', DESKTOP_MOTION);
+    const layout = document.querySelector<HTMLElement>('[data-how-layout]');
+    expect(layout).toHaveAttribute('data-engaged');
+    expect(layout).not.toHaveAttribute('data-settled');
+
+    frames.shift()?.(0);
+    expect(layout).not.toHaveAttribute('data-settled');
+    frames.shift()?.(0);
+    expect(layout).toHaveAttribute('data-settled');
+
+    if (typeof cleanup === 'function') cleanup();
+    expect(layout).not.toHaveAttribute('data-engaged');
+    expect(layout).not.toHaveAttribute('data-settled');
   });
 });
 

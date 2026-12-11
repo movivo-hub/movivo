@@ -18,6 +18,7 @@ export type FakeTimeline = {
   calls: unknown[][];
   play: ReturnType<typeof vi.fn>;
   pause: ReturnType<typeof vi.fn>;
+  revert: ReturnType<typeof vi.fn>;
   scrollTrigger?: FakeTrigger;
   to: (...args: unknown[]) => FakeTimeline;
   fromTo: (...args: unknown[]) => FakeTimeline;
@@ -73,6 +74,7 @@ export function createFakeGsap(conditions: MotionConditions = DESKTOP_MOTION) {
       calls: [],
       play: vi.fn(),
       pause: vi.fn(),
+      revert: vi.fn(),
       to: (...args) => {
         tl.calls.push(['to', ...args]);
         return tl;
