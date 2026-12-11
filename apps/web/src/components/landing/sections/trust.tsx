@@ -48,9 +48,10 @@ export function Trust() {
             ))}
           </ul>
           <p className={styles.transparency}>
-            <strong>Com transparência:</strong> quem conversa com você no WhatsApp é a assistente da
-            MOVIVO, uma inteligência artificial. Ela responde a qualquer hora, sempre dentro da
-            metodologia e das regras definidas por profissionais.
+            <strong>Com transparência:</strong> quem conversa com você pelo WhatsApp são os agentes
+            especialistas da MOVIVO, um time de inteligência artificial treinado por profissionais.
+            Eles estão disponíveis a qualquer hora, sempre seguindo a metodologia e as regras
+            definidas por profissionais.
           </p>
         </div>
 

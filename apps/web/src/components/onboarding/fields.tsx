@@ -237,7 +237,7 @@ export function TextArea({
         maxLength={maxLength}
         rows={rows}
         aria-describedby={maxLength ? `${id}-count` : undefined}
-        className={cn(INPUT_CLASS_NAME, 'h-auto min-h-28 resize-y py-3 leading-relaxed')}
+        className={cn(INPUT_CLASS_NAME, 'h-auto min-h-28 resize-none py-3 leading-relaxed')}
       />
       {maxLength && (
         <p

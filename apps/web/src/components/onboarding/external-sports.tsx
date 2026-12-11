@@ -168,7 +168,7 @@ export function ExternalSports({
   return (
     <>
       <YesNo
-        legend="Você pratica algum esporte por fora que quer manter, como luta, natação ou futebol?"
+        legend="Você pratica algum esporte na sua rotina que gostaria de continuar praticando, como luta, natação, futebol ou outro?"
         value={value.practicesOtherSport}
         onChange={(yes) =>
           onChange({

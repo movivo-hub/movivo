@@ -295,7 +295,7 @@ export function BodyPhotosField({
         </h2>
         <QuestionMeta optional hint="Até 4 fotos" />
       </div>
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-secondary/40 p-4">
+      <div className="flex flex-col gap-3 rounded-xl border border-coral bg-coral/10 p-4">
         {consent.title && <h3 className="text-body font-semibold">{consent.title}</h3>}
         {consent.body.map((paragraph) => (
           <p key={paragraph.slice(0, 32)} className="text-label text-muted-foreground">

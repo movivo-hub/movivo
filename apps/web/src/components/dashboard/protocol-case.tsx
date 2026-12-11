@@ -46,7 +46,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 const NOTE_BOX =
-  'mt-4 min-h-24 w-full resize-y rounded-md border border-input bg-background p-2.5 text-label text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring';
+  'mt-4 min-h-24 w-full resize-none rounded-md border border-input bg-background p-2.5 text-label text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring';
 
 function answerText(
   reading: ReturnType<typeof readAnamnesis> | null,

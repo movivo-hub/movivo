@@ -118,7 +118,7 @@ export function TextInput({
           maxLength={maxLength}
           aria-label={ariaLabel}
           onChange={(event) => onChange(event.target.value)}
-          className={cn(BOX, 'h-auto min-h-20 resize-y py-2 lg:h-auto')}
+          className={cn(BOX, 'h-auto min-h-20 resize-none py-2 lg:h-auto')}
         />
       ) : (
         <input

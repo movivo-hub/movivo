@@ -49,7 +49,7 @@ import {
 const FORBIDDEN = 'Só o nutricionista (CRN) revisa o protocolo de prova.';
 const PHASES: readonly FuelingStepPhase[] = ['DAYS_BEFORE', 'RACE_MORNING', 'DURING', 'AFTER'];
 const NOTE_BOX =
-  'mt-1.5 min-h-24 w-full resize-y rounded-md border border-input bg-background p-2.5 text-label text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring';
+  'mt-1.5 min-h-24 w-full resize-none rounded-md border border-input bg-background p-2.5 text-label text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring';
 
 function Card({
   title,

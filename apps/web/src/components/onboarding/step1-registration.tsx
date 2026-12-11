@@ -145,7 +145,7 @@ export function Step1Registration({
         <h1 className="text-h1 font-bold text-petroleo">Vamos começar por você</h1>
         <p className="mt-2 text-body text-muted-foreground">
           Seus dados básicos. Idade, sexo biológico, altura e peso entram nos cálculos do seu treino
-          e da sua alimentação, que os profissionais da MOVIVO revisam.
+          e da sua alimentação.
         </p>
       </div>
 

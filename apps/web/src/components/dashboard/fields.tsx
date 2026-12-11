@@ -149,7 +149,7 @@ export function TextAreaField({
       placeholder={placeholder}
       maxLength={maxLength}
       className={cn(
-        'min-h-16 w-full resize-y rounded-xl border border-input bg-background px-3 py-2 text-label text-foreground outline-none placeholder:text-muted-foreground',
+        'min-h-16 w-full resize-none rounded-xl border border-input bg-background px-3 py-2 text-label text-foreground outline-none placeholder:text-muted-foreground',
         'transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
         className,
       )}

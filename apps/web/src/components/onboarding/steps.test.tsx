@@ -229,7 +229,7 @@ describe('Continuar só habilita com o essencial', () => {
     expect(
       screen.getByText(/Esporte que você pratica por fora entra na próxima etapa/),
     ).toBeVisible();
-    expect(screen.queryByText(/pratica algum esporte por fora/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/pratica algum esporte na sua rotina/)).not.toBeInTheDocument();
   });
 
   const routineProps = {
@@ -338,7 +338,7 @@ describe('Continuar só habilita com o essencial', () => {
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
     ).toEqual(['O que já ocupa a sua semana', 'Quando você pode treinar', 'Sono e estresse']);
-    const otherSport = screen.getByRole('group', { name: /pratica algum esporte por fora/ });
+    const otherSport = screen.getByRole('group', { name: /pratica algum esporte na sua rotina/ });
     const days = screen.getByRole('combobox', { name: 'Em quais dias você pode treinar?' });
     const varies = screen.getByRole('group', { name: /mudam de uma semana para outra/ });
     const sleep = screen.getByLabelText('Quantas horas você dorme por noite, em média?');
