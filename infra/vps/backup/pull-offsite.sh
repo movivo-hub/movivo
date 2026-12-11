@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VPS="${VPS:-deploy@187.127.40.87}"
+VPS="${VPS:-deploy@189.24.26.50}"
 DEST="${DEST:-$HOME/Backups/movivo}"
 RETENTION_DAYS="${RETENTION_DAYS:-35}"
 dry=()

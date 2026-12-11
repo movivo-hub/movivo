@@ -2,20 +2,28 @@
 set -euo pipefail
 [[ "$(id -u)" == 0 ]] || { echo 'Execute como root.' >&2; exit 1; }
 secure=/mnt/movivo-secure
-suffix=.plain-before-luks-20261007
-[[ -b /dev/mapper/movivo_data && -f /opt/movivo/compose.yml ]] || {
-  echo 'LUKS desbloqueado e Compose de produção são obrigatórios.' >&2; exit 1;
+suffix=".plain-before-luks-$(date +%Y%m%d)"
+[[ -b /dev/mapper/movivo_data && -d /opt/movivo ]] || {
+  echo 'LUKS desbloqueado e /opt/movivo são obrigatórios.' >&2; exit 1;
 }
+installed=0
+[[ -f /opt/movivo/compose.yml ]] && installed=1
+if [[ $installed -eq 0 && -n "$(docker ps -aq)" ]]; then
+  echo 'Há containers sem Compose da MOVIVO; nada foi alterado.' >&2; exit 1
+fi
 [[ "$(findmnt -n -o SOURCE --target "$secure")" == /dev/mapper/movivo_data ]] || exit 1
 for path in /var/lib/containerd /var/lib/docker /opt/movivo; do
-  if [[ -e "${path}${suffix}" ]] || mountpoint -q "$path"; then
+  if compgen -G "${path}.plain-before-luks-*" >/dev/null || mountpoint -q "$path"; then
     echo 'Migração já iniciada ou origem montada.' >&2; exit 1;
   fi
 done
 
 cd /opt/movivo
-docker compose down --remove-orphans
-systemctl stop movivo-vault-unseal.timer
+if [[ $installed -eq 1 ]]; then
+  docker compose down --remove-orphans
+  systemctl stop movivo-vault-unseal.timer
+fi
+cd /
 systemctl mask --runtime docker.socket docker.service containerd.service
 systemctl stop docker.socket docker.service containerd.service
 if systemctl is-active --quiet docker.socket docker.service containerd.service || \
@@ -47,6 +55,11 @@ systemctl daemon-reload
 systemctl enable --now movivo-storage-mount.service
 systemctl unmask --runtime docker.socket docker.service containerd.service
 systemctl start containerd.service docker.service
+/usr/local/sbin/movivo-storage-verify
+if [[ $installed -eq 0 ]]; then
+  echo 'Armazenamento cifrado ativo em instalação nova; siga com o deploy.'
+  exit 0
+fi
 cd /opt/movivo
 docker compose up -d vault
 systemctl start movivo-vault-unseal.service

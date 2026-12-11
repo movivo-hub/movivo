@@ -19,6 +19,7 @@ export class GroqTranscription implements AudioTranscriptionPort {
   }
 
   async transcribe({ audio, mimeType }: AudioTranscriptionInput): Promise<string> {
+    if (!this.apiKey) throw new Error('Provider de transcrição sem chave configurada.');
     const form = new FormData();
     form.append('model', MODEL);
     form.append('language', 'pt');

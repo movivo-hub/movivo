@@ -390,20 +390,6 @@ export const envSchema = z
       });
     }
 
-    if (config.PAYMENT_PROVIDER === 'ASAAS' && !config.ASAAS_API_KEY) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['ASAAS_API_KEY'],
-        message: 'é obrigatória quando PAYMENT_PROVIDER=ASAAS',
-      });
-    }
-    if (config.PAYMENT_PROVIDER === 'ASAAS' && !config.ASAAS_WEBHOOK_SECRET) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['ASAAS_WEBHOOK_SECRET'],
-        message: 'é obrigatório quando PAYMENT_PROVIDER=ASAAS',
-      });
-    }
     if (
       config.PAYMENT_PROVIDER === 'ASAAS' &&
       config.ASAAS_API_URL === 'https://api.asaas.com/v3' &&

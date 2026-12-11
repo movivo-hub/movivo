@@ -12,8 +12,8 @@ die() { printf '\n\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
 
 # shellcheck source=/dev/null
 . /etc/os-release
-[[ "${ID}" == "ubuntu" && "${VERSION_ID}" == "24.04" ]] \
-  || die "feito para Ubuntu 24.04 LTS; esta máquina é ${PRETTY_NAME}."
+[[ "${ID}" == "ubuntu" && "${VERSION_ID}" =~ ^(24\.04|26\.04)$ ]] \
+  || die "feito para Ubuntu 24.04 ou 26.04 LTS; esta máquina é ${PRETTY_NAME}."
 
 [[ -s /root/.ssh/authorized_keys ]] \
   || die "/root/.ssh/authorized_keys vazio. Rode antes, da sua máquina: ssh-copy-id root@<IP>"

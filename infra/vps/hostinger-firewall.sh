@@ -6,7 +6,7 @@ if [[ -z "${HOSTINGER_API_TOKEN:-}" ]] && command -v security >/dev/null 2>&1; t
     -a "${HOSTINGER_KEYCHAIN_ACCOUNT:-movivo}" -w 2>/dev/null || true)"
 fi
 : "${HOSTINGER_API_TOKEN:?token ausente: security add-generic-password -U -s hostinger-api-token -a movivo -w}"
-VM_ID="${VM_ID:-2006496}"
+VM_ID="${VM_ID:-2210028}"
 FIREWALL_NAME="${FIREWALL_NAME:-movivo-producao}"
 API="https://developers.hostinger.com/api/vps/v1"
 

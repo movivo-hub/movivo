@@ -33,7 +33,7 @@ import { SubscriptionService } from './subscription.service';
       inject: [AppConfigService, PinoLogger],
       useFactory: (config: AppConfigService, logger: PinoLogger): PaymentGateway => {
         const p = config.payment;
-        if (p.provider === 'ASAAS' && p.asaasApiKey) {
+        if (p.provider === 'ASAAS') {
           return new AsaasGateway(
             () => config.payment.asaasApiKey,
             () => config.payment.asaasWebhookSecret,

@@ -29,7 +29,6 @@ write_if_missing pgcrypto_key                "$(rand_token 64)"
 write_if_missing evolution_postgres_password "$(rand_token 40)"
 write_if_missing evolution_api_key           "$(rand_token 40)"
 write_if_missing evolution_webhook_token     "$(rand_token 48)"
-write_if_missing asaas_webhook_secret        "$(rand_token 48)"
 write_if_missing backup_encryption_key       "$(rand_token 64)"
 
 if [[ -s "${SECRETS_DIR}/jwt_private_key" && -s "${SECRETS_DIR}/jwt_public_key" ]]; then

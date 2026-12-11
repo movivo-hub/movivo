@@ -315,12 +315,6 @@ services:
       - jwt_public_key
       - evolution_api_key
       - evolution_webhook_token
-      - asaas_api_key
-      - asaas_webhook_secret
-      - deepseek_api_key
-      - openai_api_key
-      - anthropic_api_key
-      - groq_api_key
     volumes:
       - /opt/movivo/uploads:/app/apps/api/uploads
     stop_grace_period: 30s
@@ -406,9 +400,3 @@ secrets:
   evolution_postgres_password: { file: ./secrets/evolution_postgres_password }
   evolution_api_key: { file: ./secrets/evolution_api_key }
   evolution_webhook_token: { file: ./secrets/evolution_webhook_token }
-  asaas_api_key: { file: ./secrets/asaas_api_key }
-  asaas_webhook_secret: { file: ./secrets/asaas_webhook_secret }
-  deepseek_api_key: { file: ./secrets/deepseek_api_key }
-  openai_api_key: { file: ./secrets/openai_api_key }
-  anthropic_api_key: { file: ./secrets/anthropic_api_key }
-  groq_api_key: { file: ./secrets/groq_api_key }

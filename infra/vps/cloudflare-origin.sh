@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VPS="${VPS:-deploy@187.127.40.87}"
+VPS="${VPS:-deploy@189.24.26.50}"
 ZONE_NAME="${ZONE_NAME:-movivo.com.br}"
 CERT_DIR="/opt/movivo/nginx/certs"
 CF_API="https://api.cloudflare.com/client/v4"
