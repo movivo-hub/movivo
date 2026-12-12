@@ -348,6 +348,7 @@ services:
       api-tls: { condition: service_healthy }
       web-tls: { condition: service_healthy }
     ports:
+      - '0.0.0.0:80:80'
       - '0.0.0.0:443:443'
     volumes:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
@@ -371,6 +372,66 @@ services:
           cpus: '0.50'
           memory: 128M
 
+  stalwart:
+    <<: *common
+    image: stalwartlabs/stalwart:v1.2.4
+    container_name: movivo-stalwart
+    hostname: mail.movivo.com.br
+    environment:
+      STALWART_PUBLIC_URL: https://mailadmin.movivo.com.br
+    networks:
+      movivo-net:
+        aliases: [mail.movivo.com.br]
+    ports:
+      - '0.0.0.0:25:25'
+      - '0.0.0.0:465:465'
+      - '0.0.0.0:993:993'
+    volumes:
+      - stalwart-etc:/etc/stalwart
+      - stalwart-data:/var/lib/stalwart
+    deploy:
+      resources:
+        limits:
+          cpus: '1.00'
+          memory: 1G
+
+  webmail:
+    <<: *common
+    image: roundcube/roundcubemail:1.7.7-apache-nonroot
+    container_name: movivo-webmail
+    depends_on:
+      stalwart: { condition: service_started }
+    environment:
+      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://mail.movivo.com.br
+      ROUNDCUBEMAIL_DEFAULT_PORT: '993'
+      ROUNDCUBEMAIL_SMTP_SERVER: ssl://mail.movivo.com.br
+      ROUNDCUBEMAIL_SMTP_PORT: '465'
+      ROUNDCUBEMAIL_DB_TYPE: sqlite
+      ROUNDCUBEMAIL_SKIN: elastic
+      ROUNDCUBEMAIL_PLUGINS: archive,zipdownload
+    secrets: [roundcube_des_key]
+    volumes:
+      - roundcube-data:/var/roundcube
+      - ./infra/mail/roundcube/movivo.php:/var/roundcube/config/movivo.php:ro
+      - ./infra/mail/roundcube/php.ini:/usr/local/etc/php/conf.d/zzz-movivo.ini:ro
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'php',
+          '-r',
+          'exit(@file_get_contents("http://127.0.0.1:8000/") === false ? 1 : 0);',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+
 networks:
   movivo-net:
     name: movivo-net
@@ -387,12 +448,19 @@ volumes:
     name: movivo-evolution-postgres-data
   evolution-instances:
     name: movivo-evolution-instances
+  stalwart-etc:
+    name: movivo-stalwart-etc
+  stalwart-data:
+    name: movivo-stalwart-data
+  roundcube-data:
+    name: movivo-roundcube-data
 
 secrets:
   postgres_superuser_password: { file: ./secrets/postgres_superuser_password }
   postgres_app_password: { file: ./secrets/postgres_app_password }
   postgres_migrator_password: { file: ./secrets/postgres_migrator_password }
   pgbouncer_userlist: { file: ./secrets/pgbouncer_userlist.txt }
+  roundcube_des_key: { file: ./secrets/roundcube_des_key }
   redis_password: { file: ./secrets/redis_password }
   pgcrypto_key: { file: ./secrets/pgcrypto_key }
   jwt_private_key: { file: ./secrets/jwt_private_key }

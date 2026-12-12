@@ -88,6 +88,9 @@ ufw default allow outgoing
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
+ufw allow 25/tcp
+ufw allow 465/tcp
+ufw allow 993/tcp
 ufw --force enable
 
 log "fail2ban"

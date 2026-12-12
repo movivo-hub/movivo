@@ -51,13 +51,17 @@ import json, os
 rules = [
     {"protocol": "TCP", "port": "22", "source": "any", "source_detail": "any"},
     {"protocol": "ICMP", "port": "any", "source": "any", "source_detail": "any"},
+    {"protocol": "TCP", "port": "80", "source": "any", "source_detail": "any"},
+    {"protocol": "TCP", "port": "25", "source": "any", "source_detail": "any"},
+    {"protocol": "TCP", "port": "465", "source": "any", "source_detail": "any"},
+    {"protocol": "TCP", "port": "993", "source": "any", "source_detail": "any"},
 ]
 rules += [{"protocol": "TCP", "port": "443", "source": "custom", "source_detail": c}
           for c in os.environ["CF_IPS"].split()]
 print(json.dumps({"rules": rules, "sync": False}))')"
 
 api -X PUT "${API}/firewall/${firewall_id}/rules" -d "$rules" >/dev/null
-echo "==> $(( $(wc -l <<<"$cf_ips") + 2 )) regras gravadas"
+echo "==> $(( $(wc -l <<<"$cf_ips") + 6 )) regras gravadas"
 
 active="$(api "${API}/virtual-machines/${VM_ID}" \
   | python3 -c 'import sys,json; print(json.load(sys.stdin).get("firewall_group_id") or "")')"

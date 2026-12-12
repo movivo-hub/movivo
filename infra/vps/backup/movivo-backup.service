@@ -1,5 +1,5 @@
 [Unit]
-Description=MOVIVO — backup diário cifrado (Postgres, EvolutionAPI, uploads)
+Description=MOVIVO — backup diário cifrado (Postgres, EvolutionAPI, uploads, e-mail)
 Requires=docker.service
 After=docker.service
 

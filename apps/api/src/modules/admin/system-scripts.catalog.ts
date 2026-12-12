@@ -777,7 +777,7 @@ export const INFRA_SCRIPTS: readonly TerminalScript[] = [
     kind: 'TERMINAL',
     name: 'Backup cifrado',
     description:
-      'Faz o backup cifrado do Postgres, da Evolution e dos uploads, com 7 diários e 4 semanais. Roda sozinho às 03:30 pelo timer da VPS.',
+      'Faz o backup cifrado do Postgres, da Evolution, dos uploads e das caixas de e-mail, com 7 diários e 4 semanais. Roda sozinho às 03:30 pelo timer da VPS.',
     file: 'infra/vps/backup/movivo-backup.sh',
     command: 'sudo systemctl start movivo-backup.service',
     notRunnableReason: ON_THE_VPS,

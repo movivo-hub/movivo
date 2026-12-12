@@ -30,6 +30,7 @@ write_if_missing evolution_postgres_password "$(rand_token 40)"
 write_if_missing evolution_api_key           "$(rand_token 40)"
 write_if_missing evolution_webhook_token     "$(rand_token 48)"
 write_if_missing backup_encryption_key       "$(rand_token 64)"
+write_if_missing roundcube_des_key           "$(rand_token 24)"
 
 if [[ -s "${SECRETS_DIR}/jwt_private_key" && -s "${SECRETS_DIR}/jwt_public_key" ]]; then
   echo "  = jwt_private_key/jwt_public_key (mantidos)"

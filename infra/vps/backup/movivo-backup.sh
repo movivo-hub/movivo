@@ -62,6 +62,21 @@ else
   rm -f "${uploads_out}.tmp"; status=1
 fi
 
+mail_out="${BACKUP_DIR}/mail-${stamp}.tar.enc"
+if docker container inspect movivo-stalwart >/dev/null 2>&1; then
+  mail_image="$(docker container inspect -f '{{.Config.Image}}' movivo-stalwart)"
+  docker pause movivo-stalwart >/dev/null
+  if docker run --rm --network none --entrypoint tar \
+      -v movivo-stalwart-data:/backup/data:ro -v movivo-stalwart-etc:/backup/etc:ro \
+      "$mail_image" -C /backup -cf - data etc | encrypt "${mail_out}.tmp"; then
+    mv "${mail_out}.tmp" "$mail_out"
+    echo "ok  ${mail_out} ($(du -h "$mail_out" | cut -f1))"
+  else
+    rm -f "${mail_out}.tmp"; status=1
+  fi
+  docker unpause movivo-stalwart >/dev/null || status=1
+fi
+
 if [[ "$status" -eq 0 && "$(date +%u)" == 7 ]]; then
   install -d -m 700 "$WEEKLY_DIR"
   cp -p "${BACKUP_DIR}"/*-"${stamp}".*.enc "$WEEKLY_DIR"/
