@@ -31,6 +31,13 @@ import {
 import { riegel } from '../races/feasibility';
 import { bodyIndicators } from './calc/body';
 import { CARDIO_PROFILE, cardioPrescription } from './calc/cardio';
+import { nameMatches, namePhrases } from './calc/exercise-names';
+import {
+  painCautionOf,
+  painCautionTags,
+  painTriggered,
+  restrictedTagsOf,
+} from './calc/pain-caution';
 import { dayBounds, estimateExpenditure, type BodyInputs } from './calc/energy';
 import type { PlanCheckContext } from './calc/plan-check';
 import {
@@ -254,8 +261,8 @@ export function catalogProfileOf(view: StateView): {
 
 export function contraindicationsOf(view: StateView): Set<ContraindicationTag> {
   const tags = new Set<ContraindicationTag>();
+  for (const tag of restrictedTagsOf(view)) tags.add(tag);
   for (const record of view.safety.records) {
-    for (const tag of record.movementTags ?? []) tags.add(tag as ContraindicationTag);
     if (record.kind === 'PREGNANCY') tags.add('PREGNANCY');
   }
   for (const signal of view.safety.signals) {
@@ -274,42 +281,6 @@ export function exercisePreference(view: StateView, kind: 'LIKES' | 'DISLIKES'):
   );
 }
 
-const DISLIKE_FILLER = new Set([
-  'com',
-  'no',
-  'na',
-  'nos',
-  'nas',
-  'de',
-  'do',
-  'da',
-  'e',
-  'o',
-  'a',
-  'os',
-  'as',
-  'em',
-  'um',
-  'uma',
-  'exercicio',
-  'exercicios',
-  'maquina',
-  'aparelho',
-  'livre',
-  'tambem',
-  'nao',
-  'gosto',
-  'odeio',
-]);
-
-const normalizeName = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-
 export function dislikedFromNotes(
   view: StateView,
   catalog: readonly CatalogExercise[] = EXERCISE_CATALOG,
@@ -319,23 +290,8 @@ export function dislikedFromNotes(
     .map((r) => r.summary.replace(/^prefere evitar:\s*/i, ''))
     .join('; ');
   if (!note) return new Set();
-  const phrases = note
-    .replace(/\([^)]*\)/g, ' ')
-    .split(/[,;.]|\s+e\s+|\s+ou\s+/i)
-    .map((p) => p.trim())
-    .filter((p) => p && !/^prefiro\b/i.test(p));
-  const ids = new Set<string>();
-  for (const phrase of phrases) {
-    const terms = normalizeName(phrase)
-      .split(' ')
-      .filter((t) => t.length >= 3 && !DISLIKE_FILLER.has(t));
-    if (terms.length === 0) continue;
-    for (const exercise of catalog) {
-      const words = normalizeName(exercise.name).split(' ');
-      if (terms.every((term) => words.some((w) => w.startsWith(term)))) ids.add(exercise.id);
-    }
-  }
-  return ids;
+  const phrases = namePhrases(note);
+  return new Set(catalog.filter((e) => nameMatches(e.name, phrases)).map((e) => e.id));
 }
 
 export const MUSCLE_PREFERENCE_PREFIX = 'muscle:';
@@ -439,38 +395,6 @@ const PER_MAJOR_GROUP = 14;
 const PER_OTHER_GROUP = 6;
 const CANDIDATE_CAP = 160;
 
-const MODERATE_PAIN_MAX = 6;
-const AVOID_WITH_CAUTION: Partial<Record<ContraindicationTag, readonly string[]>> = {
-  SHOULDER: ['VERTICAL_PUSH'],
-  LOWER_BACK: ['HINGE'],
-  KNEE: ['LUNGE'],
-};
-
-export function moderatePainTags(
-  view: StateView,
-): Map<ContraindicationTag, { triggerTerms: string[] }> {
-  const out = new Map<ContraindicationTag, { triggerTerms: string[] }>();
-  const severe = new Set<ContraindicationTag>();
-  for (const record of view.safety.records) {
-    if (record.kind !== 'PAIN') {
-      for (const tag of (record.movementTags ?? []) as ContraindicationTag[]) severe.add(tag);
-      continue;
-    }
-    const intensity = Number(/dor (\d+)\/10/i.exec(record.summary)?.[1] ?? '10');
-    const trigger =
-      (/piora com:\s*([^;]+)/i.exec(record.summary)?.[1] ?? '').split(/[,.]/)[0] ?? '';
-    const triggerTerms = normalizeName(trigger.replace(/\([^)]*\)/g, ' '))
-      .split(' ')
-      .filter((t) => t.length >= 4 && !DISLIKE_FILLER.has(t));
-    for (const tag of (record.movementTags ?? []) as ContraindicationTag[]) {
-      if (intensity > MODERATE_PAIN_MAX) severe.add(tag);
-      else out.set(tag, { triggerTerms: [...(out.get(tag)?.triggerTerms ?? []), ...triggerTerms] });
-    }
-  }
-  for (const tag of severe) out.delete(tag);
-  return out;
-}
-
 export function viableStrengthExercises(
   view: StateView,
   level: RulesLevel,
@@ -481,19 +405,7 @@ export function viableStrengthExercises(
   const blocked = contraindicationsOf(view);
   const disliked = dislikedExerciseIds(view, catalog);
   const avoidedGroups = avoidedMuscleGroups(view);
-  const caution = moderatePainTags(view);
-  const hardBlocked = new Set([...blocked].filter((tag) => !caution.has(tag)));
-  const cautionOut = (e: CatalogExercise) =>
-    e.contraindicatedFor.some((tag) => {
-      const pain = caution.get(tag);
-      if (!pain) return false;
-      if (AVOID_WITH_CAUTION[tag]?.includes(e.pattern)) return true;
-      const words = normalizeName(e.name).split(' ');
-      return (
-        pain.triggerTerms.length > 0 &&
-        pain.triggerTerms.every((term) => words.some((w) => w.startsWith(term.slice(0, 5))))
-      );
-    });
+  const caution = painCautionTags(view);
   return catalog.filter(
     (e) =>
       e.pattern !== 'CARDIO' &&
@@ -501,10 +413,12 @@ export function viableStrengthExercises(
       servesLocation(e, location) &&
       !disliked.has(e.id) &&
       !avoidedGroups.has(e.muscleGroups[0] ?? '') &&
-      !e.contraindicatedFor.some((tag) => hardBlocked.has(tag)) &&
-      !cautionOut(e),
+      !e.contraindicatedFor.some((tag) => blocked.has(tag)) &&
+      !painTriggered(e, caution),
   );
 }
+
+const withCaution = (caution: string | undefined) => (caution ? { caution } : {});
 
 export function selectStrengthCandidates(
   view: StateView,
@@ -513,6 +427,7 @@ export function selectStrengthCandidates(
 ): { candidates: StrengthCandidate[]; preferredExerciseIds: string[] } {
   const liked = exercisePreference(view, 'LIKES');
   const viable = viableStrengthExercises(view, level, catalog);
+  const caution = painCautionTags(view);
   const byGroup = new Map<string, CatalogExercise[]>();
   for (const exercise of viable) {
     const group = exercise.muscleGroups[0] ?? 'outros';
@@ -542,6 +457,7 @@ export function selectStrengthCandidates(
     muscleGroups: e.muscleGroups.slice(0, 3),
     equipment: e.equipment.slice(0, 3),
     measurement: e.measurement ?? 'REPS',
+    ...withCaution(painCautionOf(e, caution)),
   }));
   const ids = new Set(candidates.map((c) => c.id));
   return { candidates, preferredExerciseIds: [...liked].filter((id) => ids.has(id)) };
@@ -555,6 +471,7 @@ export function selectCardioCandidates(
   const location = VENUE_TO_LOCATION[venueOf(view, 'STRENGTH')];
   const catalogLevel = LEVEL_TO_CATALOG[level];
   const blocked = contraindicationsOf(view);
+  const caution = painCautionTags(view);
   const disliked = exercisePreference(view, 'DISLIKES');
   const liked = exercisePreference(view, 'LIKES');
   return catalog
@@ -567,7 +484,8 @@ export function selectCardioCandidates(
         offeredToLevel(e, catalogLevel) &&
         servesLocation(e, location) &&
         !disliked.has(e.id) &&
-        !e.contraindicatedFor.some((tag) => blocked.has(tag))
+        !e.contraindicatedFor.some((tag) => blocked.has(tag)) &&
+        !painTriggered(e, caution)
       );
     })
     .sort(

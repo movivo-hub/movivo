@@ -18,11 +18,11 @@ const KIND_LABEL: Readonly<Record<string, string>> = {
   NO_APPLICABLE_POLICY: 'decisão humana necessária',
   PROTOCOL_REVIEW: 'protocolo para revisão obrigatória',
   STUDENT_REVIEW_REQUEST: 'aluno pediu revisão',
-  DECISION_FAILURE: 'falha ao gerar o protocolo (revisão obrigatória)',
   CONVERSATION_TAKEOVER: 'conversa assumida',
   MEDICAL_EXAM: 'exame enviado',
 };
 const PRIORITY_LABEL: Readonly<Record<string, string>> = { URGENT: 'urgente', HIGH: 'alta' };
+const KINDS_WITHOUT_WHATSAPP: ReadonlySet<string> = new Set(['DECISION_FAILURE']);
 
 @Injectable()
 export class ExceptionAlertHandler implements DomainEventHandler, OnModuleInit {
@@ -52,7 +52,7 @@ export class ExceptionAlertHandler implements DomainEventHandler, OnModuleInit {
         .where(eq(exceptionCases.id, caseId)),
     );
     const priority = row ? PRIORITY_LABEL[row.priority] : undefined;
-    if (!row || !priority) return;
+    if (!row || !priority || KINDS_WITHOUT_WHATSAPP.has(row.kind)) return;
     await enqueueStaffQueueAlert(this.queues, this.logger, {
       caseId,
       text: staffQueueAlertMessage(KIND_LABEL[row.kind] ?? row.kind, priority),

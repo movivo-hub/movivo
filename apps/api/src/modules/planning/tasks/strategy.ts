@@ -22,6 +22,8 @@ import {
   energyRestrictionBlocked,
   internalLanguageViolations,
   outputLanguageViolations,
+  PROFESSIONAL_INSTRUCTION_RULE,
+  professionalInstructionSchema,
   STUDENT_TEXT_RULE,
   weekdayMentionViolations,
 } from './common';
@@ -81,6 +83,7 @@ export const strategyInputSchema = z.object({
       .nullable()
       .optional(),
   }),
+  professionalInstruction: professionalInstructionSchema,
 });
 export type StrategyInput = z.infer<typeof strategyInputSchema>;
 
@@ -427,7 +430,8 @@ Como decidir:
 5b. sessionPlan (quantidade e divisão dos treinos): QUEM DECIDE É A MOVIVO, não o aluno. Os dias que ele marcou são apenas o que ele PODE treinar: não os preencha só porque estão livres. Defina "weekly" (total de sessões próprias por semana, sem o esporte externo) e "byModality" (quantas de cada modalidade em foco) pelo que a ciência e a metodologia indicam para o caso: objetivo e ênfase, nível em cada modalidade, tempo de treino que o aluno já tem, proximidade de prova, carga do esporte externo (conta como estresse e como sessão), sono e estresse, histórico e segurança. Respeite o descanso mínimo e o teto de "derived.sessionLimits" (o teto nunca é meta); "derived.sessionLimits.minutesPerSession" é o tempo de cada treino do aluno. Quem tem "RUNNING_PERFORMANCE" ou "RACE_PREPARATION" entre os objetivos (principal OU secundário) quer um treino de corrida estruturado, periodizado e específico, não só um complemento: dê à corrida sessões suficientes para ter qualidade, longão e base (como referência: com 5 ou mais sessões por semana, ao menos 3 de corrida; com 4, ao menos 2; se a corrida é o objetivo principal, metade da semana ou mais), sem tirar da musculação o que o objetivo de composição corporal ou força exige. MUSCULAÇÃO E TEMPO: "derived.strengthVolume" diz quantas séries cabem em cada treino ("setsPerSession"), o mínimo semanal por grupo muscular da metodologia ("weeklySetsTarget") e quantas sessões de musculação seriam precisas para chegar a esse mínimo ("sessionsToReachTarget"). Com pouco tempo por treino, prefira MAIS sessões de musculação, mais curtas, a poucas sessões longas, sempre dentro do teto e da recuperação do aluno; se mesmo assim o mínimo não couber, explique em "professionalNote". SESSÃO COMBINADA: você pode juntar musculação e uma corrida (de preferência leve) na MESMA janela de treino, uma em seguida da outra; é uma opção para qualquer aluno, com qualquer tempo disponível, e quem decide é você. Use "sessionPlan.combined" com "perWeek" (quantos dias da semana têm a sessão combinada; cada um conta como 1 sessão de musculação e 1 de corrida em "byModality") e o tempo de cada parte ("strengthMinutes" + "runningMinutes" cabem em "minutesPerSession"). Combine quando isso deixar a semana melhor: mais sessões sem ocupar mais dias, um dia livre para descanso ou para o esporte do aluno. Sessão dupla em horários separados só quando a metodologia permite e o aluno tem dois horários no dia. Quem está começando ou voltando começa com menos e progride. Use a preferência de ritmo do aluno (resultado máximo, equilibrado ou prazer) para ajustar DENTRO do que é seguro e eficaz, nunca para ultrapassar. Explique em "sessionPlan.reason" e em uma frase da "studentMessage", sem jargão.
 6. rationale: explique por que esta estratégia e não a leitura literal do objetivo. Em openQuestions, diga o que ainda falta saber (ex.: % de gordura, histórico de lesões) — não finja certeza.
 7. studentMessage: 3 a 5 frases, linguagem direta e acolhedora, sem jargão, sem culpa, sem comparação com outras pessoas, sem prometer resultado. professionalNote: o que o profissional precisa saber para revisar.
-8. ${STUDENT_TEXT_RULE} Vale para studentMessage, marcos e microtarefas; rationale, openQuestions e professionalNote são só para a equipe.`,
+8. ${STUDENT_TEXT_RULE} Vale para studentMessage, marcos e microtarefas; rationale, openQuestions e professionalNote são só para a equipe.
+9. ${PROFESSIONAL_INSTRUCTION_RULE} Ela vem quando o profissional pede para refazer o treino: reveja "sessionPlan" (total, divisão por modalidade e sessão combinada) à luz dela.`,
   tier: 'REASONING',
   methodology: ['NUTRITION', 'HYBRID', 'SAFETY'],
   state: [

@@ -96,7 +96,7 @@ import {
 } from './tasks/nutrition';
 import { manualTrainingSkeleton, modalityName } from './manual-protocol';
 import { runningTask } from './tasks/running';
-import { strategyTask } from './tasks/strategy';
+import { strategyTask, type StrategyInput } from './tasks/strategy';
 import { strengthTask } from './tasks/strength';
 
 export const PLAN_STATE_SLICES: readonly StateSlice[] = [
@@ -594,6 +594,10 @@ export class PlanGenerationService {
         const strategy = await this.savedStrategy(userId, view.goal.goalId);
         if (!strategy)
           throw new PlanningBlocked(domain, 'o aluno ainda não tem estratégia definida');
+        const replanned =
+          domain === 'TRAINING'
+            ? await this.replanSessions(userId, view, today, instruction)
+            : null;
         const ctx: DraftContext = {
           userId,
           goalId: view.goal.goalId,
@@ -601,18 +605,21 @@ export class PlanGenerationService {
           triggerEventId,
           stateVersion: state.version,
           dedupeByTrigger: true,
+          advisories: replanned?.advisories ?? [],
         };
+        const modalityFocus = replanned?.modalityFocus ?? strategy.modalityFocus;
 
         const proposed =
           domain === 'TRAINING'
             ? await this.buildTraining(
                 view,
                 userId,
-                strategy.modalityFocus,
-                strategy.sessionPlan ??
+                modalityFocus,
+                replanned?.sessionPlan ??
+                  strategy.sessionPlan ??
                   fallbackSessionPlan(
                     view,
-                    strategy.modalityFocus,
+                    modalityFocus,
                     hybridRules((await this.requireDomain('HYBRID', 'TRAINING')).parameters),
                   ),
                 today,
@@ -802,16 +809,7 @@ export class PlanGenerationService {
       assessed || preferencesRead ? await this.readState(userId, now) : first;
     if (!view.goal) throw new PlanningBlocked('GENERAL', 'o aluno não tem objetivo registrado');
 
-    const nutritionDoc = await this.requireDomain('NUTRITION', 'NUTRITION');
-    const hybridDoc = await this.requireDomain('HYBRID', 'TRAINING');
-
-    const strategyInput = strategyInputOf(
-      view,
-      nutritionRules(nutritionDoc.parameters),
-      today,
-      hybridRules(hybridDoc.parameters),
-      (await this.methodology.publishedOf('STRENGTH'))?.parameters,
-    );
+    const strategyInput = await this.strategyInputFor(view, today);
     if (!strategyInput)
       throw new PlanningBlocked('GENERAL', 'dados insuficientes para a estratégia');
     const strategyRun = await this.execute(strategyTask, userId, strategyInput);
@@ -1452,6 +1450,43 @@ export class PlanGenerationService {
         .limit(1),
     );
     return nutrition !== undefined;
+  }
+
+  private async strategyInputFor(
+    view: StateView,
+    today: string,
+    instruction?: string,
+  ): Promise<StrategyInput | null> {
+    const nutritionDoc = await this.requireDomain('NUTRITION', 'NUTRITION');
+    const hybridDoc = await this.requireDomain('HYBRID', 'TRAINING');
+    const input = strategyInputOf(
+      view,
+      nutritionRules(nutritionDoc.parameters),
+      today,
+      hybridRules(hybridDoc.parameters),
+      (await this.methodology.publishedOf('STRENGTH'))?.parameters,
+    );
+    return input && instruction ? { ...input, professionalInstruction: instruction } : input;
+  }
+
+  private async replanSessions(
+    userId: string,
+    view: StateView,
+    today: string,
+    instruction: string | undefined,
+  ): Promise<{
+    modalityFocus: CoachedModality[];
+    sessionPlan: SessionPlan;
+    advisories: Violation[];
+  } | null> {
+    const input = await this.strategyInputFor(view, today, instruction);
+    if (!input) return null;
+    const run = await this.execute(strategyTask, userId, input);
+    return {
+      modalityFocus: run.output.strategy.modalityFocus,
+      sessionPlan: run.output.strategy.sessionPlan,
+      advisories: run.advisories ?? [],
+    };
   }
 
   private savedStrategy(userId: string, goalId: string): Promise<GoalStrategy | null> {
