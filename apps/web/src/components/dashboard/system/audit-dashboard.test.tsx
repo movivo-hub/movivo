@@ -98,8 +98,8 @@ describe('AuditDashboard', () => {
     await screen.findAllByText('Ai config published');
     await user.selectOptions(screen.getByLabelText('Pessoa'), actorId);
     await user.selectOptions(screen.getByLabelText('Ação'), 'AI_CONFIG_PUBLISHED');
-    await user.type(screen.getByLabelText('De'), '2026-08-01');
-    await user.type(screen.getByLabelText('Até'), '2026-08-14');
+    await user.type(screen.getByLabelText('De'), '01/08/2026');
+    await user.type(screen.getByLabelText('Até'), '14/08/2026');
     await user.click(screen.getByRole('button', { name: 'Buscar' }));
     await waitFor(() =>
       expect(getAuditEvents).toHaveBeenLastCalledWith(

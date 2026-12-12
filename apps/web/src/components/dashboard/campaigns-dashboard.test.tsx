@@ -113,6 +113,13 @@ describe('CampaignsDashboard', () => {
     expect(await within(ledger).findByText('lancamento_agosto')).toBeVisible();
     expect(within(ledger).getByRole('button', { name: /Lançar investimento/ })).toBeVisible();
     expect(within(ledger).getByRole('button', { name: /Estornar/ })).toBeVisible();
+
+    await userEvent.click(within(ledger).getByRole('button', { name: /Lançar investimento/ }));
+    const dialog = screen.getByRole('dialog');
+    const spentOn = within(dialog).getByLabelText('Data do gasto');
+    await userEvent.clear(spentOn);
+    await userEvent.type(spentOn, '03/12/2026');
+    expect(spentOn).toHaveValue('03/12/2026');
   });
 
   it('sem permissão de escrita não oferece lançar nem estornar', async () => {

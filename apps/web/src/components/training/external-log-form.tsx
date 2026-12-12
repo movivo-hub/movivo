@@ -13,6 +13,8 @@ import { useTrainingApi } from './training-api-context';
 import { NEUTRAL_INPUT_CLASS as FIELD_CLASS } from './strength-session';
 import { StudentAlert } from './student-nav';
 
+import { DateField } from '@/components/ui/date-time-field';
+
 export function ExternalLogForm({ today, onLogged }: { today: string; onLogged: () => void }) {
   const api = useTrainingApi();
   const [modality, setModality] = useState<SessionModality>('EXTERNAL_SPORT');
@@ -72,12 +74,12 @@ export function ExternalLogForm({ today, onLogged }: { today: string; onLogged: 
         </label>
         <label className="col-span-2 text-label text-muted-foreground">
           Dia
-          <input
-            type="date"
+          <DateField
+            aria-label="Dia"
             max={today}
             value={performedOn}
-            onChange={(e) => setPerformedOn(e.target.value)}
-            className={FIELD_CLASS}
+            onChange={setPerformedOn}
+            className="mt-1 bg-card text-body"
           />
         </label>
         <label className="text-label text-muted-foreground">

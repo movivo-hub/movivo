@@ -105,7 +105,7 @@ describe('StudentsDashboard', () => {
     await chooseOption(statusSelect, 'Ativo');
     await chooseOption(planSelect, 'Teste');
     fireEvent.change(screen.getByLabelText('Período de inscrição, de'), {
-      target: { value: '2026-08-01' },
+      target: { value: '01/08/2026' },
     });
     await search();
 
@@ -139,13 +139,13 @@ describe('StudentsDashboard', () => {
     await screen.findByRole('table');
 
     fireEvent.change(screen.getByLabelText('Período de inscrição, até'), {
-      target: { value: '2026-08-01' },
+      target: { value: '01/08/2026' },
     });
     await search();
     expect(screen.getByText('Período: 01/08/2026')).toBeVisible();
 
     fireEvent.change(screen.getByLabelText('Período de inscrição, de'), {
-      target: { value: '2026-07-01' },
+      target: { value: '01/07/2026' },
     });
     await search();
     expect(screen.getByText('Período: 01/07/2026 – 01/08/2026')).toBeVisible();
@@ -383,13 +383,13 @@ describe('StudentsDashboard', () => {
     const from = screen.getByLabelText('Período de inscrição, de');
     const to = screen.getByLabelText('Período de inscrição, até');
 
-    fireEvent.change(from, { target: { value: '2026-08-01' } });
+    fireEvent.change(from, { target: { value: '01/08/2026' } });
     await search();
     expect(dataRows(table)).toHaveLength(1);
     expect(within(table).getByText('Ana Souza')).toBeVisible();
 
-    fireEvent.change(from, { target: { value: '2026-09-01' } });
-    fireEvent.change(to, { target: { value: '2026-09-30' } });
+    fireEvent.change(from, { target: { value: '01/09/2026' } });
+    fireEvent.change(to, { target: { value: '30/09/2026' } });
     await search();
     expect(
       await screen.findByText('Nenhum aluno encontrado para os filtros aplicados.'),

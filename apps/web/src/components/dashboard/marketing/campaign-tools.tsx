@@ -10,6 +10,7 @@ import {
 } from '@movivo/shared';
 
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-time-field';
 import { publicEnv } from '@/lib/env';
 import { createAdSpend, getAdSpendLedger, reverseAdSpend } from '@/lib/marketing-api';
 import { cn } from '@/lib/utils';
@@ -334,14 +335,10 @@ export function AdSpendManager({
           </FormField>
           <FormField label="Data do gasto" hint="Dia em que o anúncio rodou.">
             {(id) => (
-              <input
+              <DateField
                 id={id}
-                type="date"
-                className={INPUT_CLASS}
                 value={form.spentOn}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, spentOn: event.target.value }))
-                }
+                onChange={(value) => setForm((current) => ({ ...current, spentOn: value }))}
               />
             )}
           </FormField>

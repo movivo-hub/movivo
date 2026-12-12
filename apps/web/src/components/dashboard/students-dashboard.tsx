@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-time-field';
 import { getStudents } from '@/lib/control-center-api';
 import { cn } from '@/lib/utils';
 
@@ -356,26 +357,23 @@ export function StudentsDashboard() {
 
             <FilterFieldset legend="Período de inscrição" className="lg:w-100">
               <span className={cn(FIELD_BOX, CONTROL_H)}>
-                <input
-                  type="date"
+                <DateField
+                  bare
                   aria-label="Período de inscrição, de"
                   value={form.enrolledFrom}
                   max={form.enrolledTo || undefined}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, enrolledFrom: event.target.value }))
-                  }
-                  className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none [color-scheme:light] dark:[color-scheme:dark]"
+                  onChange={(value) => setForm((current) => ({ ...current, enrolledFrom: value }))}
+                  inputClassName="font-mono text-xs"
                 />
                 <FieldDivider />
-                <input
-                  type="date"
+                <DateField
+                  bare
+                  align="end"
                   aria-label="Período de inscrição, até"
                   value={form.enrolledTo}
                   min={form.enrolledFrom || undefined}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, enrolledTo: event.target.value }))
-                  }
-                  className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none [color-scheme:light] dark:[color-scheme:dark]"
+                  onChange={(value) => setForm((current) => ({ ...current, enrolledTo: value }))}
+                  inputClassName="font-mono text-xs"
                 />
               </span>
             </FilterFieldset>

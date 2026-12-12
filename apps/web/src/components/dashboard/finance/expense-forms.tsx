@@ -10,6 +10,7 @@ import {
   type ExpenseRecurrencePeriod,
 } from '@movivo/shared';
 
+import { DateField } from '@/components/ui/date-time-field';
 import { createExpense, reverseExpense } from '@/lib/finance-api';
 
 import {
@@ -101,13 +102,11 @@ export function ExpenseFormDialog({
       <FormGrid>
         <FormField label="Data da despesa" hint="Data da nota ou do pagamento.">
           {(id) => (
-            <input
+            <DateField
               id={id}
-              type="date"
-              className={INPUT_CLASS}
               value={form.occurredOn}
               max={today()}
-              onChange={(event) => set('occurredOn', event.target.value)}
+              onChange={(value) => set('occurredOn', value)}
             />
           )}
         </FormField>

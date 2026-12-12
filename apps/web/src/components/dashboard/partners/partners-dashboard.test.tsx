@@ -115,7 +115,7 @@ describe('PartnersDashboard', () => {
     expect(within(dialog).getByRole('status')).toHaveTextContent('Total 100%');
     await userEvent.type(within(dialog).getByLabelText('Motivo'), 'Entrada da Maria');
     await userEvent.clear(within(dialog).getByLabelText('Vale a partir de'));
-    await userEvent.type(within(dialog).getByLabelText('Vale a partir de'), '2026-12-01');
+    await userEvent.type(within(dialog).getByLabelText('Vale a partir de'), '01/12/2026');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar composição' }));
     await waitFor(() =>
       expect(api.replacePartners).toHaveBeenCalledWith({
@@ -139,7 +139,7 @@ describe('PartnersDashboard', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByLabelText('Participação de Pedro em porcentagem')).toBeNull();
     await userEvent.clear(within(dialog).getByLabelText('Vale a partir de'));
-    await userEvent.type(within(dialog).getByLabelText('Vale a partir de'), '2026-12-01');
+    await userEvent.type(within(dialog).getByLabelText('Vale a partir de'), '01/12/2026');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar composição' }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent('somam 60%');
     expect(api.replacePartners).not.toHaveBeenCalled();
@@ -166,6 +166,9 @@ describe('PartnersDashboard', () => {
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('CPF'), '123.456.789-01');
     await userEvent.selectOptions(within(dialog).getByLabelText('Tem vesting?'), 'YES');
+    const vestingStart = within(dialog).getByLabelText('Início do vesting');
+    await userEvent.clear(vestingStart);
+    await userEvent.type(vestingStart, '22/07/2026');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
       expect(api.updatePartnerPerson).toHaveBeenCalledWith(
@@ -213,6 +216,11 @@ describe('PartnersDashboard', () => {
     const file = new File(['conteudo'], 'Contrato social.pdf', { type: 'application/pdf' });
     await userEvent.upload(within(dialog).getByLabelText('Arquivo do documento'), file);
     expect(within(dialog).getByLabelText('Nome do documento')).toHaveValue('Contrato social');
+    const documentDate = within(dialog).getByLabelText('Data do documento');
+    await userEvent.clear(documentDate);
+    await userEvent.type(documentDate, '10/11/2026');
+    await userEvent.type(within(dialog).getByLabelText('Vence em (opcional)'), '10/11/2027');
+    expect(documentDate).toHaveValue('10/11/2026');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar documento' }));
     await waitFor(() => expect(api.uploadCompanyDocument).toHaveBeenCalled());
     const form = api.uploadCompanyDocument.mock.calls[0]?.[0] as FormData;

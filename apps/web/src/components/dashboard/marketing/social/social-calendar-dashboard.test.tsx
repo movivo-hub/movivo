@@ -201,6 +201,9 @@ describe('SocialCalendarDashboard', () => {
     );
     expect(within(dialog).getByText('X (Twitter) 13/280')).toBeVisible();
     expect(within(dialog).getByLabelText('Hashtags')).toHaveValue('#treino #forca');
+    const time = within(dialog).getByRole('textbox', { name: 'Horário' });
+    await userEvent.clear(time);
+    await userEvent.type(time, '1830');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
       expect(api.createSocialPost).toHaveBeenCalledWith(
@@ -208,7 +211,7 @@ describe('SocialCalendarDashboard', () => {
           title: 'Dica de mobilidade',
           networks: ['X'],
           caption: 'Legenda da IA',
-          scheduledAt: '2099-11-30T12:00:00-03:00',
+          scheduledAt: '2099-11-30T18:30:00-03:00',
           status: 'DRAFT',
         }),
       ),

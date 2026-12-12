@@ -15,6 +15,7 @@ import {
 } from '@movivo/shared';
 
 import { Button } from '@/components/ui/button';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import {
   createSocialPost,
   deleteSocialPost,
@@ -311,12 +312,10 @@ export function PostDialog({
         </FormField>
         <FormField label="Data e hora" hint="Horário de Brasília.">
           {(id) => (
-            <input
+            <DateTimeField
               id={id}
-              type="datetime-local"
-              className={INPUT_CLASS}
               value={form.scheduledAt}
-              onChange={(event) => set('scheduledAt', event.target.value)}
+              onChange={(value) => set('scheduledAt', value)}
             />
           )}
         </FormField>
