@@ -1,4 +1,5 @@
 import {
+  DEFAULT_LONG_RUN_MIN_SESSIONS_PER_WEEK,
   DEFAULT_ZONE_PACE_PCT_OF_5K,
   type ExperienceLevel,
   type MethodologyParameters,
@@ -98,6 +99,7 @@ export interface RunningRules {
   weeklyIncreaseMaxPct: number | null;
   longRunMaxSharePct: number | null;
   longRunMaxMinutes: number | null;
+  longRunMinSessionsPerWeek: number;
   zoneBoundsPctHrMax: Record<string, Range>;
   zonePacePctOf5k: Record<string, Range>;
 }
@@ -119,6 +121,9 @@ export function runningRules(params: Params, level: RulesLevel): RunningRules {
     weeklyIncreaseMaxPct: asNumber(field(params, 'progression', 'weeklyIncreaseMaxPct')),
     longRunMaxSharePct: asNumber(field(params, 'progression', 'longRunMaxSharePct')),
     longRunMaxMinutes: asNumber(cell(params, 'progression', 'longRunMaxMinutes', level, 'minutes')),
+    longRunMinSessionsPerWeek:
+      asNumber(field(params, 'progression', 'longRunMinSessionsPerWeek')) ??
+      DEFAULT_LONG_RUN_MIN_SESSIONS_PER_WEEK,
     zoneBoundsPctHrMax: rowsAsRanges(params, 'zones', 'zoneBoundsPctHrMax', 'pct'),
     zonePacePctOf5k: zonePacePctOf5k(params),
   };

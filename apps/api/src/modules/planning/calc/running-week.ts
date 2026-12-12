@@ -28,6 +28,7 @@ export interface RunningWeekInput {
   level: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
   qualityMax: number | null;
   starter: boolean;
+  longRunMinSessions: number;
 }
 
 export function isStarter(currentWeeklyKm: number, level: RunningWeekInput['level']): boolean {
@@ -35,11 +36,12 @@ export function isStarter(currentWeeklyKm: number, level: RunningWeekInput['leve
 }
 
 export function runningWeekRoles(input: RunningWeekInput): RunningRole[] {
-  const { sessions, goal, phase, level, starter } = input;
+  const { sessions, goal, phase, level, starter, longRunMinSessions } = input;
   if (sessions <= 0) return [];
+  const longRunFits = sessions >= longRunMinSessions;
   if (starter) {
     return Array.from({ length: sessions }, (_, i) =>
-      sessions >= 3 && i === sessions - 1 ? 'LONG' : 'EASY',
+      longRunFits && i === sessions - 1 ? 'LONG' : 'EASY',
     );
   }
 
@@ -51,7 +53,7 @@ export function runningWeekRoles(input: RunningWeekInput): RunningRole[] {
   if (input.qualityMax !== null) quality = Math.min(quality, input.qualityMax);
   quality = Math.min(quality, sessions);
 
-  const hasLong = sessions >= 2 && sessions - quality >= 1;
+  const hasLong = longRunFits && sessions - quality >= 1;
   const roles: RunningRole[] = [
     ...Array<RunningRole>(quality).fill('QUALITY'),
     ...(hasLong ? (['LONG'] as const) : []),

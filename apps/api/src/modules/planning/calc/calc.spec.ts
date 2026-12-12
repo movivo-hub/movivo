@@ -273,7 +273,7 @@ describe('agenda da semana', () => {
     expect(plan.dropped).toEqual([]);
   });
 
-  it('glúteo e quadríceps podem cair em dias seguidos; o mesmo grupo, não', () => {
+  it('glúteo e quadríceps podem cair em dias seguidos; o mesmo grupo só quando não há outro jeito, com aviso', () => {
     const twoDays = {
       MON: [{ slot: 'MORNING', maxMinutes: 60 }],
       TUE: [{ slot: 'MORNING', maxMinutes: 60 }],
@@ -293,13 +293,28 @@ describe('agenda da semana', () => {
       occurrences: [lower('GLU', ['glúteo']), lower('QUA', ['quadríceps'])],
     });
     expect(split.dropped).toEqual([]);
+    expect(split.relaxedSpacing).toBe(false);
     const same = planWeek({
       ...base,
       windows: twoDays,
       modalities: ['STRENGTH'],
       occurrences: [lower('Q1', ['quadríceps']), lower('Q2', ['quadríceps', 'glúteo'])],
     });
-    expect(same.dropped).toHaveLength(1);
+    expect(same.dropped).toEqual([]);
+    expect(same.relaxedSpacing).toBe(true);
+    const threeDays = {
+      MON: [{ slot: 'MORNING', maxMinutes: 60 }],
+      TUE: [{ slot: 'MORNING', maxMinutes: 60 }],
+      THU: [{ slot: 'MORNING', maxMinutes: 60 }],
+    } as never;
+    const spaced = planWeek({
+      ...base,
+      windows: threeDays,
+      modalities: ['STRENGTH'],
+      occurrences: [lower('Q1', ['quadríceps']), lower('Q2', ['quadríceps', 'glúteo'])],
+    });
+    expect(spaced.relaxedSpacing).toBe(false);
+    expect(spaced.assignments.map((a) => a.date)).not.toEqual(['2026-11-02', '2026-11-03']);
   });
 
   it('mondayOf devolve a segunda-feira da semana', () => {

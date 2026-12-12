@@ -87,7 +87,7 @@ export class PlanViewService {
       (await this.methodology.publishedOf('HYBRID'))?.parameters,
       (await this.methodology.publishedOf('RUNNING'))?.parameters,
     );
-    return baseWeekOf(structure.sessions, schedule, mondayOf(today)).sessions.map(
+    return baseWeekOf(structure, schedule, mondayOf(today)).sessions.map(
       ({ weekday, slot, planSessionKey }) => ({ weekday, slot, planSessionKey }),
     );
   }

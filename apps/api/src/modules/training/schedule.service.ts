@@ -156,6 +156,7 @@ export class ScheduleService {
       modalities: [
         ...new Set(remaining.flatMap((r) => r.structure.sessions.map((s) => s.content.modality))),
       ],
+      combinations: remaining[0]?.structure.combinations,
     });
     const unchanged =
       result.dropped.length === 0 &&

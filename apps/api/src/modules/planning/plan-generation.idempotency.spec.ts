@@ -125,6 +125,7 @@ describe('proposeTraining/proposeNutrition — guarda dentro da transação', ()
     schedule: {},
     methodologyVersions: {},
     runs: [],
+    advisories: [],
   };
   const invoke = (service: PlanGenerationService, tx: unknown, c: unknown) =>
     (
@@ -160,6 +161,29 @@ describe('proposeTraining/proposeNutrition — guarda dentro da transação', ()
     await invoke(t.service, t.tx, ctx());
     expect(t.tx.execute).not.toHaveBeenCalled();
     expect(t.publisher.createTrainingDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('saída da metodologia vira nota de auditoria logo depois do resumo', async () => {
+    const t = build([]);
+    await (
+      t.service as unknown as {
+        proposeTraining: (tx: unknown, ctx: unknown, built: unknown) => Promise<unknown>;
+      }
+    ).proposeTraining(
+      t.tx,
+      {
+        ...ctx(),
+        notes: ['nota da equipe'],
+        advisories: [{ path: 'sessions', message: 'pouco volume', severity: 'ADVISORY' }],
+      },
+      {
+        ...built,
+        advisories: [{ path: 'weeks', message: 'longão curto.', severity: 'ADVISORY' }],
+      },
+    );
+    expect(JSON.stringify(t.pipeline.decide.mock.calls[0])).toContain(
+      '"resumo","Fora da metodologia, por decisão dos especialistas (para auditoria): pouco volume; longão curto.","nota da equipe"',
+    );
   });
 
   it('a nutrição usa a própria tarefa e a mesma guarda', async () => {

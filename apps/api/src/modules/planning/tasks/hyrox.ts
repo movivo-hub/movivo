@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { hyroxStationSchema, type HyroxStation } from '@movivo/shared';
 
 import { defineAgentTask, type Validator, type Violation } from '../../../core/agents/agent-task';
+import { deviation, excess } from '../calc/methodology-guard';
 import { hyroxRules } from '../calc/params';
 import { blockOutputSchema, totalFrequency, type BlockOutput } from './blocks';
 import {
@@ -70,31 +71,36 @@ export const hyroxValidators: Validator<HyroxInput, BlockOutput>[] = [
     const compromised = count('COMPROMISED_RUNNING');
     const simulations = count('SIMULATION');
     if (rules.compromisedRunningPerWeek !== null && compromised > rules.compromisedRunningPerWeek) {
-      violations.push({
-        path: 'sessions',
-        message: `${compromised} sessões de corrida comprometida; o máximo é ${rules.compromisedRunningPerWeek}`,
-      });
+      violations.push(
+        excess(
+          'sessions',
+          `${compromised} sessões de corrida comprometida; o máximo é ${rules.compromisedRunningPerWeek}`,
+          compromised,
+          rules.compromisedRunningPerWeek,
+        ),
+      );
     }
     if (input.phase === 'PEAK' && compromised < 1 && input.sessionsPerWeek >= 2) {
-      violations.push({
-        path: 'sessions',
-        message: 'na fase específica deve haver ao menos uma sessão de corrida comprometida',
-      });
+      violations.push(
+        deviation(
+          'sessions',
+          'na fase específica deve haver ao menos uma sessão de corrida comprometida',
+        ),
+      );
     }
     if (simulations > 1) {
-      violations.push({ path: 'sessions', message: 'no máximo um simulado por semana' });
+      violations.push(excess('sessions', 'no máximo um simulado por semana', simulations, 1));
     }
     if (simulations > 0 && !input.simulationDue) {
-      violations.push({
-        path: 'sessions',
-        message: 'ainda não é semana de simulado segundo a periodicidade da metodologia',
-      });
+      violations.push(
+        deviation(
+          'sessions',
+          'ainda não é semana de simulado segundo a periodicidade da metodologia',
+        ),
+      );
     }
     if (simulations > 0 && (input.phase === 'TAPER' || (input.weeksToRace ?? 99) <= 1)) {
-      violations.push({
-        path: 'sessions',
-        message: 'sem simulado na semana da prova ou no polimento',
-      });
+      violations.push(deviation('sessions', 'sem simulado na semana da prova ou no polimento'));
     }
     return violations;
   },

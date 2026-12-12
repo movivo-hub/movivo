@@ -1,5 +1,6 @@
-import type { DaySlot, SessionPriority, Weekday } from '@movivo/shared';
+import type { DaySlot, SessionCombination, SessionPriority, Weekday } from '@movivo/shared';
 
+import { combineOccurrences, sharesSession, type PlacementUnit } from './combined-sessions';
 import { hybridRulesFor, type HybridRules } from './params';
 import { at } from './util';
 
@@ -29,6 +30,7 @@ export interface WeekInput {
   rules: HybridRules;
   minEasyDaysBetweenIntense: number;
   modalities: readonly string[];
+  combinations?: readonly SessionCombination[];
 }
 
 export interface Assignment {
@@ -47,6 +49,7 @@ export interface Dropped {
 export interface WeekPlan {
   assignments: Assignment[];
   dropped: Dropped[];
+  relaxedSpacing: boolean;
 }
 
 const WEEKDAYS: readonly Weekday[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
@@ -71,7 +74,7 @@ export function mondayOf(iso: string): string {
 }
 
 interface Placed {
-  occurrence: WeekOccurrence;
+  occurrence: PlacementUnit;
   day: number;
   slot: DaySlot;
 }
@@ -115,8 +118,8 @@ export function planWeek(input: WeekInput): WeekPlan {
       : Math.ceil(rules.hoursBetweenHeavyLowerAndIntenseRun / 24);
 
   const fixed: Placed[] = [];
-  const free: WeekOccurrence[] = [];
-  for (const occurrence of input.occurrences) {
+  const free: PlacementUnit[] = [];
+  for (const occurrence of combineOccurrences(input.occurrences, input.combinations)) {
     if (occurrence.fixedOn) {
       const day = Math.round(
         (Date.parse(`${occurrence.fixedOn}T00:00:00Z`) -
@@ -138,13 +141,19 @@ export function planWeek(input: WeekInput): WeekPlan {
 
   const dayWindows = (day: number) => input.windows[at(WEEKDAYS, day)] ?? [];
 
-  function compatible(placed: readonly Placed[], day: number, occ: WeekOccurrence): boolean {
+  function compatible(
+    placed: readonly Placed[],
+    day: number,
+    occ: PlacementUnit,
+    relaxed: boolean,
+  ): boolean {
     const sameDay = placed.filter((p) => p.day === day);
     if (sameDay.length > 0 && !rules.allowTwoSessionsSameDay) return false;
     if (sameDay.length >= 2) return false;
     for (const other of placed) {
       const gap = Math.abs(other.day - day);
-      if (other.occurrence.planSessionKey === occ.planSessionKey && gap < 2) return false;
+      if (sharesSession(other.occurrence, occ) && gap < 2) return false;
+      if (relaxed) continue;
       if (
         occ.intense &&
         other.occurrence.intense &&
@@ -170,19 +179,13 @@ export function planWeek(input: WeekInput): WeekPlan {
     return true;
   }
 
-  function slotsFor(placed: readonly Placed[], day: number, occ: WeekOccurrence): DaySlot[] | null {
+  function slotsFor(placed: readonly Placed[], day: number, occ: PlacementUnit): DaySlot[] | null {
     const sameDay = placed.filter((p) => p.day === day);
     const windows = dayWindows(day);
     if (windows.length === 0) return null;
     return fitSlots(windows, [...sameDay.map((p) => p.occurrence.minutes), occ.minutes]);
   }
 
-  let best: { score: number; spread: number; placed: Placed[] } = {
-    score: -1,
-    spread: Number.POSITIVE_INFINITY,
-    placed: [],
-  };
-  let nodes = 0;
   const suffixWeight: number[] = new Array(free.length + 1).fill(0);
   for (let i = free.length - 1; i >= 0; i -= 1) {
     suffixWeight[i] = at(suffixWeight, i + 1) + PRIORITY_WEIGHT[at(free, i).priority];
@@ -195,36 +198,43 @@ export function planWeek(input: WeekInput): WeekPlan {
     return sum;
   }
 
-  function search(index: number, placed: Placed[], score: number): void {
-    nodes += 1;
-    if (nodes > NODE_LIMIT) return;
-    if (index === free.length) {
-      const spread = spreadOf(placed);
-      if (score > best.score || (score === best.score && spread < best.spread)) {
-        best = { score, spread, placed: [...placed] };
+  type Best = { score: number; spread: number; placed: Placed[] };
+  const fixedScore = fixed.reduce((s, p) => s + PRIORITY_WEIGHT[p.occurrence.priority], 0);
+
+  function bestPlacement(relaxed: boolean): Best {
+    let best: Best = { score: -1, spread: Number.POSITIVE_INFINITY, placed: [] };
+    let nodes = 0;
+    function search(index: number, placed: Placed[], score: number): void {
+      nodes += 1;
+      if (nodes > NODE_LIMIT) return;
+      if (index === free.length) {
+        const spread = spreadOf(placed);
+        if (score > best.score || (score === best.score && spread < best.spread)) {
+          best = { score, spread, placed: [...placed] };
+        }
+        return;
       }
-      return;
+      if (score + at(suffixWeight, index) < best.score) return;
+      const occ = at(free, index);
+      for (let day = firstDay; day <= 6; day += 1) {
+        if (!compatible(placed, day, occ, relaxed)) continue;
+        const slots = slotsFor(placed, day, occ);
+        if (!slots) continue;
+        placed.push({ occurrence: occ, day, slot: slots[slots.length - 1] ?? 'ANY' });
+        search(index + 1, placed, score + PRIORITY_WEIGHT[occ.priority]);
+        placed.pop();
+      }
+      search(index + 1, placed, score);
     }
-    if (score + at(suffixWeight, index) < best.score) return;
-    const occ = at(free, index);
-    for (let day = firstDay; day <= 6; day += 1) {
-      if (!compatible(placed, day, occ)) continue;
-      const slots = slotsFor(placed, day, occ);
-      if (!slots) continue;
-      placed.push({ occurrence: occ, day, slot: slots[slots.length - 1] ?? 'ANY' });
-      search(index + 1, placed, score + PRIORITY_WEIGHT[occ.priority]);
-      placed.pop();
-    }
-    search(index + 1, placed, score);
+    search(0, [...fixed], fixedScore);
+    return best;
   }
 
-  search(
-    0,
-    [...fixed],
-    fixed.reduce((s, p) => s + PRIORITY_WEIGHT[p.occurrence.priority], 0),
-  );
-
-  let result = best.placed;
+  const strict = bestPlacement(false);
+  const everything = fixedScore + at(suffixWeight, 0);
+  const loose = strict.score < everything ? bestPlacement(true) : strict;
+  const relaxedSpacing = loose.score > strict.score;
+  let result = relaxedSpacing ? loose.placed : strict.placed;
   const occupiedDays = () => new Set(result.map((p) => p.day)).size;
   const availableDays = 7 - firstDay;
   if (rules.minRestDaysPerWeek !== null && firstDay === 0) {
@@ -239,24 +249,26 @@ export function planWeek(input: WeekInput): WeekPlan {
     }
   }
 
-  const placedKeys = new Set(
-    result.map((p) => `${p.occurrence.planSessionKey}#${p.occurrence.occurrence}`),
-  );
+  const placedUnits = new Set(result.map((p) => p.occurrence));
   const assignments: Assignment[] = result
-    .map((p) => ({
-      planSessionKey: p.occurrence.planSessionKey,
-      occurrence: p.occurrence.occurrence,
-      date: addDays(input.weekStart, p.day),
-      slot: p.slot,
-    }))
+    .flatMap((p) =>
+      p.occurrence.members.map((member) => ({
+        planSessionKey: member.planSessionKey,
+        occurrence: member.occurrence,
+        date: addDays(input.weekStart, p.day),
+        slot: p.slot,
+      })),
+    )
     .sort((a, b) => a.date.localeCompare(b.date) || SLOT_ORDER[a.slot] - SLOT_ORDER[b.slot]);
   const dropped: Dropped[] = free
-    .filter((o) => !placedKeys.has(`${o.planSessionKey}#${o.occurrence}`))
-    .map((o) => ({
-      planSessionKey: o.planSessionKey,
-      occurrence: o.occurrence,
-      reason:
-        'não coube na semana sem violar a disponibilidade ou o espaçamento entre sessões intensas',
-    }));
-  return { assignments, dropped };
+    .filter((unit) => !placedUnits.has(unit))
+    .flatMap((unit) =>
+      unit.members.map((member) => ({
+        planSessionKey: member.planSessionKey,
+        occurrence: member.occurrence,
+        reason:
+          'não coube na semana sem violar a disponibilidade ou o espaçamento entre sessões intensas',
+      })),
+    );
+  return { assignments, dropped, relaxedSpacing };
 }

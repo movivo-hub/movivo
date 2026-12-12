@@ -76,7 +76,7 @@ export class PlanRolloverService {
           .limit(1);
         if (existing.length > 0) continue;
         const week = scheduleWeek(
-          plan.structure.sessions,
+          plan.structure,
           schedule,
           weekStart,
           index === 0 ? today : weekStart,

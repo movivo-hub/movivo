@@ -5,7 +5,13 @@ import type { ModalityExperience } from '@movivo/shared';
 import { runningRules } from './calc/params';
 import { devMethodologyParameters } from '../../core/database/seed-methodology';
 import { EVAL_TODAY, persona, view } from './cases/personas';
-import { plausibleTarget, runningInputOf, selectCardioCandidates, strengthInputOf } from './inputs';
+import {
+  combinedSlotOf,
+  plausibleTarget,
+  runningInputOf,
+  selectCardioCandidates,
+  strengthInputOf,
+} from './inputs';
 
 const strength: ModalityExperience = {
   modality: 'STRENGTH',
@@ -236,5 +242,38 @@ describe('meta da prova no bloco de corrida', () => {
   it('meta plausível (ou sem 5 km de referência) segue como está', () => {
     expect(plausibleTarget(75 * 60, 10_000, 37 * 60 + 30)).toBe(75 * 60);
     expect(plausibleTarget(45 * 60, 10_000, null)).toBe(45 * 60);
+  });
+});
+
+describe('sessão combinada (musculação e corrida leve na mesma janela)', () => {
+  const combined = { perWeek: 2, strengthMinutes: 35, runningMinutes: 20 };
+
+  it('cada bloco recebe a própria parte da janela; sem combinação, nada muda', () => {
+    expect(combinedSlotOf('STRENGTH', combined)).toEqual({ sessions: 2, maxMinutes: 35 });
+    expect(combinedSlotOf('RUNNING', combined)).toEqual({ sessions: 2, maxMinutes: 20 });
+    expect(combinedSlotOf('HYROX', combined)).toBeUndefined();
+    expect(combinedSlotOf('STRENGTH', undefined)).toBeUndefined();
+  });
+
+  it('a corrida e a musculação levam a combinação para os especialistas', () => {
+    const slot = { sessions: 2, maxMinutes: 20 };
+    const view = rodrigo([strength, running()], undefined, 60);
+    expect(
+      runningInputOf(view, {
+        sessions: 3,
+        priority: 2,
+        today: EVAL_TODAY,
+        params: RUNNING_PARAMS,
+        combined: slot,
+      })?.combined,
+    ).toEqual(slot);
+    expect(
+      strengthInputOf(view, devMethodologyParameters('STRENGTH'), {
+        sessions: 3,
+        priority: 1,
+        strengthIsPrimary: true,
+        combined: slot,
+      })?.combined,
+    ).toEqual(slot);
   });
 });

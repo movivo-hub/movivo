@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   coachedModalitySchema,
+  combinedSessionsPlanSchema,
   planSessionSchema,
   trainingPlanStructureSchema,
   type PlanSession,
@@ -53,6 +54,7 @@ export const hybridInputSchema = z.object({
   recentWeeklyLoad: z.number().nullable(),
   startsOn: z.iso.date(),
   runningLevel: z.enum(['BEGINNER', 'INTERMEDIATE', 'ADVANCED']),
+  combined: combinedSessionsPlanSchema.optional(),
   professionalInstruction: professionalInstructionSchema,
 });
 export type HybridInput = z.infer<typeof hybridInputSchema>;
@@ -144,15 +146,16 @@ export const hybridValidators: Validator<HybridInput, HybridOutput>[] = [
 
 export const hybridTask = defineAgentTask<HybridInput, HybridOutput>({
   id: 'hybrid.reconcile_week',
-  role: 'Planejador híbrido da MOVIVO. Você junta musculação, corrida, HYROX e o esporte que o aluno já pratica num único plano que cabe na semana real dele, controlando fadiga e interferência entre as modalidades.',
+  role: 'Planejador híbrido da MOVIVO. Você junta musculação, corrida, HYROX e o esporte que o aluno já pratica num único plano que cabe na semana real dele, controlando fadiga e interferência entre as modalidades com autonomia, partindo da metodologia e otimizando pelo que a ciência indica para o objetivo do aluno.',
   instructions: `Reconcilie os blocos recebidos num plano único e viável.
 
 Regras:
 1. NÃO reescreva o conteúdo das sessões: cada sessão mantém o "key" e o "content" recebidos. Você pode reduzir "weeklyFrequency", mudar "priority", ajustar estimatedRpe/estimatedMinutes de forma coerente e escolher o que sai quando a semana não comporta.
 2. Esporte externo (externalSessions) entra no plano exatamente como veio; os dias fixos dele não mudam. O MOVIVO planeja EM VOLTA dele.
-3. Respeite as regras de interferência da metodologia HYBRID: espaço entre inferiores pesados e corrida intensa, dias de descanso, no máximo uma sessão por dia (salvo se a metodologia permitir). Quando algo precisar sair, corte primeiro as complementares, depois as importantes; sessão-chave só sai em último caso.
+3. Parta das regras de interferência da metodologia HYBRID (espaço entre inferiores pesados e corrida intensa, dias de descanso, uma sessão por janela) como norte. Quando algo precisar sair, corte primeiro as complementares, depois as importantes; sessão-chave só sai em último caso.
+3b. SESSÃO COMBINADA: em "combinations", você pode juntar uma sessão de musculação e uma de corrida na MESMA janela, uma em seguida da outra (a primeira chave é feita antes). Se "combined" vier preenchido, a estratégia pediu "combined.perWeek" sessões combinadas por semana e os blocos já trouxeram sessões curtas para isso: forme os pares com essas sessões (de preferência musculação + corrida leve) e use weeklyFrequency para dizer quantas vezes por semana o par acontece. Mesmo sem "combined", combine quando for a melhor forma de caber a semana. Cada par soma no máximo o tempo da maior janela do aluno em "availability.windows"; evite juntar inferiores pesados com corrida intensa. Sem pares, omita "combinations".
 4. Não passe de "maxSessionsPerWeek" sessões próprias por semana e garanta que cada modalidade em foco mantém ao menos uma sessão.
-5. modalityPriorities: reflita a prioridade recebida de cada modalidade (1 = principal). phases: organize o plano em fases coerentes, com semanas de recuperação quando a metodologia pedir. summary: 3 a 4 frases claras (no máximo 500 caracteres no total) que expliquem como as modalidades convivem na semana, sem prometer resultado e SEM citar dias da semana (segunda, terça, sábado…): quem define os dias é a agenda do aluno, calculada pelo sistema depois deste plano; fale em quantidade de sessões e na ordem A, B, C.
+5. modalityPriorities: reflita a prioridade recebida de cada modalidade (1 = principal). phases: organize o plano em fases coerentes, com semanas de recuperação quando a metodologia pedir. summary: 3 a 4 frases claras (no máximo 500 caracteres no total) que expliquem como as modalidades convivem na semana, sem prometer resultado e SEM citar dias da semana (segunda, terça, sábado…): quem define os dias é a agenda do aluno, calculada pelo sistema depois deste plano; fale em quantidade de sessões e na ordem A, B, C; se houver sessão combinada, diga que as duas partes são feitas em sequência, no mesmo treino.
 6. Nunca "compense" sessão perdida empilhando treinos; a semana é o que cabe.
 7. ${BODY_COMPOSITION_RULE}
 8. ${PROFESSIONAL_INSTRUCTION_RULE}

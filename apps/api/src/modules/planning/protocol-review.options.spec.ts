@@ -1,7 +1,7 @@
 import { protocolReviewSchema } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
-import { exerciseOptionsOf } from './protocol-review.service';
+import { exerciseOptionsOf, rejectIfAny } from './protocol-review.service';
 
 describe('exerciseOptionsOf', () => {
   const options = exerciseOptionsOf([
@@ -84,5 +84,23 @@ describe('exerciseOptionsOf', () => {
         exerciseOptions: [{ id: 'prancha', name: 'Prancha', measurement: 'DURATION' }],
       }),
     ).not.toThrow();
+  });
+});
+
+describe('rejectIfAny', () => {
+  it('aviso de metodologia não barra a edição do profissional; bloqueio barra só com o que bloqueia', () => {
+    expect(() =>
+      rejectIfAny([{ path: 'sessions', message: 'abaixo do mínimo', severity: 'ADVISORY' }]),
+    ).not.toThrow();
+    let issues: unknown;
+    try {
+      rejectIfAny([
+        { path: 'sessions', message: 'abaixo do mínimo', severity: 'ADVISORY' },
+        { path: 'sessions.0', message: 'não cabe no tempo' },
+      ]);
+    } catch (error) {
+      issues = (error as { getResponse(): { issues: unknown } }).getResponse().issues;
+    }
+    expect(issues).toEqual([{ path: 'sessions.0', message: 'não cabe no tempo' }]);
   });
 });

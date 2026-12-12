@@ -111,6 +111,13 @@ export const goalIndicatorSchema = z.object({
 });
 export type GoalIndicator = z.infer<typeof goalIndicatorSchema>;
 
+export const combinedSessionsPlanSchema = z.object({
+  perWeek: z.number().int().min(1).max(7),
+  strengthMinutes: z.number().int().min(10).max(170),
+  runningMinutes: z.number().int().min(10).max(170),
+});
+export type CombinedSessionsPlan = z.infer<typeof combinedSessionsPlanSchema>;
+
 export const sessionPlanSchema = z.object({
   weekly: z.number().int().min(1).max(14),
   byModality: z
@@ -123,6 +130,7 @@ export const sessionPlanSchema = z.object({
     .min(1)
     .max(3),
   reason: z.string().trim().min(1).max(400),
+  combined: combinedSessionsPlanSchema.optional(),
 });
 export type SessionPlan = z.infer<typeof sessionPlanSchema>;
 
