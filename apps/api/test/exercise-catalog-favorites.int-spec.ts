@@ -122,7 +122,9 @@ function candidatesFor(venue: 'FULL_GYM' | 'CONDO_GYM' | 'HOME', tags: string[] 
     training: { venues: [venue], modalities: [], externalSports: [] },
     safety: {
       activeSignals: [],
-      healthRecords: tags.length ? [{ kind: 'PAIN', summary: 'dor', movementTags: tags }] : [],
+      healthRecords: tags.length
+        ? [{ kind: 'SURGERY', summary: 'cirurgia', movementTags: tags }]
+        : [],
     },
   });
   return selectStrengthCandidates(view, 'ADVANCED', app.get(ExerciseCatalogProvider).getAll())
