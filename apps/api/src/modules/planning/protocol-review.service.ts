@@ -11,7 +11,7 @@ import type {
   TrainingPlanStructure,
 } from '@movivo/shared';
 
-import type { Violation } from '../../core/agents/agent-task';
+import { isBlocking, type Violation } from '../../core/agents/agent-task';
 import { nutritionPlans, planSessions, trainingPlans } from '../../core/database/schema';
 import {
   TenantDatabase,
@@ -168,9 +168,9 @@ export class ProtocolReviewService {
       (await this.methodology.publishedOf('RUNNING'))?.parameters,
     );
     const weekStart = mondayOf(today);
-    const week = scheduleWeek(structure.sessions, schedule, weekStart, today);
+    const week = scheduleWeek(structure, schedule, weekStart, today);
     const byKey = new Map(structure.sessions.map((s) => [s.key, s]));
-    const model = baseWeekOf(structure.sessions, schedule, weekStart);
+    const model = baseWeekOf(structure, schedule, weekStart);
     return {
       kind,
       ...base,
@@ -424,11 +424,12 @@ export function exerciseOptionsOf(
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
-function rejectIfAny(violations: readonly Violation[]): void {
-  if (violations.length === 0) return;
+export function rejectIfAny(violations: readonly Violation[]): void {
+  const blocking = violations.filter(isBlocking);
+  if (blocking.length === 0) return;
   throw new BadRequestException({
     code: 'PROTOCOL_INVALID',
     message: 'O protocolo editado não passou na conferência.',
-    issues: violations.slice(0, 20).map((v) => ({ path: v.path, message: v.message })),
+    issues: blocking.slice(0, 20).map((v) => ({ path: v.path, message: v.message })),
   });
 }

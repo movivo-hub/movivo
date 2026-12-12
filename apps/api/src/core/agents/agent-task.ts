@@ -30,9 +30,24 @@ export type StateSlice =
   | 'outreach'
   | 'dayDigests';
 
+export type ViolationSeverity = 'BLOCKING' | 'ADVISORY';
+
 export interface Violation {
   path: string;
   message: string;
+  severity?: ViolationSeverity;
+}
+
+export function isBlocking(violation: Violation): boolean {
+  return violation.severity !== 'ADVISORY';
+}
+
+export function asAdvisory(violations: readonly Violation[]): Violation[] {
+  return violations.map((violation) => ({ ...violation, severity: 'ADVISORY' }));
+}
+
+export function advisoryValidator<I, O>(validator: Validator<I, O>): Validator<I, O> {
+  return async (input, output, context) => asAdvisory(await validator(input, output, context));
 }
 
 export interface ValidationContext {

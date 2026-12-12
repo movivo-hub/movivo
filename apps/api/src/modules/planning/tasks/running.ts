@@ -9,7 +9,13 @@ import {
   type RunningSegment,
 } from '@movivo/shared';
 
-import { defineAgentTask, type Validator, type Violation } from '../../../core/agents/agent-task';
+import {
+  advisoryValidator,
+  defineAgentTask,
+  type Validator,
+  type Violation,
+} from '../../../core/agents/agent-task';
+import { deviation, excess } from '../calc/methodology-guard';
 import { runningRules } from '../calc/params';
 import {
   QUALITY_KINDS,
@@ -17,7 +23,14 @@ import {
   requiredRoleCounts,
   roleOfKind,
 } from '../calc/running-week';
-import { blockOutputSchema, totalFrequency, type BlockOutput } from './blocks';
+import {
+  blockOutputSchema,
+  combinedSlotSchema,
+  combinedSlotViolations,
+  COMBINED_SLOT_RULE,
+  totalFrequency,
+  type BlockOutput,
+} from './blocks';
 import {
   internalLanguageViolations,
   outputLanguageViolations,
@@ -65,6 +78,7 @@ export const runningInputSchema = z.object({
     .min(1)
     .max(6),
   workouts: z.array(runningWorkoutOptionSchema).min(1).max(40),
+  combined: combinedSlotSchema.optional(),
   professionalInstruction: professionalInstructionSchema,
 });
 export type RunningInput = z.infer<typeof runningInputSchema>;
@@ -123,7 +137,7 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
         message: `a soma das frequências semanais deve ser ${input.sessionsPerWeek} (veio ${totalFrequency(output.sessions)})`,
       });
     }
-    return violations;
+    return [...violations, ...combinedSlotViolations(input.combined, output.sessions)];
   },
 
   (input, output) => {
@@ -179,7 +193,7 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
     return violations;
   },
 
-  (input, output) => {
+  advisoryValidator((input, output) => {
     const violations: Violation[] = [];
     const required = requiredRoleCounts(input.weekRoles);
     let quality = 0;
@@ -213,7 +227,7 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
       });
     }
     return violations;
-  },
+  }),
 
   (input, output, context) => {
     const rules = runningRules(context.methodology.RUNNING, input.level);
@@ -247,25 +261,37 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
     const weeklyKm = weeklyMeters / 1000;
     if (input.currentWeeklyKm <= 3) {
       if (weeklySeconds / 60 > STARTER_WEEKLY_MINUTES_CAP) {
-        violations.push({
-          path: 'sessions',
-          message: `quem está começando corre no máximo ${STARTER_WEEKLY_MINUTES_CAP} min na semana (veio ~${Math.round(weeklySeconds / 60)})`,
-        });
+        violations.push(
+          excess(
+            'sessions',
+            `quem está começando corre no máximo ${STARTER_WEEKLY_MINUTES_CAP} min na semana (veio ~${Math.round(weeklySeconds / 60)})`,
+            weeklySeconds / 60,
+            STARTER_WEEKLY_MINUTES_CAP,
+          ),
+        );
       }
     } else if (rules.weeklyIncreaseMaxPct !== null) {
       const ceiling = input.currentWeeklyKm * (1 + rules.weeklyIncreaseMaxPct / 100);
       if (weeklyKm > ceiling * 1.02) {
-        violations.push({
-          path: 'sessions',
-          message: `volume semanal de ~${weeklyKm.toFixed(1)} km passa do máximo permitido (${ceiling.toFixed(1)} km = hoje +${rules.weeklyIncreaseMaxPct}%)`,
-        });
+        violations.push(
+          excess(
+            'sessions',
+            `volume semanal de ~${weeklyKm.toFixed(1)} km passa do máximo da metodologia (${ceiling.toFixed(1)} km = hoje +${rules.weeklyIncreaseMaxPct}%)`,
+            weeklyKm - input.currentWeeklyKm,
+            ceiling - input.currentWeeklyKm,
+          ),
+        );
       }
     }
     if (rules.longRunMaxMinutes !== null && longestSeconds / 60 > rules.longRunMaxMinutes) {
-      violations.push({
-        path: 'sessions',
-        message: `longão de ~${Math.round(longestSeconds / 60)} min passa do máximo (${rules.longRunMaxMinutes} min)`,
-      });
+      violations.push(
+        excess(
+          'sessions',
+          `longão de ~${Math.round(longestSeconds / 60)} min passa do máximo (${rules.longRunMaxMinutes} min)`,
+          longestSeconds / 60,
+          rules.longRunMaxMinutes,
+        ),
+      );
     }
     if (
       rules.longRunMaxSharePct !== null &&
@@ -273,28 +299,36 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
       100 / input.sessionsPerWeek < rules.longRunMaxSharePct &&
       (longestSeconds / weeklySeconds) * 100 > rules.longRunMaxSharePct
     ) {
-      violations.push({
-        path: 'sessions',
-        message: `o longão é ${Math.round((longestSeconds / weeklySeconds) * 100)}% do volume; o máximo é ${rules.longRunMaxSharePct}%`,
-      });
+      violations.push(
+        deviation(
+          'sessions',
+          `o longão é ${Math.round((longestSeconds / weeklySeconds) * 100)}% do volume; o máximo é ${rules.longRunMaxSharePct}%`,
+        ),
+      );
     }
     if (
       rules.qualitySessionsPerWeekMax !== null &&
       qualitySessions > rules.qualitySessionsPerWeekMax
     ) {
-      violations.push({
-        path: 'sessions',
-        message: `${qualitySessions} sessões de qualidade por semana; o máximo do nível é ${rules.qualitySessionsPerWeekMax}`,
-      });
+      violations.push(
+        excess(
+          'sessions',
+          `${qualitySessions} sessões de qualidade por semana; o máximo do nível é ${rules.qualitySessionsPerWeekMax}`,
+          qualitySessions,
+          rules.qualitySessionsPerWeekMax,
+        ),
+      );
     }
     if (rules.easySharePct !== null && weeklySeconds > 0) {
       const easyShare = (easySeconds / weeklySeconds) * 100;
       const slack = input.sessionsPerWeek <= 3 ? EASY_SHARE_SLACK_FEW_SESSIONS : EASY_SHARE_SLACK;
       if (easyShare < rules.easySharePct - slack) {
-        violations.push({
-          path: 'sessions',
-          message: `${Math.round(easyShare)}% do tempo em intensidade leve; a metodologia pede ao menos ${rules.easySharePct}%`,
-        });
+        violations.push(
+          deviation(
+            'sessions',
+            `${Math.round(easyShare)}% do tempo em intensidade leve; a metodologia pede ao menos ${rules.easySharePct}%`,
+          ),
+        );
       }
     }
     return violations;
@@ -321,10 +355,9 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
   (input, output) => {
     const violations: Violation[] = [];
     if (input.race && input.race.weeksToRace <= 2 && input.phase !== 'TAPER') {
-      violations.push({
-        path: 'phases',
-        message: 'a duas semanas da prova o bloco deve ser de polimento (TAPER)',
-      });
+      violations.push(
+        deviation('phases', 'a duas semanas da prova o bloco deve ser de polimento (TAPER)'),
+      );
     }
     if (!output.sessions.some((s) => s.priority === 'KEY')) {
       violations.push({ path: 'sessions', message: 'marque ao menos uma sessão-chave' });
@@ -349,7 +382,7 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
 
 export const runningTask = defineAgentTask<RunningInput, BlockOutput>({
   id: 'running.build_block',
-  role: 'Treinador de corrida da MOVIVO. Você monta blocos de corrida seguros e progressivos, que respeitam o que o aluno consegue correr hoje e a metodologia dos profissionais de Educação Física.',
+  role: 'Treinador de corrida da MOVIVO. Você monta blocos de corrida seguros e progressivos, que respeitam o que o aluno consegue correr hoje, partindo da metodologia dos profissionais de Educação Física e otimizando pelo que a ciência indica para o objetivo dele.',
   instructions: `Monte o bloco de corrida do aluno: um treino ESTRUTURADO, periodizado e específico, nunca uma recomendação genérica de cardio. Quem escolheu corrida na anamnese quer evoluir nela.
 
 Regras de montagem:
@@ -365,7 +398,8 @@ Regras de montagem:
 10. notes: no MÁXIMO 5 notas, cada uma com NO MÁXIMO 250 caracteres e uma ideia só (progressão de volume, semana leve, evolução da qualidade, sinais para reduzir: cansaço fora do normal, dor que muda a passada). Nota longa é recusada: divida em mais de uma nota, dentro do limite de 5. summary: 2 a 3 frases claras, sem prometer tempo nem resultado.
 11. ${BODY_COMPOSITION_RULE}
 12. ${PROFESSIONAL_INSTRUCTION_RULE}
-13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.`,
+13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.
+14. ${COMBINED_SLOT_RULE} Nas sessões combinadas, a corrida vem depois da musculação: prefira corrida leve (EASY, RECOVERY ou leve com strides), para não somar duas cargas fortes na mesma janela.`,
   tier: 'REASONING',
   methodology: ['RUNNING'],
   state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],

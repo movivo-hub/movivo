@@ -125,14 +125,15 @@ describe('teto de sessões por semana', () => {
     });
     expect(sessionLimitsOf(view, rules({ allowTwoSessionsSameDay: false }))).toMatchObject({
       maxTrainingDays: 6,
-      maxSessions: 6,
+      maxSessions: 12,
+      minutesPerSession: 60,
     });
   });
 
-  it('sessão dupla só entra quando a metodologia permite: uma a cada dois dias de treino', () => {
+  it('o teto conta a sessão combinada: até duas sessões por dia de treino, com ou sem sessão dupla', () => {
     const view = viewOf(['FULL_GYM']);
-    expect(sessionLimitsOf(view, rules({ allowTwoSessionsSameDay: false })).maxSessions).toBe(5);
-    expect(sessionLimitsOf(view, rules()).maxSessions).toBe(7);
+    expect(sessionLimitsOf(view, rules({ allowTwoSessionsSameDay: false })).maxSessions).toBe(10);
+    expect(sessionLimitsOf(view, rules()).maxSessions).toBe(10);
   });
 });
 

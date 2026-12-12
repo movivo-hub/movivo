@@ -15,6 +15,8 @@ const LEVELS = [
   { key: 'ADVANCED', label: 'Avançado' },
 ] as const;
 
+export const DEFAULT_LONG_RUN_MIN_SESSIONS_PER_WEEK = 3;
+
 const AUTONOMY_LEVEL_OPTIONS = [
   { value: 'AUTO', label: 'Automático' },
   { value: 'AUTO_WITH_LIMITS', label: 'Automático dentro do limite' },
@@ -422,6 +424,16 @@ const RUNNING: DomainSpec = {
           max: 60,
           plausible: [20, 40],
           example: 30,
+        },
+        longRunMinSessionsPerWeek: {
+          kind: 'number',
+          label: 'Corridas na semana para ter longão',
+          hint: 'Com menos corridas do que isso, a semana não tem longão: a corrida mais longa é uma corrida leve de base.',
+          unit: 'corridas',
+          min: 2,
+          max: 7,
+          plausible: [3, 4],
+          example: DEFAULT_LONG_RUN_MIN_SESSIONS_PER_WEEK,
         },
         longRunMaxMinutes: {
           kind: 'table',

@@ -7,7 +7,7 @@ import type { TenantDatabase } from '../database/tenant-database.service';
 import type { AgentContextSources } from './agent-context';
 import { PublishedAgentProfiles } from './agent-profile.reader';
 import { AgentRunner, AgentTaskError, extractJson, violationRule } from './agent-runner';
-import { defineAgentTask } from './agent-task';
+import { advisoryValidator, asAdvisory, defineAgentTask, isBlocking } from './agent-task';
 
 const task = defineAgentTask({
   id: 'teste.sessoes',
@@ -316,6 +316,71 @@ describe('AgentRunner', () => {
     expect(result.correctionRounds).toBe(1);
     expect(result.modelRunIds).toEqual(['run-1', 'run-2']);
     expect(requests[1]?.messages.at(-1)?.content).toContain('mais sessões que dias disponíveis');
+  });
+
+  it('desvio da metodologia não reprova: a saída sai na primeira rodada com os desvios anotados', async () => {
+    const advisoryTask = defineAgentTask({
+      ...task,
+      id: 'teste.norte',
+      validators: [
+        ...task.validators,
+        advisoryValidator<{ diasDisponiveis: number }, { sessoes: number; motivo: string }>(
+          (_input, output) =>
+            output.sessoes < 3
+              ? [{ path: 'sessoes', message: 'abaixo do piso da metodologia' }]
+              : [],
+        ),
+      ],
+    });
+    const { gateway, requests } = gatewayReplying('{"sessoes":2,"motivo":"sono curto"}');
+    const info = vi.fn();
+    const logger = { setContext: vi.fn(), info } as unknown as ConstructorParameters<
+      typeof AgentRunner
+    >[2];
+    const result = await new AgentRunner(gateway, null, logger).run(
+      advisoryTask,
+      { diasDisponiveis: 3 },
+      { userId: null, sources },
+    );
+    expect(requests).toHaveLength(1);
+    expect(result.correctionRounds).toBe(0);
+    expect(result.advisories).toEqual([
+      { path: 'sessoes', message: 'abaixo do piso da metodologia', severity: 'ADVISORY' },
+    ]);
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'agent_output_advisories', advisories: 1 }),
+      expect.any(String),
+    );
+  });
+
+  it('só o que bloqueia volta para correção; o desvio não entra na mensagem', async () => {
+    const mixed = defineAgentTask({
+      ...task,
+      id: 'teste.misto',
+      validators: [
+        ...task.validators,
+        () => asAdvisory([{ path: 'motivo', message: 'motivo fora do padrão' }]),
+      ],
+    });
+    const { gateway, requests } = gatewayReplying(
+      '{"sessoes":5,"motivo":"x"}',
+      '{"sessoes":3,"motivo":"x"}',
+    );
+    const result = await new AgentRunner(gateway).run(
+      mixed,
+      { diasDisponiveis: 3 },
+      { userId: null, sources },
+    );
+    const correction = String(requests[1]?.messages.at(-1)?.content);
+    expect(correction).toContain('mais sessões que dias disponíveis');
+    expect(correction).not.toContain('motivo fora do padrão');
+    expect(result.advisories).toHaveLength(1);
+  });
+
+  it('sem severidade, a violação bloqueia', () => {
+    expect(isBlocking({ path: 'a', message: 'b' })).toBe(true);
+    expect(isBlocking({ path: 'a', message: 'b', severity: 'BLOCKING' })).toBe(true);
+    expect(isBlocking({ path: 'a', message: 'b', severity: 'ADVISORY' })).toBe(false);
   });
 
   it('a versão do prompt muda quando a instrução muda', () => {

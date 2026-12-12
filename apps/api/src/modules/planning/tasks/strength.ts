@@ -2,9 +2,22 @@ import { z } from 'zod';
 
 import { mesocycleSchema } from '@movivo/shared';
 
-import { defineAgentTask, type Validator, type Violation } from '../../../core/agents/agent-task';
+import {
+  advisoryValidator,
+  defineAgentTask,
+  type Validator,
+  type Violation,
+} from '../../../core/agents/agent-task';
+import { deviation, excess } from '../calc/methodology-guard';
 import { strengthRules } from '../calc/params';
-import { blockOutputSchema, totalFrequency, type BlockOutput } from './blocks';
+import {
+  blockOutputSchema,
+  combinedSlotSchema,
+  combinedSlotViolations,
+  COMBINED_SLOT_RULE,
+  totalFrequency,
+  type BlockOutput,
+} from './blocks';
 import {
   internalLanguageViolations,
   outputLanguageViolations,
@@ -63,17 +76,18 @@ export const strengthInputSchema = z.object({
         compound: z.number().int().min(0).max(600),
         isolation: z.number().int().min(0).max(600),
       }),
-      minWeeklySetsPerMajorGroup: z.number().int().min(1).max(40),
+      weeklySetsTarget: z.number().int().min(0).max(40),
+      weeklySetsThatFit: z.number().int().min(1).max(60),
     })
     .optional(),
   cardio: strengthCardioSchema.optional(),
   dailyActivityMinutes: z.number().int().min(5).max(300).optional(),
+  combined: combinedSlotSchema.optional(),
   professionalInstruction: professionalInstructionSchema,
 });
 export type StrengthInput = z.infer<typeof strengthInputSchema>;
 
 const MAJOR_GROUPS = ['peito', 'costas', 'ombro', 'quadríceps', 'posterior de coxa', 'glúteo'];
-const FLOOR_TOLERANCE = 0.6;
 const MIN_OPTIONS_TO_REQUIRE = 3;
 const WARMUP_MINUTES = 5;
 const SECONDS_UNDER_TENSION_PER_SET = 45;
@@ -123,41 +137,87 @@ const DEFAULT_REST_MIN = { compound: 90, isolation: 60 };
 export interface StrengthTimeBudget {
   maxSetsPerSession: number;
   restSeconds: { compound: number; isolation: number };
-  minWeeklySetsPerMajorGroup: number;
+  weeklySetsTarget: number;
+  weeklySetsThatFit: number;
+}
+
+type StrengthRules = ReturnType<typeof strengthRules>;
+
+function minimumRest(rules: StrengthRules) {
+  return {
+    compound: rules.restByKind['COMPOUND']?.min ?? DEFAULT_REST_MIN.compound,
+    isolation: rules.restByKind['ISOLATION']?.min ?? DEFAULT_REST_MIN.isolation,
+  };
+}
+
+export function setsThatFitInSession(
+  minutesPerSession: number,
+  rules: StrengthRules,
+  cardioMinutes = 0,
+): number {
+  const rest = minimumRest(rules);
+  const perSet = SECONDS_UNDER_TENSION_PER_SET + (rest.compound * 2 + rest.isolation) / 3;
+  return Math.max(
+    4,
+    Math.floor(((minutesPerSession - WARMUP_MINUTES - cardioMinutes) * 60) / perSet),
+  );
+}
+
+function viableGroupOf(candidates: readonly StrengthCandidate[]): (group: string) => boolean {
+  const optionsPerGroup = new Map<string, number>();
+  for (const c of candidates) {
+    const group = c.muscleGroups[0];
+    if (group) optionsPerGroup.set(group, (optionsPerGroup.get(group) ?? 0) + 1);
+  }
+  return (group) => (optionsPerGroup.get(group) ?? 0) >= MIN_OPTIONS_TO_REQUIRE;
+}
+
+function majorGroupsWithOptions(candidates: readonly StrengthCandidate[]): string[] {
+  return MAJOR_GROUPS.filter(viableGroupOf(candidates));
+}
+
+export interface StrengthVolumeFit {
+  setsPerSession: number;
+  weeklySetsTarget: number;
+  sessionsToReachTarget: number;
+}
+
+export function strengthVolumeFit(
+  minutesPerSession: number,
+  rules: StrengthRules,
+): StrengthVolumeFit {
+  const setsPerSession = setsThatFitInSession(minutesPerSession, rules);
+  const weeklySetsTarget = rules.weeklySetsPerMuscle?.min ?? 0;
+  return {
+    setsPerSession,
+    weeklySetsTarget,
+    sessionsToReachTarget: Math.max(
+      1,
+      Math.ceil((weeklySetsTarget * MAJOR_GROUPS.length) / setsPerSession),
+    ),
+  };
 }
 
 export function strengthTimeBudget(
   input: Pick<StrengthInput, 'minutesPerSession' | 'sessionsPerWeek' | 'candidates' | 'cardio'>,
-  rules: ReturnType<typeof strengthRules>,
+  rules: StrengthRules,
 ): StrengthTimeBudget {
-  const restSeconds = {
-    compound: rules.restByKind['COMPOUND']?.min ?? DEFAULT_REST_MIN.compound,
-    isolation: rules.restByKind['ISOLATION']?.min ?? DEFAULT_REST_MIN.isolation,
-  };
-  const perSet =
-    SECONDS_UNDER_TENSION_PER_SET + (restSeconds.compound * 2 + restSeconds.isolation) / 3;
-  const cardio = input.cardio?.perSessionMinutes.max ?? 0;
-  const maxSetsPerSession = Math.max(
-    4,
-    Math.floor(((input.minutesPerSession - WARMUP_MINUTES - cardio) * 60) / perSet),
+  const maxSetsPerSession = setsThatFitInSession(
+    input.minutesPerSession,
+    rules,
+    input.cardio?.perSessionMinutes.max ?? 0,
   );
-  const optionsPerGroup = new Map<string, number>();
-  for (const c of input.candidates) {
-    const group = c.muscleGroups[0];
-    if (group) optionsPerGroup.set(group, (optionsPerGroup.get(group) ?? 0) + 1);
-  }
-  const required = MAJOR_GROUPS.filter(
-    (group) => (optionsPerGroup.get(group) ?? 0) >= MIN_OPTIONS_TO_REQUIRE,
-  ).length;
-  const floor = rules.weeklySetsPerMuscle
-    ? Math.floor(rules.weeklySetsPerMuscle.min * FLOOR_TOLERANCE)
-    : 0;
+  const required = majorGroupsWithOptions(input.candidates).length;
+  const weeklySetsTarget = rules.weeklySetsPerMuscle?.min ?? 0;
   const fits =
-    required > 0 ? Math.floor((maxSetsPerSession * input.sessionsPerWeek) / required) : floor;
+    required > 0
+      ? Math.floor((maxSetsPerSession * input.sessionsPerWeek) / required)
+      : weeklySetsTarget;
   return {
     maxSetsPerSession,
-    restSeconds,
-    minWeeklySetsPerMajorGroup: Math.max(1, Math.min(floor, fits)),
+    restSeconds: minimumRest(rules),
+    weeklySetsTarget,
+    weeklySetsThatFit: Math.max(1, fits),
   };
 }
 
@@ -178,7 +238,7 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
         message: `a soma das frequências semanais deve ser ${input.sessionsPerWeek} (veio ${totalFrequency(output.sessions)})`,
       });
     }
-    return violations;
+    return [...violations, ...combinedSlotViolations(input.combined, output.sessions)];
   },
 
   (input, output, context) => {
@@ -230,10 +290,12 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
         (e) => !cardioIds.has(e.exerciseId),
       ).length;
       if (rules.maxExercisesPerSession !== null && resistanceCount > rules.maxExercisesPerSession) {
-        violations.push({
-          path: `sessions.${si}.content.exercises`,
-          message: `no máximo ${rules.maxExercisesPerSession} exercícios por sessão`,
-        });
+        violations.push(
+          deviation(
+            `sessions.${si}.content.exercises`,
+            `${resistanceCount} exercícios na sessão; a metodologia indica no máximo ${rules.maxExercisesPerSession}`,
+          ),
+        );
       }
     });
     return violations;
@@ -257,43 +319,46 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
         weekly.set(group, (weekly.get(group) ?? 0) + sets * session.weeklyFrequency);
         frequency.set(group, (frequency.get(group) ?? 0) + session.weeklyFrequency);
         if (rules.maxSetsPerMusclePerSession !== null && sets > rules.maxSetsPerMusclePerSession) {
-          violations.push({
-            path: `sessions.${si}`,
-            message: `${sets} séries de ${group} numa sessão (máximo ${rules.maxSetsPerMusclePerSession})`,
-          });
+          violations.push(
+            excess(
+              `sessions.${si}`,
+              `${sets} séries de ${group} numa sessão (máximo ${rules.maxSetsPerMusclePerSession})`,
+              sets,
+              rules.maxSetsPerMusclePerSession,
+            ),
+          );
         }
       }
     });
-    const optionsPerGroup = new Map<string, number>();
-    for (const c of input.candidates) {
-      const group = c.muscleGroups[0];
-      if (group) optionsPerGroup.set(group, (optionsPerGroup.get(group) ?? 0) + 1);
-    }
-    const required = MAJOR_GROUPS.filter(
-      (group) => (optionsPerGroup.get(group) ?? 0) >= MIN_OPTIONS_TO_REQUIRE,
-    );
+    const required = majorGroupsWithOptions(input.candidates);
     const summary = `Volume atual por grupo (séries/semana): ${[...weekly.entries()].map(([g, n]) => `${g} ${n}`).join(', ') || 'nenhum'}.`;
     const range = rules.weeklySetsPerMuscle;
     if (range) {
       for (const [group, sets] of weekly) {
         if (sets > range.max) {
-          violations.push({
-            path: 'sessions',
-            message: `${sets} séries/semana de ${group} (máximo ${range.max} para o nível). ${summary}`,
-          });
+          violations.push(
+            excess(
+              'sessions',
+              `${sets} séries/semana de ${group} (máximo ${range.max} para o nível). ${summary}`,
+              sets,
+              range.max,
+            ),
+          );
         }
       }
-      if (input.sessionsPerWeek >= 2) {
-        const minimum = strengthTimeBudget(input, rules).minWeeklySetsPerMajorGroup;
-        for (const group of required) {
-          const sets = weekly.get(group) ?? 0;
-          if (sets < minimum) {
-            violations.push({
-              path: 'sessions',
-              message: `${group} com ${sets} séries/semana; o mínimo exigido é ${minimum} (o piso cheio de ${range.min} é meta, não obrigação). Se o tempo não comporta, tire séries dos grupos acima de ${minimum} e dê a ${group}. ${summary}`,
-            });
-          }
-        }
+      const below = required.filter((group) => (weekly.get(group) ?? 0) < range.min);
+      if (below.length > 0) {
+        const budget = strengthTimeBudget(input, rules);
+        const cause =
+          budget.weeklySetsThatFit < range.min
+            ? ` Com ${input.sessionsPerWeek} sessão(ões) de ${input.minutesPerSession} min cabem cerca de ${budget.weeklySetsThatFit} séries por grupo na semana: o tempo não comporta o mínimo; mais sessões de musculação resolveriam.`
+            : '';
+        violations.push(
+          deviation(
+            'sessions',
+            `abaixo do volume mínimo da metodologia (${range.min} séries/semana por grupo): ${below.map((group) => `${group} ${weekly.get(group) ?? 0}`).join(', ')}.${cause}`,
+          ),
+        );
       }
     }
     if (
@@ -302,10 +367,12 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
     ) {
       for (const group of required) {
         if ((frequency.get(group) ?? 0) < rules.minFrequencyPerMuscle) {
-          violations.push({
-            path: 'sessions',
-            message: `${group} treinado ${frequency.get(group) ?? 0}×/semana; a metodologia pede ao menos ${rules.minFrequencyPerMuscle}× (inclua ${group} em mais sessões). ${summary}`,
-          });
+          violations.push(
+            deviation(
+              'sessions',
+              `${group} treinado ${frequency.get(group) ?? 0}×/semana; a metodologia indica ao menos ${rules.minFrequencyPerMuscle}×`,
+            ),
+          );
         }
       }
     }
@@ -327,12 +394,7 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
         }
       }
     }
-    const optionsPerGroup = new Map<string, number>();
-    for (const c of input.candidates) {
-      const group = c.muscleGroups[0];
-      if (group) optionsPerGroup.set(group, (optionsPerGroup.get(group) ?? 0) + 1);
-    }
-    const viable = (group: string) => (optionsPerGroup.get(group) ?? 0) >= MIN_OPTIONS_TO_REQUIRE;
+    const viable = viableGroupOf(input.candidates);
     const others = MAJOR_GROUPS.filter((group) => !emphasis.includes(group) && viable(group));
     if (others.length === 0) return [];
     const average =
@@ -352,7 +414,7 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
     return violations;
   },
 
-  (input, output, context) => {
+  advisoryValidator((input, output, context) => {
     const rules = strengthRules(context.methodology.STRENGTH, input.level);
     const byId = new Map(input.candidates.map((c) => [c.id, c]));
     const cardioIds = cardioIdsOf(input);
@@ -392,13 +454,13 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
           const name = candidate?.name ?? exercise.exerciseId;
           violations.push({
             path: `${path}.restSeconds`,
-            message: `descanso de ${exercise.restSeconds}s em "${name}" fora da faixa de ${rest.label} (${rest.min}–${rest.max}s); use um valor dentro dela`,
+            message: `descanso de ${exercise.restSeconds}s em "${name}" fora da faixa de ${rest.label} (${rest.min}–${rest.max}s)`,
           });
         }
       });
     });
     return violations;
-  },
+  }),
 
   (input, output, context) => {
     const violations: Violation[] = [];
@@ -427,7 +489,7 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
         const { compound, isolation } = budget.restSeconds;
         violations.push({
           path: `sessions.${si}.content.exercises`,
-          message: `séries, descansos e cardio somam ~${Math.round(minutes)} min; o aluno tem ${input.minutesPerSession} min. Antes de cortar séries, use o descanso mínimo da metodologia (${compound} s nos multiarticulares, ${isolation} s nos isolados e no core): assim cabem até ${budget.maxSetsPerSession} séries de musculação nesta sessão (hoje ${sets}). Só corte séries de grupos acima de ${budget.minWeeklySetsPerMajorGroup} séries/semana, o mínimo de cada grupo principal.`,
+          message: `séries, descansos e cardio somam ~${Math.round(minutes)} min; o aluno tem ${input.minutesPerSession} min. Antes de cortar séries, use o descanso mínimo da metodologia (${compound} s nos multiarticulares, ${isolation} s nos isolados e no core): assim cabem até ${budget.maxSetsPerSession} séries de musculação nesta sessão (hoje ${sets}). Se ainda assim não couber, corte das sessões e grupos com mais séries, mantendo o volume distribuído entre os grupos principais.`,
         });
       }
       if (session.estimatedMinutes < minutes * 0.7) {
@@ -468,10 +530,12 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
         minutes > cardio.perSessionMinutes.max + 1 ||
         minutes < cardio.perSessionMinutes.min - 1
       ) {
-        violations.push({
-          path: `sessions.${si}.content.exercises`,
-          message: `cardio de ${Math.round(minutes)} min na sessão; a faixa é ${cardio.perSessionMinutes.min}–${cardio.perSessionMinutes.max} min`,
-        });
+        violations.push(
+          deviation(
+            `sessions.${si}.content.exercises`,
+            `cardio de ${Math.round(minutes)} min na sessão; a faixa é ${cardio.perSessionMinutes.min}–${cardio.perSessionMinutes.max} min`,
+          ),
+        );
       }
       for (const e of exercises) {
         if (!ids.has(e.exerciseId)) continue;
@@ -483,27 +547,32 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
     const low = Math.floor(cardio.weeklyMinutes * CARDIO_WEEK_TOLERANCE_LOW);
     const high = Math.ceil(cardio.weeklyMinutes * CARDIO_WEEK_TOLERANCE_HIGH);
     if (weekly < low || weekly > high) {
-      violations.push({
-        path: 'sessions',
-        message: `${Math.round(weekly)} min de cardio na semana; a meta para as sessões é ${cardio.weeklyMinutes} min (aceita ${low}–${high}). Distribua o cardio entre as sessões de musculação.`,
-      });
+      violations.push(
+        deviation(
+          'sessions',
+          `${Math.round(weekly)} min de cardio na semana; a meta para as sessões é ${cardio.weeklyMinutes} min (aceita ${low}–${high})`,
+        ),
+      );
     }
     const needed = Math.min(
       input.sessionsPerWeek,
       Math.ceil(cardio.weeklyMinutes / cardio.perSessionMinutes.max),
     );
     if (sessionsWithCardio < needed) {
-      violations.push({
-        path: 'sessions',
-        message: `cardio em ${sessionsWithCardio} sessão(ões) por semana; distribua em pelo menos ${needed}`,
-      });
+      violations.push(
+        deviation(
+          'sessions',
+          `cardio em ${sessionsWithCardio} sessão(ões) por semana; a meta indica pelo menos ${needed}`,
+        ),
+      );
     }
     if (weekly > 0 && vigorous / weekly > MAX_VIGOROUS_SHARE) {
-      violations.push({
-        path: 'sessions',
-        message:
-          'no máximo metade do cardio da semana pode ser vigoroso (HIIT, tiros); o resto é moderado',
-      });
+      violations.push(
+        deviation(
+          'sessions',
+          'mais da metade do cardio da semana é vigoroso (HIIT, tiros); a orientação é no máximo metade',
+        ),
+      );
     }
     return violations;
   },
@@ -521,13 +590,13 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
 
 export const strengthTask = defineAgentTask<StrengthInput, BlockOutput>({
   id: 'strength.build_block',
-  role: 'Treinador de musculação da MOVIVO. Você monta blocos de treino de força seguros, progressivos e que cabem na rotina real do aluno, seguindo a metodologia publicada pelos profissionais de Educação Física.',
+  role: 'Treinador de musculação da MOVIVO. Você monta blocos de treino de força seguros, progressivos e que cabem na rotina real do aluno, partindo da metodologia publicada pelos profissionais de Educação Física e otimizando pelo que a ciência indica para o objetivo dele.',
   instructions: `Monte o bloco de musculação do aluno.
 
 Regras de montagem:
 1. Use SOMENTE exercícios da lista "candidates" (exerciseId exato). Eles já respeitam local, nível e limitações do aluno; prefira os de "preferredExerciseIds" quando forem equivalentes.
 2. A soma de weeklyFrequency das sessões deve ser exatamente "sessionsPerWeek". Respeite a divisão ("split"); com NO_PREFERENCE, escolha a que melhor distribui o volume e a recuperação entre os dias.
-3. Volume, frequência por grupo, esforço (RIR da fase), repetições do objetivo e descanso devem estar DENTRO das faixas da metodologia. O grupo muscular de uma série é o primeiro da lista "muscleGroups". Todo grupo principal com opções em "candidates" (peito, costas, ombro, quadríceps, posterior de coxa, glúteo) precisa de volume direto e da frequência mínima por grupo. Quando o tempo não comporta o piso semanal cheio em todos, distribua primeiro: cada grupo principal com ao menos ${Math.round(FLOOR_TOLERANCE * 100)}% do piso do nível, e só depois dê volume extra (inclusive à ênfase). Nunca zere um grupo principal para caber no tempo.
+3. Volume, frequência por grupo, esforço (RIR da fase), repetições do objetivo e descanso partem das faixas da metodologia: são o norte, não uma trava. Saia delas quando a ciência e o caso do aluno pedirem, sem passar do que é seguro. O grupo muscular de uma série é o primeiro da lista "muscleGroups". Todo grupo principal com opções em "candidates" (peito, costas, ombro, quadríceps, posterior de coxa, glúteo) precisa de volume direto e, sempre que possível, da frequência mínima por grupo. Quando o tempo não comporta o piso semanal em todos, distribua o que cabe por igual entre os grupos principais e só depois dê volume extra (inclusive à ênfase); nunca zere um grupo principal para caber no tempo. A equipe é avisada quando o volume fica abaixo do mínimo.
 4. Cada sessão tem de caber em "minutesPerSession": séries × (execução + descanso) + aquecimento. Estime estimatedMinutes honestamente; estimatedRpe (CR-10) coerente com o esforço.
 5. Ordem: multiarticulares primeiro, isolados depois. O tipo de cada exercício para o descanso vem do "pattern" do candidato: ISOLATION e CORE (abdominal, prancha, lombar) descansam na faixa de isolado; todos os outros padrões, na de multiarticular.Ofereça progressão clara em "notes" (como e quando subir carga) em linguagem simples. Limites de texto: no máximo 5 notas do bloco, cada uma com até 250 caracteres e uma ideia só; "notes" de cada exercício com até 300 caracteres.
 6. priority: marque como KEY as sessões que não podem faltar na semana (as de maior volume do foco principal). Exercício por tempo usa durationSeconds, nunca reps.
@@ -536,8 +605,9 @@ Regras de montagem:
 9. ${BODY_COMPOSITION_RULE}
 10. ${PROFESSIONAL_INSTRUCTION_RULE}
 11. CARDIO (OMS). Quando "cardio" vier preenchido, a musculação carrega parte da atividade aeróbia da semana (a OMS recomenda 150 a 300 min de atividade moderada por semana, ou 75 a 150 de vigorosa, e musculação em 2 ou mais dias): distribua "cardio.weeklyMinutes" entre as sessões de musculação, de "perSessionMinutes.min" a "perSessionMinutes.max" por sessão, SEMPRE no fim da sessão, depois da força. Use SOMENTE os exercícios de "cardio.candidates" (exerciseId exato), por tempo (durationSeconds, sets 1, restSeconds 0, loadStrategy BODYWEIGHT, sem reps nem rir). Varie o equipamento entre as sessões (esteira, elíptico, bicicleta, simulador de escadas…); intensidade MODERATE em ritmo de conversa (PSE 5–6) e, no máximo, metade do tempo em VIGOROUS (HIIT/tiros, PSE 7–8) apenas quando houver exercício vigoroso na lista. Descreva o ritmo em "notes" do exercício. O tempo do cardio já está reservado dentro de "minutesPerSession" (a parte da força fica com o resto): não tire volume da força além do que o tempo da força exige. Se "cardio.leftoverMinutes" > 0, diga em "notes" do bloco que o restante da meta se completa com caminhadas leves no dia a dia. Sem "cardio", não inclua cardio. Se vier "dailyActivityMinutes", a sessão é curta demais para cardio sem tirar volume da força: não inclua cardio e diga em "notes" do bloco, em uma nota curta, que a meta de atividade aeróbia da semana (cerca de esse tempo) se completa com caminhadas e atividade no dia a dia.
-12. TEMPO: "timeBudget" vem calculado pelo sistema. Planeje cada sessão com no máximo "timeBudget.maxSetsPerSession" séries de musculação e dê a CADA grupo principal pelo menos "timeBudget.minWeeklySetsPerMajorGroup" séries na semana. Quando o tempo é curto, use os descansos de "timeBudget.restSeconds" (multiarticulares e isolados) antes de cortar séries; só depois corte séries dos grupos que estão acima do mínimo. Confira antes de responder: cada grupo principal (peito, costas, ombro, quadríceps, posterior de coxa, glúteo) aparece em pelo menos 2 sessões da semana (com 2 sessões, nas duas) e soma o mínimo semanal; não concentre volume em peito, costas ou quadríceps deixando glúteo ou posterior abaixo do mínimo.
-13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões, notas dos exercícios e notas do bloco.`,
+12. TEMPO: "timeBudget" vem calculado pelo sistema. Planeje cada sessão com no máximo "timeBudget.maxSetsPerSession" séries de musculação. A meta de cada grupo principal é "timeBudget.weeklySetsTarget" séries na semana (o mínimo da metodologia); "timeBudget.weeklySetsThatFit" é quanto cabe por grupo no tempo da semana. Quando o tempo é curto, use os descansos de "timeBudget.restSeconds" (multiarticulares e isolados) antes de cortar séries, e prefira séries efetivas a exercícios a mais. Confira antes de responder: cada grupo principal (peito, costas, ombro, quadríceps, posterior de coxa, glúteo) aparece em pelo menos 2 sessões da semana (com 2 sessões, nas duas) e soma o mínimo semanal; não concentre volume em peito, costas ou quadríceps deixando glúteo ou posterior abaixo do mínimo.
+13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões, notas dos exercícios e notas do bloco.
+14. ${COMBINED_SLOT_RULE} Nas sessões combinadas, a musculação vem primeiro.`,
   tier: 'REASONING',
   methodology: ['STRENGTH'],
   state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],

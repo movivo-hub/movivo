@@ -58,6 +58,21 @@ async function run<I, O>(
   return found.map((v) => `${v.path}: ${v.message}`);
 }
 
+async function runBySeverity<I, O>(
+  validators: readonly ((i: I, o: O, c: ValidationContext) => Violation[] | Promise<Violation[]>)[],
+  input: I,
+  output: O,
+  ctx: ValidationContext,
+): Promise<{ blocking: string[]; advisory: string[] }> {
+  const found: Violation[] = [];
+  for (const validator of validators) found.push(...(await validator(input, output, ctx)));
+  const text = (v: Violation) => `${v.path}: ${v.message}`;
+  return {
+    blocking: found.filter((v) => v.severity !== 'ADVISORY').map(text),
+    advisory: found.filter((v) => v.severity === 'ADVISORY').map(text),
+  };
+}
+
 const strategyInput = (
   over: Partial<StrategyInput['derived']> = {},
   declared = {},
@@ -81,6 +96,7 @@ const strategyInput = (
       minRestDays: 1,
       allowTwoSessionsSameDay: true,
       maxSessions: 7,
+      minutesPerSession: 60,
     },
     ...over,
   },
@@ -92,6 +108,7 @@ const LIMITS_TIGHT = {
   minRestDays: 1,
   allowTwoSessionsSameDay: false,
   maxSessions: 4,
+  minutesPerSession: 60,
 };
 
 const strategyOutput = (energy: StrategyOutput['strategy']['energyStrategy']): StrategyOutput => ({
@@ -168,11 +185,15 @@ describe('goals.define_strategy', () => {
       ],
     });
 
-    it('duas corridas em cinco sessões é pouco: pede ao menos três', async () => {
-      const found = (
-        await run(strategyValidators, withModalities(corredor()), comCorrida(2, 3), context())
-      ).join(' | ');
-      expect(found).toContain('a corrida precisa de pelo menos 3');
+    it('duas corridas em cinco sessões é pouco: vira aviso, a estratégia decide', async () => {
+      const found = await runBySeverity(
+        strategyValidators,
+        withModalities(corredor()),
+        comCorrida(2, 3),
+        context(),
+      );
+      expect(found.advisory.join(' | ')).toContain('a orientação é ao menos 3 de corrida');
+      expect(found.blocking.join(' | ')).not.toContain('corrida');
     });
 
     it('três corridas e duas musculações em cinco sessões passa', async () => {
@@ -345,7 +366,7 @@ describe('goals.define_strategy', () => {
       expect(found.join(' ')).toContain('passam do teto de 4');
     });
 
-    it('sessão dupla sem permissão da metodologia é recusada', async () => {
+    it('mais sessões do que dias sem sessão combinada é recusado', async () => {
       const found = await run(
         strategyValidators,
         strategyInput({ sessionLimits: { ...LIMITS_TIGHT, maxSessions: 6 } }),
@@ -356,7 +377,94 @@ describe('goals.define_strategy', () => {
         }),
         context(),
       );
-      expect(found.join(' ')).toContain('sessão dupla');
+      expect(found.join(' ')).toContain('5 sessões em 4 dias de treino');
+    });
+
+    describe('sessão combinada', () => {
+      const hybridInput = strategyInput({
+        sessionLimits: { ...LIMITS_TIGHT, maxSessions: 8, minutesPerSession: 60 },
+      });
+      hybridInput.modalities = [
+        { modality: 'STRENGTH', level: 'INTERMEDIATE', wantsToStart: false },
+        { modality: 'RUNNING', level: 'INTERMEDIATE', wantsToStart: false },
+      ];
+      const hybridPlan = (
+        combined: NonNullable<StrategyOutput['strategy']['sessionPlan']>['combined'],
+        byModality = [
+          { modality: 'STRENGTH' as const, sessions: 3 },
+          { modality: 'RUNNING' as const, sessions: 3 },
+        ],
+      ) => {
+        const output = withPlan({
+          weekly: byModality.reduce((sum, m) => sum + m.sessions, 0),
+          byModality,
+          reason: 'Força e corrida.',
+          combined,
+        });
+        output.strategy.modalityFocus = byModality.map((m) => m.modality);
+        return output;
+      };
+
+      it('combinar libera mais sessões do que dias, se as duas partes cabem no treino', async () => {
+        const found = await run(
+          strategyValidators,
+          hybridInput,
+          hybridPlan({ perWeek: 2, strengthMinutes: 40, runningMinutes: 20 }),
+          context(),
+        );
+        expect(found.join(' | ')).not.toContain('sessionPlan');
+      });
+
+      it('recusa partes que não cabem, mais combinadas que dias ou que sessões, e modalidade ausente', async () => {
+        const found = (
+          await run(
+            strategyValidators,
+            hybridInput,
+            hybridPlan({ perWeek: 5, strengthMinutes: 45, runningMinutes: 30 }, [
+              { modality: 'STRENGTH', sessions: 5 },
+              { modality: 'RUNNING', sessions: 3 },
+            ]),
+            context(),
+          )
+        ).join(' | ');
+        expect(found).toContain('5 sessões combinadas, mas só há 3');
+        expect(found).toContain('passam dos 4 dias de treino');
+        expect(found).toContain('= 75 min passa do tempo de cada treino do aluno (60 min)');
+
+        const onlyStrength = (
+          await run(
+            strategyValidators,
+            hybridInput,
+            hybridPlan({ perWeek: 1, strengthMinutes: 30, runningMinutes: 20 }, [
+              { modality: 'STRENGTH', sessions: 4 },
+            ]),
+            context(),
+          )
+        ).join(' | ');
+        expect(onlyStrength).toContain('as duas precisam estar na divisão');
+      });
+    });
+
+    it('musculação abaixo do que o tempo pede vira aviso, com quantas sessões seriam precisas', async () => {
+      const input = strategyInput({
+        strengthVolume: { setsPerSession: 12, weeklySetsTarget: 8, sessionsToReachTarget: 4 },
+      });
+      const output = withPlan({
+        weekly: 2,
+        byModality: [{ modality: 'STRENGTH', sessions: 2 }],
+        reason: 'Duas sessões.',
+      });
+      const found = await runBySeverity(strategyValidators, input, output, context());
+      expect(found.blocking.join(' | ')).not.toContain('sessionPlan');
+      expect(found.advisory.join(' | ')).toContain('pede 4 sessões');
+      const enough = withPlan({
+        weekly: 4,
+        byModality: [{ modality: 'STRENGTH', sessions: 4 }],
+        reason: 'Quatro sessões.',
+      });
+      expect((await runBySeverity(strategyValidators, input, enough, context())).advisory).toEqual(
+        [],
+      );
     });
   });
 });
@@ -460,12 +568,107 @@ describe('strength.build_block', () => {
     expect(found).toContain('linguagem interna ("tom de proposta")');
   });
 
-  it('aceita um bloco coerente', async () => {
+  it('aceita um bloco coerente; volume abaixo do mínimo só vira aviso para a equipe', async () => {
     const output = block([
       strengthSession('A', FULL_BODY, { estimatedMinutes: 65 }),
       strengthSession('B', FULL_BODY, { estimatedMinutes: 65 }),
     ]);
-    expect(await run(strengthValidators, strengthInput(), output, ctx)).toEqual([]);
+    const found = await runBySeverity(strengthValidators, strengthInput(), output, ctx);
+    expect(found.blocking).toEqual([]);
+    expect(found.advisory).toEqual([
+      'sessions: abaixo do volume mínimo da metodologia (10 séries/semana por grupo): peito 8, costas 8, ombro 8, quadríceps 8.',
+    ]);
+  });
+
+  it('exercícios demais na sessão viram ressalva', async () => {
+    const output = block([
+      strengthSession(
+        'A',
+        [
+          ...FULL_BODY,
+          { id: 'supino_b', sets: 2, rest: 90 },
+          { id: 'remada_b', sets: 2, rest: 90 },
+        ],
+        {
+          estimatedMinutes: 80,
+        },
+      ),
+      strengthSession('B', FULL_BODY, { estimatedMinutes: 65 }),
+    ]);
+    const found = await runBySeverity(
+      strengthValidators,
+      strengthInput({ minutesPerSession: 90 }),
+      output,
+      ctx,
+    );
+    expect(found.advisory).toContain(
+      'sessions.0.content.exercises: 8 exercícios na sessão; a metodologia indica no máximo 7',
+    );
+  });
+
+  it('sessão combinada pede sessões que caibam na parte da janela', async () => {
+    const output = block([
+      strengthSession('A', FULL_BODY, { estimatedMinutes: 65 }),
+      strengthSession('B', FULL_BODY, { estimatedMinutes: 65 }),
+    ]);
+    const input = strengthInput({ combined: { sessions: 1, maxMinutes: 40 } });
+    expect((await runBySeverity(strengthValidators, input, output, ctx)).blocking).toEqual([
+      'sessions: 1 sessão(ões) por semana dividem a janela com a outra modalidade e precisam de até 40 min; veio 0',
+    ]);
+    const fits = strengthInput({ combined: { sessions: 1, maxMinutes: 65 } });
+    expect((await runBySeverity(strengthValidators, fits, output, ctx)).blocking).toEqual([]);
+  });
+
+  it('volume e frequência dentro da metodologia não geram aviso', async () => {
+    const full = FULL_BODY.map((e) => ({ ...e, sets: 5 }));
+    const output = block([
+      strengthSession('A', full, { estimatedMinutes: 80 }),
+      strengthSession('B', full, { estimatedMinutes: 80 }),
+    ]);
+    expect(
+      await run(strengthValidators, strengthInput({ minutesPerSession: 90 }), output, ctx),
+    ).toEqual([]);
+  });
+
+  it('pouco tempo: o aviso diz quanto cabe e que mais sessões resolveriam', async () => {
+    const short = FULL_BODY.map((e) => ({ ...e, sets: 2, rest: 90 }));
+    const output = block([
+      strengthSession('A', short, { estimatedMinutes: 30 }),
+      strengthSession('B', short, { estimatedMinutes: 30 }),
+    ]);
+    const found = await runBySeverity(
+      strengthValidators,
+      strengthInput({ minutesPerSession: 30 }),
+      output,
+      ctx,
+    );
+    expect(found.blocking).toEqual([]);
+    expect(found.advisory.join(' | ')).toContain(
+      'Com 2 sessão(ões) de 30 min cabem cerca de 6 séries por grupo na semana: o tempo não comporta o mínimo; mais sessões de musculação resolveriam.',
+    );
+  });
+
+  it('excesso de volume é aviso até o dobro do teto; acima disso bloqueia por segurança', async () => {
+    const heavy = (sets: number) =>
+      block(
+        ['A', 'B'].map((key) =>
+          strengthSession(
+            key,
+            [
+              { id: 'supino', sets, rest: 120 },
+              { id: 'crucifixo', sets, rest: 60 },
+              ...FULL_BODY.slice(1),
+            ],
+            { estimatedMinutes: 150 },
+          ),
+        ),
+      );
+    const input = strengthInput({ minutesPerSession: 180 });
+    const moderate = await runBySeverity(strengthValidators, input, heavy(5), ctx);
+    expect(moderate.blocking).toEqual([]);
+    expect(moderate.advisory.join(' | ')).toContain('séries/semana de peito');
+    const absurd = await runBySeverity(strengthValidators, input, heavy(9), ctx);
+    expect(absurd.blocking.join(' | ')).toContain('não é seguro: reduza');
   });
 
   describe('ênfase muscular escolhida pelo aluno', () => {
@@ -491,7 +694,9 @@ describe('strength.build_block', () => {
 
     it('grupo de ênfase com ao menos a média dos demais passa', async () => {
       const input = strengthInput({ candidates, emphasisMuscleGroups: ['glúteo'] });
-      expect(await run(strengthValidators, input, withGluteSets(5), ctx)).toEqual([]);
+      expect(
+        (await runBySeverity(strengthValidators, input, withGluteSets(5), ctx)).blocking,
+      ).toEqual([]);
     });
 
     it('sem ênfase escolhida nada é exigido', async () => {
@@ -626,9 +831,10 @@ describe('strength.build_block', () => {
       strengthSession('B', noLegs, { estimatedMinutes: 45 }),
     ]);
     const found = (await run(strengthValidators, strengthInput(), output, ctx)).join(' | ');
-    expect(found).toContain('quadríceps');
-    expect(found).toMatch(/quadríceps com 0 séries\/semana; o mínimo exigido é \d+/);
-    expect(found).toContain('tire séries dos grupos acima');
+    expect(found).toContain('quadríceps 0');
+    expect(found).toContain('quadríceps treinado 0×/semana');
+    const bySeverity = await runBySeverity(strengthValidators, strengthInput(), output, ctx);
+    expect(bySeverity.blocking).toEqual([]);
   });
 });
 
@@ -665,10 +871,11 @@ describe('strength.build_block — orçamento de tempo', () => {
     );
     expect(budget.restSeconds).toEqual({ compound: 90, isolation: 60 });
     expect(budget.maxSetsPerSession).toBe(19);
-    expect(budget.minWeeklySetsPerMajorGroup * 6).toBeLessThanOrEqual(19 * 2);
+    expect(budget.weeklySetsTarget).toBe(12);
+    expect(budget.weeklySetsThatFit).toBe(6);
   });
 
-  it('sessão curta: o piso de volume desce para o que cabe, em vez de exigir o impossível', () => {
+  it('sessão curta: o mínimo da metodologia continua como meta e o que cabe é informado à parte', () => {
     const full = strengthTimeBudget(
       strengthInput({
         level: 'ADVANCED',
@@ -687,8 +894,9 @@ describe('strength.build_block — orçamento de tempo', () => {
       }),
       rules,
     );
-    expect(short.minWeeklySetsPerMajorGroup).toBeLessThan(full.minWeeklySetsPerMajorGroup);
-    expect(short.minWeeklySetsPerMajorGroup * 6).toBeLessThanOrEqual(short.maxSetsPerSession * 2);
+    expect(short.weeklySetsTarget).toBe(full.weeklySetsTarget);
+    expect(short.weeklySetsThatFit).toBeLessThan(full.weeklySetsThatFit);
+    expect(short.weeklySetsThatFit * 6).toBeLessThanOrEqual(short.maxSetsPerSession * 2);
   });
 
   it('18 séries em 45 min passam com o descanso mínimo; a correção manda descansar menos antes de cortar', async () => {
@@ -767,7 +975,7 @@ describe('strength.build_block — cardio da OMS', () => {
     ]);
     let found = (await run(strengthValidators, input(), pouco, ctx)).join(' | ');
     expect(found).toContain('de cardio na semana; a meta para as sessões é 40 min');
-    expect(found).toContain('distribua em pelo menos 2');
+    expect(found).toContain('a meta indica pelo menos 2');
 
     const noMeio = withCardio('A', [{ id: 'esteira', minutes: 20 }]);
     const exercises = (noMeio.content as { exercises: object[] }).exercises;
@@ -808,7 +1016,7 @@ describe('strength.build_block — cardio da OMS', () => {
         ctx,
       )
     ).join(' | ');
-    expect(found).toContain('metade do cardio da semana pode ser vigoroso');
+    expect(found).toContain('mais da metade do cardio da semana é vigoroso');
   });
 
   it('cardio por repetições é recusado e sem meta o exercício de cardio não existe', async () => {
@@ -927,6 +1135,21 @@ describe('running.build_block', () => {
     const found = (await run(runningValidators, runningInput(), output, ctx)).join(' | ');
     expect(found).toContain('notes.0: texto para o aluno com linguagem interna ("metodologia")');
     expect(found).toContain('linguagem interna ("limites permitidos")');
+  });
+
+  it('com 4 ou mais corridas, longão grande demais na semana vira ressalva', async () => {
+    const output = block([
+      runSession('FACIL1', 'EASY', easy(2_000), { weeklyFrequency: 2 }),
+      runSession('FACIL2', 'EASY', easy(2_000)),
+      runSession('LONGAO', 'LONG', easy(6_000), { estimatedMinutes: 50 }),
+    ]);
+    const input = runningInput({
+      sessionsPerWeek: 4,
+      weekRoles: ['EASY', 'EASY', 'EASY', 'LONG'],
+    });
+    const found = await runBySeverity(runningValidators, input, output, ctx);
+    expect(found.blocking).toEqual([]);
+    expect(found.advisory).toContain('sessions: o longão é 50% do volume; o máximo é 30%');
   });
 
   it('aceita volume dentro do crescimento permitido', async () => {
@@ -1218,6 +1441,26 @@ describe('hyrox.build_block', () => {
     expect(found).toContain('simulado');
     expect(found).toContain('carga de prova');
     expect(found).toContain('sem equipamento oficial');
+  });
+
+  it('excesso moderado e simulado no polimento ficam como ressalva; o dobro do limite bloqueia', async () => {
+    const output = (simulations: number, compromised: number) =>
+      block([
+        hyroxSession('SIM', 'SIMULATION', [run1k], { weeklyFrequency: simulations }),
+        hyroxSession('COMP', 'COMPROMISED_RUNNING', [run1k], { weeklyFrequency: compromised }),
+      ]);
+    const input = hyroxInput({ phase: 'TAPER', simulationDue: true, sessionsPerWeek: 4 });
+    expect(await runBySeverity(hyroxValidators, input, output(2, 2), ctx)).toEqual({
+      blocking: [],
+      advisory: [
+        'sessions: 2 sessões de corrida comprometida; o máximo é 1',
+        'sessions: no máximo um simulado por semana',
+        'sessions: sem simulado na semana da prova ou no polimento',
+      ],
+    });
+    expect((await runBySeverity(hyroxValidators, input, output(1, 3), ctx)).blocking).toEqual([
+      'sessions: 3 sessões de corrida comprometida; o máximo é 1. Passa do dobro do limite da metodologia e não é seguro: reduza',
+    ]);
   });
 
   it('na fase específica exige corrida comprometida', async () => {

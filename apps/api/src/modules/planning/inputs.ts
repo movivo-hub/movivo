@@ -49,12 +49,14 @@ import type { PaceReferenceContext } from './calc/pace-reference';
 import { isStarter, runningWeekRoles } from './calc/running-week';
 import type { ScheduleContext } from './plan-publisher.service';
 import { preferenceOf, usualMealsOf, type StateView } from './state-view';
+import type { CombinedSlot } from './tasks/blocks';
 import type { HyroxInput } from './tasks/hyrox';
 import type { NutritionInput } from './tasks/nutrition';
 import type { RunningInput } from './tasks/running';
 import type { SessionLimits, StrategyInput } from './tasks/strategy';
 import {
   strengthTimeBudget,
+  strengthVolumeFit,
   type CardioCandidate,
   type StrengthCandidate,
   type StrengthInput,
@@ -91,13 +93,13 @@ export function sessionLimitsOf(view: StateView, hybrid: HybridRules): SessionLi
   const availableDays = distinctAvailableDays(view) || Math.min(7, stored);
   const minRestDays = Math.max(0, rules.minRestDaysPerWeek ?? 1);
   const maxTrainingDays = Math.max(1, Math.min(availableDays, 7 - minRestDays));
-  const doubleDays = rules.allowTwoSessionsSameDay ? Math.floor(maxTrainingDays / 2) : 0;
   return {
     availableDays,
     maxTrainingDays,
     minRestDays,
     allowTwoSessionsSameDay: rules.allowTwoSessionsSameDay,
-    maxSessions: Math.min(14, maxTrainingDays + doubleDays),
+    maxSessions: Math.min(14, maxTrainingDays * 2),
+    minutesPerSession: minutesPerSession(view, 20, 180),
   };
 }
 
@@ -137,6 +139,20 @@ export function paceReferenceContextOf(
   };
 }
 
+export function combinedSlotOf(
+  modality: CoachedModality,
+  combined: SessionPlan['combined'],
+): CombinedSlot | undefined {
+  if (!combined) return undefined;
+  if (modality === 'STRENGTH') {
+    return { sessions: combined.perWeek, maxMinutes: combined.strengthMinutes };
+  }
+  if (modality === 'RUNNING') {
+    return { sessions: combined.perWeek, maxMinutes: combined.runningMinutes };
+  }
+  return undefined;
+}
+
 export function fallbackSessionPlan(
   view: StateView,
   focus: readonly CoachedModality[],
@@ -157,11 +173,23 @@ export function fallbackSessionPlan(
   };
 }
 
+export function strengthVolumeOf(
+  view: StateView,
+  strengthParameters: MethodologyParameters | undefined,
+): StrategyInput['derived']['strengthVolume'] {
+  if (!view.training.modalities.some((m) => m.modality === 'STRENGTH')) return null;
+  return strengthVolumeFit(
+    minutesPerSession(view, 20, 180),
+    strengthRules(strengthParameters, levelOf(view, 'STRENGTH')),
+  );
+}
+
 export function strategyInputOf(
   view: StateView,
   nutrition: NutritionRules,
   today: string,
   hybrid: HybridRules,
+  strengthParameters?: MethodologyParameters,
 ): StrategyInput | null {
   if (!view.goal || view.training.modalities.length === 0) return null;
   const heightCm = view.identity.heightCm;
@@ -194,6 +222,7 @@ export function strategyInputOf(
       weeksToEvent: event ? weeksBetween(today, event.date) : null,
       hasExternalSport: view.training.externalSports.length > 0,
       sessionLimits: sessionLimitsOf(view, hybrid),
+      strengthVolume: strengthVolumeOf(view, strengthParameters),
     },
   };
 }
@@ -576,6 +605,7 @@ export function strengthInputOf(
     catalog?: readonly CatalogExercise[];
     mesocycle?: Mesocycle;
     otherCardio?: { runningSessions: number; externalMinutesPerWeek: number };
+    combined?: CombinedSlot;
   },
 ): StrengthInput | null {
   if (!view.goal) return null;
@@ -634,6 +664,7 @@ export function strengthInputOf(
     candidates,
     preferredExerciseIds,
     emphasisMuscleGroups: emphasisGroupsOf(view),
+    ...(options.combined ? { combined: options.combined } : {}),
     ...cardio,
     timeBudget: strengthTimeBudget(
       {
@@ -785,6 +816,7 @@ export function runningInputOf(
     priority: number;
     today: string;
     params?: Parameters<typeof runningRules>[0];
+    combined?: CombinedSlot;
   },
 ): RunningInput | null {
   if (!view.goal) return null;
@@ -818,10 +850,17 @@ export function runningInputOf(
   const weeks = race ? Math.max(2, Math.min(4, race.weeksToRace)) : 4;
   const sessions = Math.min(6, options.sessions);
   const venue = venueOf(view, 'RUNNING');
-  const qualityMax = options.params
-    ? runningRules(options.params, level).qualitySessionsPerWeekMax
-    : null;
-  const roles = runningWeekRoles({ sessions, goal, phase, level, qualityMax, starter });
+  const rules = runningRules(options.params, level);
+  const qualityMax = options.params ? rules.qualitySessionsPerWeekMax : null;
+  const roles = runningWeekRoles({
+    sessions,
+    goal,
+    phase,
+    level,
+    qualityMax,
+    starter,
+    longRunMinSessions: rules.longRunMinSessionsPerWeek,
+  });
   const workouts = eligibleRunningWorkouts({ level, phase })
     .filter((type) => {
       const spec = RUNNING_WORKOUTS[type];
@@ -859,6 +898,7 @@ export function runningInputOf(
     starter,
     weekRoles: roles,
     workouts,
+    ...(options.combined ? { combined: options.combined } : {}),
   };
 }
 

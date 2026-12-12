@@ -15,11 +15,30 @@ const base: RunningWeekInput = {
   level: 'BEGINNER',
   qualityMax: 1,
   starter: false,
+  longRunMinSessions: 3,
 };
 
 describe('papéis da semana de corrida', () => {
-  it('duas corridas: uma de qualidade e um longão, não duas leves', () => {
-    expect(runningWeekRoles({ ...base, sessions: 2 })).toEqual(['QUALITY', 'LONG']);
+  it('duas corridas com o mínimo de 3 para longão: qualidade e leve, sem longão', () => {
+    expect(runningWeekRoles({ ...base, sessions: 2 })).toEqual(['QUALITY', 'EASY']);
+  });
+
+  it('o mínimo de corridas para ter longão vem da metodologia', () => {
+    expect(runningWeekRoles({ ...base, sessions: 2, longRunMinSessions: 2 })).toEqual([
+      'QUALITY',
+      'LONG',
+    ]);
+    expect(runningWeekRoles({ ...base, sessions: 3, longRunMinSessions: 4 })).toEqual([
+      'QUALITY',
+      'EASY',
+      'EASY',
+    ]);
+  });
+
+  it('quem está começando só tem dia mais longo a partir do mínimo da metodologia', () => {
+    expect(
+      runningWeekRoles({ ...base, sessions: 3, starter: true, longRunMinSessions: 4 }),
+    ).toEqual(['EASY', 'EASY', 'EASY']);
   });
 
   it('três corridas: qualidade, longão e uma leve de base', () => {

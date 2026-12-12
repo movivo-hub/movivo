@@ -37,12 +37,14 @@ export const SESSION_PRIORITY_LABELS: Readonly<Record<SessionPriority, string>> 
   COMPLEMENTARY: 'Complementar',
 };
 
+export const planSessionKeySchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Z][A-Z0-9_]{0,23}$/, 'Use letras maiúsculas, números e _.');
+
 export const planSessionSchema = z
   .object({
-    key: z
-      .string()
-      .trim()
-      .regex(/^[A-Z][A-Z0-9_]{0,23}$/, 'Use letras maiúsculas, números e _.'),
+    key: planSessionKeySchema,
     title: z.string().trim().min(1).max(80),
     purpose: z.string().trim().min(1).max(300),
     priority: sessionPrioritySchema,
@@ -90,12 +92,24 @@ export const modalityPrioritySchema = z.object({
   priority: z.number().int().min(1).max(3),
 });
 
+export const sessionCombinationSchema = z
+  .object({
+    keys: z.tuple([planSessionKeySchema, planSessionKeySchema]),
+    weeklyFrequency: z.number().int().min(1).max(7),
+  })
+  .refine((c) => c.keys[0] !== c.keys[1], {
+    message: 'Uma sessão não se combina com ela mesma.',
+    path: ['keys'],
+  });
+export type SessionCombination = z.infer<typeof sessionCombinationSchema>;
+
 export const trainingPlanStructureSchema = z
   .object({
     summary: z.string().trim().min(1).max(600),
     modalityPriorities: z.array(modalityPrioritySchema).min(1).max(3),
     phases: z.array(planPhaseSchema).min(1).max(8),
     sessions: z.array(planSessionSchema).min(1).max(14),
+    combinations: z.array(sessionCombinationSchema).max(7).optional(),
   })
   .superRefine((plan, ctx) => {
     const keys = new Set<string>();

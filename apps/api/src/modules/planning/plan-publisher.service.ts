@@ -39,8 +39,10 @@ export interface ScheduleContext {
   externalFixedDays: Readonly<Record<string, readonly Weekday[]>>;
 }
 
+export type ScheduledPlan = Pick<TrainingPlanStructure, 'sessions' | 'combinations'>;
+
 export function scheduleWeek(
-  sessions: readonly PlanSession[],
+  plan: ScheduledPlan,
   schedule: ScheduleContext,
   weekStart: string,
   notBefore: string,
@@ -49,10 +51,11 @@ export function scheduleWeek(
     weekStart,
     notBefore,
     windows: windowsByWeekday(schedule.windows),
-    occurrences: occurrencesOf(sessions, schedule.externalFixedDays, weekStart),
+    occurrences: occurrencesOf(plan.sessions, schedule.externalFixedDays, weekStart),
     rules: schedule.rules,
     minEasyDaysBetweenIntense: schedule.minEasyDaysBetweenIntense,
-    modalities: sessions.map((s) => s.content.modality),
+    modalities: plan.sessions.map((s) => s.content.modality),
+    combinations: plan.combinations,
   });
 }
 
@@ -64,11 +67,11 @@ export interface BaseWeek {
 }
 
 export function baseWeekOf(
-  sessions: readonly PlanSession[],
+  plan: ScheduledPlan,
   schedule: ScheduleContext,
   weekStart: string,
 ): BaseWeek {
-  const week = scheduleWeek(sessions, schedule, weekStart, weekStart);
+  const week = scheduleWeek(plan, schedule, weekStart, weekStart);
   const offset = (date: string) =>
     Math.round(
       (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / 86_400_000,
@@ -284,7 +287,7 @@ export class PlanPublisher {
     for (let week = 0; week < WEEKS_TO_SCHEDULE; week += 1) {
       const weekStart = addDays(firstMonday, week * 7);
       const result = scheduleWeek(
-        input.structure.sessions,
+        input.structure,
         input.schedule,
         weekStart,
         week === 0 ? startsOn : weekStart,

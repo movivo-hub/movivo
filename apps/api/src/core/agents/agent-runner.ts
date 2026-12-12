@@ -19,7 +19,7 @@ import {
   promptVersionWith,
   type AgentProfileText,
 } from './agent-profile.reader';
-import type { AgentTask, Violation } from './agent-task';
+import { isBlocking, type AgentTask, type Violation } from './agent-task';
 import { CONSTITUTION } from './constitution';
 import { fitLongTexts } from './fit-texts';
 
@@ -42,6 +42,7 @@ export interface AgentRunResult<O> {
   methodologyVersions: MethodologyContext['versions'];
   costBrl: number;
   promptVersion: string;
+  advisories?: Violation[];
 }
 
 export interface PinnedModel {
@@ -191,13 +192,15 @@ export class AgentRunner {
         modelRunIds.push(result.modelRunId);
         costBrl += result.costBrl;
 
-        violations = await this.validate(
+        const found = await this.validate(
           task,
           input,
           result.text,
           state.slices,
           methodology.parameters ?? {},
         );
+        violations = found.filter(isBlocking);
+        const advisories = found.filter((violation) => !isBlocking(violation));
         if (violations.length > 0) {
           rejectedOutput = result.text;
           this.logger?.info(
@@ -215,6 +218,18 @@ export class AgentRunner {
           );
         }
         if (violations.length === 0) {
+          if (advisories.length > 0) {
+            this.logger?.info(
+              {
+                event: 'agent_output_advisories',
+                taskId: task.id,
+                round,
+                advisories: advisories.length,
+                rules: [...new Set(advisories.map(violationRule))].slice(0, 12),
+              },
+              'saída do agente aceita com desvios da metodologia',
+            );
+          }
           return {
             output: task.output.parse(parseOutput(task, result.text)),
             modelRunIds,
@@ -223,6 +238,7 @@ export class AgentRunner {
             methodologyVersions: methodology.versions,
             costBrl,
             promptVersion,
+            advisories,
           };
         }
         if (result.text === previous) return null;

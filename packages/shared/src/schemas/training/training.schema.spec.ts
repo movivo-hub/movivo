@@ -15,6 +15,7 @@ import {
 } from './modality.schema';
 import {
   planSessionSchema,
+  sessionCombinationSchema,
   sessionContentSchema,
   trainingPlanStructureSchema,
 } from './plan.schema';
@@ -233,5 +234,20 @@ describe('ritmo de referência', () => {
       paceReferenceSchema.safeParse({ secondsPerKm: { min: 400, max: 300 }, treadmill: false })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('sessão combinada', () => {
+  it('junta duas sessões diferentes, nunca a mesma com ela mesma', () => {
+    expect(
+      sessionCombinationSchema.safeParse({ keys: ['FORCA_A', 'CORRIDA'], weeklyFrequency: 2 })
+        .success,
+    ).toBe(true);
+    const same = sessionCombinationSchema.safeParse({
+      keys: ['FORCA_A', 'FORCA_A'],
+      weeklyFrequency: 1,
+    });
+    expect(same.success).toBe(false);
+    expect(same.error?.issues[0]?.message).toBe('Uma sessão não se combina com ela mesma.');
   });
 });

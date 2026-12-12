@@ -27,7 +27,12 @@ import {
   type AgentRunResult,
   type PinnedModel,
 } from '../../core/agents/agent-runner';
-import type { AgentTask, StateSlice } from '../../core/agents/agent-task';
+import {
+  isBlocking,
+  type AgentTask,
+  type StateSlice,
+  type Violation,
+} from '../../core/agents/agent-task';
 import {
   coachingProposals,
   domainEvents,
@@ -50,6 +55,7 @@ import { checkTrainingPlan, type PlanCheckContext } from './calc/plan-check';
 import { withPaceReferences } from './calc/pace-reference';
 import { nutritionRules, hybridRules, hyroxRules } from './calc/params';
 import {
+  combinedSlotOf,
   externalSessionsOf,
   fallbackSessionPlan,
   hyroxInputOf,
@@ -65,6 +71,7 @@ import {
   viableStrengthExercises,
   withCatalogNames,
 } from './inputs';
+import { deviationNotes } from './methodology-deviations';
 import { PlanDelivery } from './plan-delivery.service';
 import { FOOD_CHANGE_DOMAIN, FOOD_CHANGE_WINDOW_MS, foodChangeInstruction } from './food-change';
 import {
@@ -74,7 +81,7 @@ import {
   type ScheduleContext,
 } from './plan-publisher.service';
 import { parseStateView, type StateView } from './state-view';
-import type { BlockOutput } from './tasks/blocks';
+import type { BlockOutput, CombinedSlot } from './tasks/blocks';
 import { hybridTask, type HybridInput } from './tasks/hybrid';
 import { trainingPreferencesTask } from './tasks/training-preferences';
 import { EQUIPMENT_STYLE_KEY, MUSCLE_PREFERENCE_PREFIX, preferenceViolations } from './inputs';
@@ -803,6 +810,7 @@ export class PlanGenerationService {
       nutritionRules(nutritionDoc.parameters),
       today,
       hybridRules(hybridDoc.parameters),
+      (await this.methodology.publishedOf('STRENGTH'))?.parameters,
     );
     if (!strategyInput)
       throw new PlanningBlocked('GENERAL', 'dados insuficientes para a estratégia');
@@ -922,6 +930,7 @@ export class PlanGenerationService {
       triggerEventId,
       stateVersion: state.version,
       notes,
+      advisories: strategyRun.advisories ?? [],
     };
     const published = await this.db.runAsSystem(async (tx) => {
       const trainingDraft = await this.proposeTraining(tx, ctx, training);
@@ -1079,6 +1088,7 @@ export class PlanGenerationService {
             domains,
             instruction: blockInstruction,
             mesocycle,
+            combined: combinedSlotOf(modality, sessionPlan.combined),
             otherCardio: {
               runningSessions: allocation['RUNNING'] ?? 0,
               externalMinutesPerWeek: external.sessions.reduce(
@@ -1090,9 +1100,10 @@ export class PlanGenerationService {
         })),
       );
     let blocks: Awaited<ReturnType<typeof assembleBlocks>> = [];
+    let integrationAdvisories: Violation[] = [];
     const assemble = async (blockInstruction: string | undefined) => {
       blocks = await assembleBlocks(blockInstruction);
-      return this.integrate({
+      const integrated = await this.integrate({
         userId,
         view,
         blocks,
@@ -1100,11 +1111,16 @@ export class PlanGenerationService {
         checkContext,
         today,
         instruction: blockInstruction,
+        combined: sessionPlan.combined,
       });
+      integrationAdvisories = integrated.advisories;
+      return integrated.structure;
     };
+    const blockingOf = (plan: TrainingPlanStructure) =>
+      checkTrainingPlan(plan, checkContext).filter(isBlocking);
 
     let structure = await assemble(instruction);
-    let violations = checkTrainingPlan(structure, checkContext);
+    let violations = blockingOf(structure);
     let preferenceMisses = preferenceViolations(structure, view, this.catalog.getAll());
     if (violations.length > 0 || preferenceMisses.length > 0) {
       this.logger.warn(
@@ -1125,7 +1141,7 @@ export class PlanGenerationService {
           .filter(Boolean)
           .join('\n'),
       );
-      violations = checkTrainingPlan(structure, checkContext);
+      violations = blockingOf(structure);
       preferenceMisses = preferenceViolations(structure, view, this.catalog.getAll());
       if (preferenceMisses.length > 0) {
         this.logger.warn(
@@ -1151,6 +1167,11 @@ export class PlanGenerationService {
         ...Object.fromEntries(Object.entries(domains).map(([d, doc]) => [d, doc.version])),
       },
       runs: blocks.map((b) => b.run),
+      advisories: [
+        ...blocks.flatMap((b) => b.run.advisories ?? []),
+        ...integrationAdvisories,
+        ...checkTrainingPlan(structure, checkContext).filter((v) => !isBlocking(v)),
+      ],
     };
   }
 
@@ -1199,7 +1220,11 @@ export class PlanGenerationService {
       modelRunId: built.runs.flatMap((r) => r.modelRunIds).at(-1) ?? null,
       proposal: proposalOf(
         { type: 'PUBLISH_TRAINING_PLAN', planId },
-        [built.structure.summary, ...(ctx.notes ?? [])],
+        [
+          built.structure.summary,
+          ...deviationNotes([...(ctx.advisories ?? []), ...built.advisories]),
+          ...(ctx.notes ?? []),
+        ],
         [],
         built.runs[0] ?? { correctionRounds: 0 },
         'Aderência às sessões-chave nas primeiras quatro semanas.',
@@ -1284,6 +1309,7 @@ export class PlanGenerationService {
       instruction?: string;
       mesocycle?: Mesocycle;
       otherCardio?: { runningSessions: number; externalMinutesPerWeek: number };
+      combined?: CombinedSlot;
     },
   ): Promise<AgentRunResult<BlockOutput>> {
     const { userId } = options;
@@ -1296,6 +1322,7 @@ export class PlanGenerationService {
         catalog: this.catalog.getAll(),
         mesocycle: options.mesocycle,
         otherCardio: options.otherCardio,
+        combined: options.combined,
       });
       if (!input)
         throw new PlanningBlocked(
@@ -1314,6 +1341,7 @@ export class PlanGenerationService {
         priority: options.priority,
         today: options.today,
         params: options.domains['RUNNING']?.parameters,
+        combined: options.combined,
       });
       if (!input)
         throw new PlanningBlocked('TRAINING', 'dados insuficientes para o bloco de corrida');
@@ -1337,17 +1365,21 @@ export class PlanGenerationService {
     checkContext: PlanCheckContext;
     today: string;
     instruction?: string;
-  }): Promise<TrainingPlanStructure> {
+    combined?: SessionPlan['combined'];
+  }): Promise<{ structure: TrainingPlanStructure; advisories: Violation[] }> {
     const { blocks, external } = input;
     const catalog = this.catalog.getAll();
     const only = blocks[0];
     if (blocks.length === 1 && only && external.sessions.length === 0) {
       const block = only.run.output;
       return {
-        summary: block.summary,
-        modalityPriorities: [{ modality: only.modality, priority: 1 }],
-        phases: block.phases,
-        sessions: withCatalogNames(block.sessions, catalog),
+        structure: {
+          summary: block.summary,
+          modalityPriorities: [{ modality: only.modality, priority: 1 }],
+          phases: block.phases,
+          sessions: withCatalogNames(block.sessions, catalog),
+        },
+        advisories: [],
       };
     }
     const hybridInput: HybridInput = {
@@ -1367,11 +1399,15 @@ export class PlanGenerationService {
       recentWeeklyLoad: input.checkContext.recentWeeklyLoad,
       startsOn: input.today,
       runningLevel: levelOf(input.view, 'RUNNING'),
+      ...(input.combined ? { combined: input.combined } : {}),
       professionalInstruction: input.instruction,
     };
     const run = await this.execute(hybridTask, input.userId, hybridInput);
     const strength = blocks.find((b) => b.modality === 'STRENGTH' && b.priority === 1);
-    return strength ? { ...run.output, phases: strength.run.output.phases } : run.output;
+    return {
+      structure: strength ? { ...run.output, phases: strength.run.output.phases } : run.output,
+      advisories: run.advisories ?? [],
+    };
   }
 
   private async requireDomain(
@@ -1434,6 +1470,7 @@ interface DraftContext {
   triggerEventId: string | null;
   stateVersion: number;
   notes?: readonly string[];
+  advisories?: readonly Violation[];
   dedupeByTrigger?: boolean;
 }
 
@@ -1443,6 +1480,7 @@ interface BuiltTraining {
   schedule: ScheduleContext;
   methodologyVersions: Record<string, number>;
   runs: AgentRunResult<BlockOutput>[];
+  advisories: Violation[];
 }
 
 interface BuiltNutrition {
