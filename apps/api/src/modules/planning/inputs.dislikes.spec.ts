@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { EXERCISE_CATALOG } from '../catalog/exercises/exercise-catalog';
 import {
   dislikedFromNotes,
-  painCautionOf,
-  painCautionTags,
+  selectCardioCandidates,
   selectStrengthCandidates,
   viableStrengthExercises,
 } from './inputs';
@@ -43,60 +42,19 @@ describe('exercícios que o aluno prefere evitar (nota da anamnese)', () => {
   });
 });
 
-describe('dor moderada da anamnese: cautela, não exclusão do grupo inteiro', () => {
+describe('dor da anamnese: o exercício fica, com cautela; sai só o que o aluno disse que piora', () => {
   const painView = (
+    tag: string,
     summary: string,
-    extra: { kind: string; summary: string; movementTags: string[] }[] = [],
+    extra: { kind: string; summary: string; movementTags?: string[]; guidance?: string }[] = [],
+    guidance?: string,
   ) =>
     parseStateView({
       safety: {
         activeSignals: [],
-        healthRecords: [{ kind: 'PAIN', summary, movementTags: ['SHOULDER'] }, ...extra],
-      },
-      training: {
-        modalities: [{ modality: 'STRENGTH', level: 'INTERMEDIATE', venue: 'FULL_GYM' }],
-        venues: [],
-      },
-    });
-  const groupsOf = (view: ReturnType<typeof parseStateView>) =>
-    new Set(viableStrengthExercises(view, 'INTERMEDIATE').map((e) => e.muscleGroups[0]));
-  const namesOf = (view: ReturnType<typeof parseStateView>) =>
-    viableStrengthExercises(view, 'INTERMEDIATE').map((e) => e.name);
-
-  it('ombro 6/10 na elevação lateral: peito e costas continuam; elevação lateral e desenvolvimento saem', () => {
-    const view = painView(
-      'Dor 6/10; tendência STABLE; piora com: Elevação lateral, na região lateral do braço.',
-    );
-    const groups = groupsOf(view);
-    expect(groups.has('peito')).toBe(true);
-    expect(groups.has('costas')).toBe(true);
-    const names = namesOf(view);
-    expect(names.some((n) => /^Elevação Lateral/.test(n))).toBe(false);
-    expect(
-      viableStrengthExercises(view, 'INTERMEDIATE').some((e) => e.pattern === 'VERTICAL_PUSH'),
-    ).toBe(false);
-  });
-
-  it('ombro 8/10: a região continua fora', () => {
-    expect(groupsOf(painView('Dor 8/10; tendência STABLE')).has('peito')).toBe(false);
-  });
-
-  it('a mesma região com outra restrição registrada continua fora', () => {
-    const view = painView('Dor 5/10; tendência STABLE', [
-      { kind: 'SURGERY', summary: 'Cirurgia no ombro', movementTags: ['SHOULDER'] },
-    ]);
-    expect(groupsOf(view).has('peito')).toBe(false);
-  });
-});
-
-describe('dor forte no joelho: cautela sem apagar coxa e posterior', () => {
-  const kneeView = (summary: string, extra: { kind: string; movementTags: string[] }[] = []) =>
-    parseStateView({
-      safety: {
-        activeSignals: [],
         healthRecords: [
-          { kind: 'PAIN', summary, movementTags: ['KNEE'] },
-          ...extra.map((r) => ({ ...r, summary: 'registro' })),
+          { kind: 'PAIN', summary, movementTags: [tag], ...(guidance ? { guidance } : {}) },
+          ...extra,
         ],
       },
       training: {
@@ -106,65 +64,69 @@ describe('dor forte no joelho: cautela sem apagar coxa e posterior', () => {
     });
   const viable = (view: ReturnType<typeof parseStateView>) =>
     viableStrengthExercises(view, 'INTERMEDIATE');
+  const groupsOf = (view: ReturnType<typeof parseStateView>) =>
+    new Set(viable(view).map((e) => e.muscleGroups[0]));
+  const namesOf = (view: ReturnType<typeof parseStateView>) => viable(view).map((e) => e.name);
 
-  it('joelho 7/10: sem agachamento, leg press e afundo; extensora, flexora e terra romeno continuam', () => {
-    const exercises = viable(
-      kneeView('Dor 7/10; tendência IMPROVING; piora com: leg press e hack'),
+  it('ombro com dor na elevação lateral: só a elevação lateral sai; desenvolvimento fica com cautela', () => {
+    const view = painView(
+      'SHOULDER',
+      'Dor 6/10; tendência STABLE; piora com: Elevação lateral, na região lateral do braço.',
     );
-    const groups = new Set(exercises.map((e) => e.muscleGroups[0]));
+    const names = namesOf(view);
+    expect(names.some((n) => /^Elevação Lateral/.test(n))).toBe(false);
+    expect(viable(view).some((e) => e.pattern === 'VERTICAL_PUSH')).toBe(true);
+    expect(groupsOf(view).has('peito')).toBe(true);
+  });
+
+  it('dor forte não apaga a região: ombro 8/10 continua com peito e ombro', () => {
+    const groups = groupsOf(painView('SHOULDER', 'Dor 8/10; tendência STABLE'));
+    expect(groups.has('peito')).toBe(true);
+    expect(groups.has('ombro')).toBe(true);
+  });
+
+  it('condromalácia 7/10: quadríceps e posterior ficam; saem leg press, hack e búlgaro que a aluna citou', () => {
+    const view = painView(
+      'KNEE',
+      'Dor 7/10; tendência IMPROVING; piora com: Quando a amplitude tá mt alta... ou repetições com carga mt alta e mais de 12reps, leg press e hack',
+      [],
+      'Corrida, leg press e agachamentos mt intensos, hack tbm, mas nada mt restritivo, búlgaro tbm',
+    );
+    const groups = groupsOf(view);
     expect(groups.has('quadríceps')).toBe(true);
     expect(groups.has('posterior de coxa')).toBe(true);
-    const kneeLoaded = exercises.filter((e) => e.contraindicatedFor.includes('KNEE'));
-    expect(kneeLoaded.every((e) => e.pattern === 'ISOLATION' || e.pattern === 'HINGE')).toBe(true);
-    const names = exercises.map((e) => e.name);
+    const names = namesOf(view);
     expect(names).toContain('Cadeira Extensora (Máquina)');
+    expect(names).toContain('Agachamento na Caixa (Barra)');
     expect(names).toContain('Mesa Flexora (Máquina)');
-    expect(names.some((n) => /^Levantamento Terra Romeno/.test(n))).toBe(true);
-    expect(names.filter((n) => /^(Leg Press|Agachamento|Afundo)/.test(n))).toEqual([]);
+    expect(
+      names.filter((n) => /^(Leg Press|Agachamento Hack|Agachamento Búlgaro)/.test(n)),
+    ).toEqual([]);
   });
 
-  it('o gatilho da dor tira o exercício mesmo no padrão liberado', () => {
-    const names = viable(kneeView('Dor 8/10; tendência STABLE; piora com: cadeira extensora')).map(
-      (e) => e.name,
-    );
-    expect(names.some((n) => /^Cadeira Extensora/.test(n))).toBe(false);
-    expect(names).toContain('Mesa Flexora (Máquina)');
-  });
-
-  it('cirurgia ou lesão registrada no joelho continua tirando a região', () => {
-    const view = kneeView('Dor 7/10; tendência STABLE', [
-      { kind: 'SURGERY', movementTags: ['KNEE'] },
+  it('cirurgia ou lesão registrada na região continua tirando os exercícios dela', () => {
+    const view = painView('KNEE', 'Dor 5/10; tendência STABLE', [
+      { kind: 'SURGERY', summary: 'Cirurgia no joelho', movementTags: ['KNEE'] },
     ]);
-    expect(new Set(viable(view).map((e) => e.muscleGroups[0])).has('quadríceps')).toBe(false);
-    expect(painCautionTags(view).size).toBe(0);
+    expect(groupsOf(view).has('quadríceps')).toBe(false);
   });
 
-  it('duas dores no joelho somam os gatilhos e valem pela mais forte', () => {
-    const view = parseStateView({
-      safety: {
-        activeSignals: [],
-        healthRecords: [
-          { kind: 'PAIN', summary: 'Dor 4/10; piora com: escada', movementTags: ['KNEE'] },
-          { kind: 'PAIN', summary: 'Dor 7/10; piora com: corrida', movementTags: ['KNEE'] },
-        ],
-      },
-    });
-    expect(painCautionTags(view).get('KNEE')).toEqual({
-      severe: true,
-      triggerTerms: ['escada', 'corrida'],
-    });
-  });
-
-  it('o candidato liberado com cautela leva a orientação para os especialistas', () => {
-    const view = kneeView('Dor 7/10; tendência IMPROVING');
+  it('o candidato da região com dor leva a dose de cautela para os especialistas', () => {
+    const view = painView('KNEE', 'Dor 7/10; tendência IMPROVING');
     const { candidates } = selectStrengthCandidates(view, 'INTERMEDIATE');
-    const extensora = candidates.find((c) => c.name === 'Cadeira Extensora (Máquina)');
-    expect(extensora?.caution).toBe(
+    expect(candidates.find((c) => c.muscleGroups[0] === 'quadríceps')?.caution).toBe(
       'joelho com dor: amplitude sem dor, carga moderada, dor no máximo 3/10 durante e no dia seguinte',
     );
     expect(candidates.find((c) => c.muscleGroups[0] === 'peito')?.caution).toBeUndefined();
-    expect(
-      painCautionOf({ contraindicatedFor: ['SHOULDER'] }, painCautionTags(view)),
-    ).toBeUndefined();
+  });
+
+  it('cardio: sai só o que o aluno disse que piora a dor', () => {
+    const base = painView('KNEE', 'Dor 7/10; tendência STABLE');
+    const withRun = painView('KNEE', 'Dor 7/10; tendência STABLE; piora com: escada');
+    const all = selectCardioCandidates(base, 'INTERMEDIATE').map((c) => c.name);
+    const filtered = selectCardioCandidates(withRun, 'INTERMEDIATE').map((c) => c.name);
+    expect(all.length).toBeGreaterThan(filtered.length);
+    expect(all.some((n) => /Escada/.test(n))).toBe(true);
+    expect(filtered.some((n) => /Escada/.test(n))).toBe(false);
   });
 });

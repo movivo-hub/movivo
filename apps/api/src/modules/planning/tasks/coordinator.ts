@@ -129,7 +129,7 @@ export const coordinatorTask = defineAgentTask<CoordinatorInput, CoordinatorOutp
 
 Regras:
 1. opinions: uma observação curta por área relevante (SAFETY, MEDICAL, RECOVERY, NUTRITION, MODALITIES, PREFERENCES). Só o que importa para esta pessoa.
-2. conflicts: divergências concretas entre as partes ou com o Estado do Aluno (ex.: exercício que agrava uma dor registrada; energia baixa demais para o volume de treino; sessões intensas sem recuperação). Em cada conflito, "prevails" é a área que vence pela hierarquia SAFETY > MEDICAL > RECOVERY > NUTRITION > MODALITIES > PREFERENCES e "yields" a que cede.
+2. conflicts: divergências concretas entre as partes ou com o Estado do Aluno (ex.: exercício que o aluno disse que piora uma dor registrada, ou exercício da região com dor sem a dose de cautela nas notas; dor sozinha não pede tirar o exercício; energia baixa demais para o volume de treino; sessões intensas sem recuperação). Em cada conflito, "prevails" é a área que vence pela hierarquia SAFETY > MEDICAL > RECOVERY > NUTRITION > MODALITIES > PREFERENCES e "yields" a que cede.
 3. adjustments: só quando há problema concreto. No máximo um por parte (TRAINING ou NUTRITION), com uma instrução curta, específica e acionável para o especialista refazer aquela parte. Nada de pedir ajuste por gosto ou estilo.
 4. verdict: ADJUST se houver ajuste; COHERENT se não houver.
 5. professionalNote: 1 a 3 frases para o profissional que vai revisar, com o que merece atenção.
