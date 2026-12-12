@@ -13,6 +13,7 @@ import {
 } from '@movivo/shared';
 
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-time-field';
 import { replacePartners, updatePartnerPerson, uploadCompanyDocument } from '@/lib/partners-api';
 import { maskCpf } from '@/lib/cpf-mask';
 import { maskBrazilianPhone } from '@/lib/phone-mask';
@@ -195,13 +196,11 @@ export function CompositionDialog({
           }
         >
           {(id) => (
-            <input
+            <DateField
               id={id}
-              type="date"
-              className={INPUT_CLASS}
               disabled={mode === 'CORRECTION'}
               value={mode === 'CORRECTION' ? (data.currentValidFrom ?? '') : validFrom}
-              onChange={(event) => setValidFrom(event.target.value)}
+              onChange={setValidFrom}
             />
           )}
         </FormField>
@@ -477,13 +476,7 @@ export function PersonDialog({
         </FormField>
         <FormField label="Na sociedade desde">
           {(id) => (
-            <input
-              id={id}
-              type="date"
-              className={INPUT_CLASS}
-              value={form.joinedOn}
-              onChange={(event) => set('joinedOn', event.target.value)}
-            />
+            <DateField id={id} value={form.joinedOn} onChange={(value) => set('joinedOn', value)} />
           )}
         </FormField>
       </FormGrid>
@@ -518,13 +511,11 @@ export function PersonDialog({
           </FormField>
           <FormField label="Início do vesting">
             {(id) => (
-              <input
+              <DateField
                 id={id}
-                type="date"
-                className={INPUT_CLASS}
                 disabled={form.vesting === 'NONE'}
                 value={form.vestingStart}
-                onChange={(event) => set('vestingStart', event.target.value)}
+                onChange={(value) => set('vestingStart', value)}
               />
             )}
           </FormField>
@@ -713,12 +704,10 @@ export function DocumentDialog({
         </FormField>
         <FormField label="Data do documento" hint="Data de assinatura ou emissão.">
           {(id) => (
-            <input
+            <DateField
               id={id}
-              type="date"
-              className={INPUT_CLASS}
               value={form.documentDate}
-              onChange={(event) => set('documentDate', event.target.value)}
+              onChange={(value) => set('documentDate', value)}
             />
           )}
         </FormField>
@@ -727,12 +716,10 @@ export function DocumentDialog({
           hint="Certidões e contratos: avisamos antes de vencer."
         >
           {(id) => (
-            <input
+            <DateField
               id={id}
-              type="date"
-              className={INPUT_CLASS}
               value={form.expiresOn}
-              onChange={(event) => set('expiresOn', event.target.value)}
+              onChange={(value) => set('expiresOn', value)}
             />
           )}
         </FormField>

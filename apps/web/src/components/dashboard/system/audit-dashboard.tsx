@@ -5,12 +5,13 @@ import { ScrollText, Search, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { useCallback, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-time-field';
 import { getAuditEvents } from '@/lib/control-center-api';
 import { getAuditOverview } from '@/lib/system-api';
 
 import { ResourceState, SectorHeader, useControlCenterResource } from '../control-center-ui';
 import { DataTable, type Column } from '../finance/finance-ui';
-import { FormField, INPUT_CLASS, SelectInput } from '../marketing/form-ui';
+import { FormField, SelectInput } from '../marketing/form-ui';
 import {
   BarList,
   KpiStrip,
@@ -315,27 +316,24 @@ export function AuditDashboard() {
           </FormField>
           <FormField label="De">
             {(id) => (
-              <input
+              <DateField
                 id={id}
-                type="date"
-                className={INPUT_CLASS}
                 value={form.from ?? ''}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, from: event.target.value || undefined }))
+                max={form.to}
+                onChange={(value) =>
+                  setForm((current) => ({ ...current, from: value || undefined }))
                 }
               />
             )}
           </FormField>
           <FormField label="Até">
             {(id) => (
-              <input
+              <DateField
                 id={id}
-                type="date"
-                className={INPUT_CLASS}
                 value={form.to ?? ''}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, to: event.target.value || undefined }))
-                }
+                min={form.from}
+                align="end"
+                onChange={(value) => setForm((current) => ({ ...current, to: value || undefined }))}
               />
             )}
           </FormField>

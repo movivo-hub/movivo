@@ -30,6 +30,7 @@ import {
 } from '@movivo/shared';
 
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-time-field';
 import {
   createContract,
   createInfluencer,
@@ -591,24 +592,12 @@ export function CouponFormDialog({
         </FormField>
         <FormField label="Começa em (opcional)">
           {(id) => (
-            <input
-              id={id}
-              type="date"
-              className={INPUT_CLASS}
-              value={form.startsOn}
-              onChange={(event) => set('startsOn', event.target.value)}
-            />
+            <DateField id={id} value={form.startsOn} onChange={(value) => set('startsOn', value)} />
           )}
         </FormField>
         <FormField label="Termina em (opcional)">
           {(id) => (
-            <input
-              id={id}
-              type="date"
-              className={INPUT_CLASS}
-              value={form.endsOn}
-              onChange={(event) => set('endsOn', event.target.value)}
-            />
+            <DateField id={id} value={form.endsOn} onChange={(value) => set('endsOn', value)} />
           )}
         </FormField>
         <FormField label="Limite de usos (opcional)">
@@ -806,25 +795,17 @@ export function ContractFormDialog({
         </FormField>
         <FormField label="Início">
           {(id) => (
-            <input
+            <DateField
               id={id}
-              type="date"
               required
-              className={INPUT_CLASS}
               value={form.startsOn}
-              onChange={(event) => set('startsOn', event.target.value)}
+              onChange={(value) => set('startsOn', value)}
             />
           )}
         </FormField>
         <FormField label="Fim (opcional)">
           {(id) => (
-            <input
-              id={id}
-              type="date"
-              className={INPUT_CLASS}
-              value={form.endsOn}
-              onChange={(event) => set('endsOn', event.target.value)}
-            />
+            <DateField id={id} value={form.endsOn} onChange={(value) => set('endsOn', value)} />
           )}
         </FormField>
         <FormField label="Cachê fixo (R$)" hint="Valor combinado além da comissão.">
@@ -884,12 +865,10 @@ export function ContractFormDialog({
               placeholder="Ex.: 3 stories com o link na semana do lançamento"
               onChange={(event) => setItem(index, { description: event.target.value })}
             />
-            <input
+            <DateField
               aria-label="Prazo"
-              type="date"
-              className={INPUT_CLASS}
               value={item.dueOn ?? ''}
-              onChange={(event) => setItem(index, { dueOn: event.target.value || null })}
+              onChange={(value) => setItem(index, { dueOn: value || null })}
             />
             <SelectInput
               id={`status-${item.id}`}
@@ -1004,25 +983,21 @@ export function PayoutFormDialog({
       <FormGrid className="sm:grid-cols-3">
         <FormField label="De">
           {(id) => (
-            <input
+            <DateField
               id={id}
-              type="date"
               required
-              className={INPUT_CLASS}
               value={form.periodStart}
-              onChange={(event) => setForm((c) => ({ ...c, periodStart: event.target.value }))}
+              onChange={(value) => setForm((c) => ({ ...c, periodStart: value }))}
             />
           )}
         </FormField>
         <FormField label="Até">
           {(id) => (
-            <input
+            <DateField
               id={id}
-              type="date"
               required
-              className={INPUT_CLASS}
               value={form.periodEnd}
-              onChange={(event) => setForm((c) => ({ ...c, periodEnd: event.target.value }))}
+              onChange={(value) => setForm((c) => ({ ...c, periodEnd: value }))}
             />
           )}
         </FormField>
@@ -1083,14 +1058,7 @@ export function PayDialog({
       <FormGrid>
         <FormField label="Pago em">
           {(id) => (
-            <input
-              id={id}
-              type="date"
-              required
-              className={INPUT_CLASS}
-              value={paidOn}
-              onChange={(event) => setPaidOn(event.target.value)}
-            />
+            <DateField id={id} required value={paidOn} onChange={(value) => setPaidOn(value)} />
           )}
         </FormField>
         <FormField label="Comprovante (opcional)" hint="Ex.: id do Pix">

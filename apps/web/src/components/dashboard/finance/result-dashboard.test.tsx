@@ -132,6 +132,9 @@ describe('ResultDashboard', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Nova despesa' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Valor (R$)'), '249,90');
+    const occurredOn = within(dialog).getByLabelText('Data da despesa');
+    await userEvent.clear(occurredOn);
+    await userEvent.type(occurredOn, '05/12/2026');
     await userEvent.selectOptions(within(dialog).getByLabelText('Repete?'), 'MONTHLY');
     await userEvent.type(within(dialog).getByLabelText('Pago a'), 'Contabilizei');
     await userEvent.type(within(dialog).getByLabelText('O que foi pago'), 'Contador de novembro');
@@ -140,6 +143,7 @@ describe('ResultDashboard', () => {
       expect(finance.createExpense).toHaveBeenCalledWith(
         expect.objectContaining({
           amountCents: 24990,
+          occurredOn: '2026-12-05',
           category: 'INFRA',
           supplier: 'Contabilizei',
           description: 'Contador de novembro',
