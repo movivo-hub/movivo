@@ -25,6 +25,7 @@ import {
   type ContraindicationTag,
   type ExerciseLevel,
   type ExerciseLocation,
+  type MovementPattern,
   offeredToLevel,
   servesLocation,
 } from '../catalog/exercises/exercise-catalog';
@@ -446,14 +447,27 @@ const AVOID_WITH_CAUTION: Partial<Record<ContraindicationTag, readonly string[]>
   KNEE: ['LUNGE'],
 };
 
-export function moderatePainTags(
-  view: StateView,
-): Map<ContraindicationTag, { triggerTerms: string[] }> {
-  const out = new Map<ContraindicationTag, { triggerTerms: string[] }>();
-  const severe = new Set<ContraindicationTag>();
+export const SEVERE_PAIN_SAFER_PATTERNS: Partial<
+  Record<ContraindicationTag, readonly MovementPattern[]>
+> = {
+  KNEE: ['ISOLATION', 'HINGE'],
+};
+
+export const PAIN_CAUTION_NOTE: Partial<Record<ContraindicationTag, string>> = {
+  KNEE: 'joelho com dor: amplitude sem dor, carga moderada, dor no máximo 3/10 durante e no dia seguinte',
+};
+
+export interface PainCaution {
+  severe: boolean;
+  triggerTerms: string[];
+}
+
+export function painCautionTags(view: StateView): Map<ContraindicationTag, PainCaution> {
+  const out = new Map<ContraindicationTag, PainCaution>();
+  const blocked = new Set<ContraindicationTag>();
   for (const record of view.safety.records) {
     if (record.kind !== 'PAIN') {
-      for (const tag of (record.movementTags ?? []) as ContraindicationTag[]) severe.add(tag);
+      for (const tag of (record.movementTags ?? []) as ContraindicationTag[]) blocked.add(tag);
       continue;
     }
     const intensity = Number(/dor (\d+)\/10/i.exec(record.summary)?.[1] ?? '10');
@@ -463,12 +477,42 @@ export function moderatePainTags(
       .split(' ')
       .filter((t) => t.length >= 4 && !DISLIKE_FILLER.has(t));
     for (const tag of (record.movementTags ?? []) as ContraindicationTag[]) {
-      if (intensity > MODERATE_PAIN_MAX) severe.add(tag);
-      else out.set(tag, { triggerTerms: [...(out.get(tag)?.triggerTerms ?? []), ...triggerTerms] });
+      const severe = intensity > MODERATE_PAIN_MAX;
+      if (severe && !SEVERE_PAIN_SAFER_PATTERNS[tag]) {
+        blocked.add(tag);
+        continue;
+      }
+      const previous = out.get(tag);
+      out.set(tag, {
+        severe: severe || (previous?.severe ?? false),
+        triggerTerms: [...(previous?.triggerTerms ?? []), ...triggerTerms],
+      });
     }
   }
-  for (const tag of severe) out.delete(tag);
+  for (const tag of blocked) out.delete(tag);
   return out;
+}
+
+function outByPain(e: CatalogExercise, tag: ContraindicationTag, pain: PainCaution): boolean {
+  const allowed = pain.severe ? SEVERE_PAIN_SAFER_PATTERNS[tag] : undefined;
+  if (allowed && !allowed.includes(e.pattern)) return true;
+  if (!pain.severe && AVOID_WITH_CAUTION[tag]?.includes(e.pattern)) return true;
+  const words = normalizeName(e.name).split(' ');
+  return (
+    pain.triggerTerms.length > 0 &&
+    pain.triggerTerms.every((term) => words.some((w) => w.startsWith(term.slice(0, 5))))
+  );
+}
+
+export function painCautionOf(
+  e: Pick<CatalogExercise, 'contraindicatedFor'>,
+  caution: ReadonlyMap<ContraindicationTag, PainCaution>,
+): string | undefined {
+  const notes = e.contraindicatedFor
+    .filter((tag) => caution.has(tag))
+    .map((tag) => PAIN_CAUTION_NOTE[tag])
+    .filter((note): note is string => note !== undefined);
+  return notes.length > 0 ? notes.join('; ') : undefined;
 }
 
 export function viableStrengthExercises(
@@ -481,18 +525,12 @@ export function viableStrengthExercises(
   const blocked = contraindicationsOf(view);
   const disliked = dislikedExerciseIds(view, catalog);
   const avoidedGroups = avoidedMuscleGroups(view);
-  const caution = moderatePainTags(view);
+  const caution = painCautionTags(view);
   const hardBlocked = new Set([...blocked].filter((tag) => !caution.has(tag)));
   const cautionOut = (e: CatalogExercise) =>
     e.contraindicatedFor.some((tag) => {
       const pain = caution.get(tag);
-      if (!pain) return false;
-      if (AVOID_WITH_CAUTION[tag]?.includes(e.pattern)) return true;
-      const words = normalizeName(e.name).split(' ');
-      return (
-        pain.triggerTerms.length > 0 &&
-        pain.triggerTerms.every((term) => words.some((w) => w.startsWith(term.slice(0, 5))))
-      );
+      return pain ? outByPain(e, tag, pain) : false;
     });
   return catalog.filter(
     (e) =>
@@ -506,6 +544,8 @@ export function viableStrengthExercises(
   );
 }
 
+const withCaution = (caution: string | undefined) => (caution ? { caution } : {});
+
 export function selectStrengthCandidates(
   view: StateView,
   level: RulesLevel,
@@ -513,6 +553,7 @@ export function selectStrengthCandidates(
 ): { candidates: StrengthCandidate[]; preferredExerciseIds: string[] } {
   const liked = exercisePreference(view, 'LIKES');
   const viable = viableStrengthExercises(view, level, catalog);
+  const caution = painCautionTags(view);
   const byGroup = new Map<string, CatalogExercise[]>();
   for (const exercise of viable) {
     const group = exercise.muscleGroups[0] ?? 'outros';
@@ -542,6 +583,7 @@ export function selectStrengthCandidates(
     muscleGroups: e.muscleGroups.slice(0, 3),
     equipment: e.equipment.slice(0, 3),
     measurement: e.measurement ?? 'REPS',
+    ...withCaution(painCautionOf(e, caution)),
   }));
   const ids = new Set(candidates.map((c) => c.id));
   return { candidates, preferredExerciseIds: [...liked].filter((id) => ids.has(id)) };

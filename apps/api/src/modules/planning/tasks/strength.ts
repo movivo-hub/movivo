@@ -35,6 +35,7 @@ export const strengthCandidateSchema = z.object({
   muscleGroups: z.array(z.string().min(1).max(40)).min(1).max(6),
   equipment: z.array(z.string().max(40)).max(4),
   measurement: z.enum(['REPS', 'DURATION']),
+  caution: z.string().min(1).max(200).optional(),
 });
 export type StrengthCandidate = z.infer<typeof strengthCandidateSchema>;
 
@@ -607,7 +608,8 @@ Regras de montagem:
 11. CARDIO (OMS). Quando "cardio" vier preenchido, a musculação carrega parte da atividade aeróbia da semana (a OMS recomenda 150 a 300 min de atividade moderada por semana, ou 75 a 150 de vigorosa, e musculação em 2 ou mais dias): distribua "cardio.weeklyMinutes" entre as sessões de musculação, de "perSessionMinutes.min" a "perSessionMinutes.max" por sessão, SEMPRE no fim da sessão, depois da força. Use SOMENTE os exercícios de "cardio.candidates" (exerciseId exato), por tempo (durationSeconds, sets 1, restSeconds 0, loadStrategy BODYWEIGHT, sem reps nem rir). Varie o equipamento entre as sessões (esteira, elíptico, bicicleta, simulador de escadas…); intensidade MODERATE em ritmo de conversa (PSE 5–6) e, no máximo, metade do tempo em VIGOROUS (HIIT/tiros, PSE 7–8) apenas quando houver exercício vigoroso na lista. Descreva o ritmo em "notes" do exercício. O tempo do cardio já está reservado dentro de "minutesPerSession" (a parte da força fica com o resto): não tire volume da força além do que o tempo da força exige. Se "cardio.leftoverMinutes" > 0, diga em "notes" do bloco que o restante da meta se completa com caminhadas leves no dia a dia. Sem "cardio", não inclua cardio. Se vier "dailyActivityMinutes", a sessão é curta demais para cardio sem tirar volume da força: não inclua cardio e diga em "notes" do bloco, em uma nota curta, que a meta de atividade aeróbia da semana (cerca de esse tempo) se completa com caminhadas e atividade no dia a dia.
 12. TEMPO: "timeBudget" vem calculado pelo sistema. Planeje cada sessão com no máximo "timeBudget.maxSetsPerSession" séries de musculação. A meta de cada grupo principal é "timeBudget.weeklySetsTarget" séries na semana (o mínimo da metodologia); "timeBudget.weeklySetsThatFit" é quanto cabe por grupo no tempo da semana. Quando o tempo é curto, use os descansos de "timeBudget.restSeconds" (multiarticulares e isolados) antes de cortar séries, e prefira séries efetivas a exercícios a mais. Confira antes de responder: cada grupo principal (peito, costas, ombro, quadríceps, posterior de coxa, glúteo) aparece em pelo menos 2 sessões da semana (com 2 sessões, nas duas) e soma o mínimo semanal; não concentre volume em peito, costas ou quadríceps deixando glúteo ou posterior abaixo do mínimo.
 13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões, notas dos exercícios e notas do bloco.
-14. ${COMBINED_SLOT_RULE} Nas sessões combinadas, a musculação vem primeiro.`,
+14. ${COMBINED_SLOT_RULE} Nas sessões combinadas, a musculação vem primeiro.
+15. DOR: candidato com "caution" é liberado com cuidado por causa de uma dor do aluno. Use quando o grupo precisa dele (dor não é motivo para deixar um grupo principal sem treino), com a cautela de "caution" escrita em "notes" do exercício (amplitude, carga, ritmo) e sem progredir carga enquanto houver dor acima do limite.`,
   tier: 'REASONING',
   methodology: ['STRENGTH'],
   state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
