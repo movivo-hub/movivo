@@ -94,7 +94,7 @@ restore_db() {
 }
 
 run() {
-  local movivo_dump evolution_dump uploads_tar vault_snapshot vault_tmp
+  local movivo_dump evolution_dump uploads_tar mail_tar vault_snapshot vault_tmp
   movivo_dump="$(newest movivo dump.enc)"
   evolution_dump="$(newest evolution dump.enc)"
   uploads_tar="$(newest uploads tar.enc)"
@@ -108,6 +108,14 @@ run() {
 
   decrypt "$uploads_tar" | tar -tf - >/dev/null
   log "uploads: arquivo tar íntegro"
+
+  mail_tar="$(newest mail tar.enc)"
+  if [[ -n "$mail_tar" ]]; then
+    assert_fresh "$mail_tar"
+    decrypt "$mail_tar" | tar -tf - | grep -q '^data/' \
+      || { echo "ERRO: backup do e-mail sem os dados das caixas" >&2; return 1; }
+    log "e-mail: arquivo tar íntegro"
+  fi
 
   vault_snapshot="$(newest vault snapshot.enc)"
   assert_fresh "$vault_snapshot"

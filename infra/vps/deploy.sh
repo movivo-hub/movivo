@@ -68,7 +68,7 @@ cp infra/vps/api.env "$stage/api.env"
 sed -i.bak -E '/^(ARARAHQ_|STRIPE_|WHATSAPP_TRANSPORT_PROVIDER=|(ASAAS_API_KEY|ASAAS_WEBHOOK_SECRET|DEEPSEEK_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GROQ_API_KEY)_FILE=)/d' "$stage/api.env"
 rm -f "$stage/api.env.bak"
 cp infra/vps/nginx/conf.d/movivo.conf "$stage/nginx/conf.d/"
-cp -R infra/postgres infra/pgbouncer infra/redis infra/nginx "$stage/infra/"
+cp -R infra/postgres infra/pgbouncer infra/redis infra/nginx infra/mail "$stage/infra/"
 cp infra/vps/update-provider-secret.sh "$stage/bin/"
 cp infra/vps/backup/movivo-backup.sh infra/vps/backup/movivo-backup.service \
    infra/vps/backup/movivo-backup.timer infra/vps/backup/movivo-restore-test.sh \
