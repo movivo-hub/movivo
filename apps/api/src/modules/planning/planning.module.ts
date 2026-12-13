@@ -18,6 +18,7 @@ import { PlanRolloverScheduler } from './plan-rollover.scheduler';
 import { PlanRolloverService } from './plan-rollover.service';
 import { PlanPublisher } from './plan-publisher.service';
 import { PlanViewService } from './plan-view.service';
+import { ProtocolGuidanceService } from './protocol-guidance.service';
 import { ProtocolReviewService } from './protocol-review.service';
 
 @Module({
@@ -42,6 +43,7 @@ import { ProtocolReviewService } from './protocol-review.service';
     PlanDelivery,
     PlanPublisher,
     PlanViewService,
+    ProtocolGuidanceService,
     ProtocolReviewService,
   ],
   exports: [PlanGenerationService, PlanViewService, ProtocolReviewService],

@@ -60,7 +60,13 @@ export interface StateView {
   } | null;
   safety: {
     signals: { kind: string; severity: string; scope: string }[];
-    records: { kind: string; summary: string; movementTags?: string[]; guidance?: string }[];
+    records: {
+      kind: string;
+      summary: string;
+      movementTags?: string[];
+      guidance?: string;
+      followUp?: { intensity: number; on: string };
+    }[];
   };
 }
 

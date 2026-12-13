@@ -12,6 +12,7 @@ export * from './auth-sessions';
 
 export * from './knowledge-base';
 export * from './knowledge-documents';
+export * from './knowledge-research';
 export * from './vector';
 
 export * from './audit-logs';
@@ -48,6 +49,7 @@ export * from './staff';
 export * from './student-state';
 export * from './training';
 export * from './nutrition';
+export * from './protocol-guidances';
 export * from './body';
 export * from './check-ins';
 export * from './daily-check-ins';

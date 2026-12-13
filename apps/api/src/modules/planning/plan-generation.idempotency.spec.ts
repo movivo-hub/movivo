@@ -59,6 +59,7 @@ function build(rows: unknown[][]) {
     delivery as never,
     outbox as never,
     unused,
+    unused,
     { setContext: vi.fn() } as never,
   );
   return { service, tx, executed, stateReader, publisher, pipeline, delivery, outbox };
@@ -210,8 +211,18 @@ describe('PlanDelivery — chave de idempotência da mensagem', () => {
     const queues = { enqueue: vi.fn().mockResolvedValue(undefined) };
     const plans = { read: vi.fn().mockResolvedValue(null) };
     const registry = new PlanDocumentRegistry();
-    const service = new PlanDelivery(db as never, queues as never, plans as never, registry);
-    return { service, queues, plans, registry };
+    const guidance = {
+      pendingFor: vi.fn().mockResolvedValue(null),
+      markSent: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new PlanDelivery(
+      db as never,
+      queues as never,
+      plans as never,
+      registry,
+      guidance as never,
+    );
+    return { service, queues, plans, registry, guidance };
   }
 
   const sentText = (queues: { enqueue: ReturnType<typeof vi.fn> }, call = 0) =>
@@ -236,6 +247,23 @@ describe('PlanDelivery — chave de idempotência da mensagem', () => {
       ['treino', null, false],
       ['alimentacao', null, false],
     ]);
+  });
+
+  it('com explicação pendente, ela segue depois dos PDFs e fica marcada como enviada', async () => {
+    const { service, queues, guidance } = delivery(1);
+    guidance.pendingFor.mockResolvedValue({ id: 'orientacao', message: 'Os estudos indicam...' });
+    await service.sendAfterPublish(USER, 'TRAINING', PLAN);
+    expect(queues.enqueue.mock.calls[0]?.[2]).toMatchObject({
+      closingText: 'Os estudos indicam...',
+    });
+    expect(guidance.markSent).toHaveBeenCalledWith('orientacao');
+  });
+
+  it('sem explicação pendente, a mensagem segue como antes', async () => {
+    const { service, queues, guidance } = delivery(2);
+    await service.sendUpdate(USER, 'TRAINING', PLAN);
+    expect(queues.enqueue.mock.calls[0]?.[2]).not.toHaveProperty('closingText');
+    expect(guidance.markSent).not.toHaveBeenCalled();
   });
 
   it('atualização: só o PDF do que mudou, dizendo que substitui o anterior, sem link', async () => {

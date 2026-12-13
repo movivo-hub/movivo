@@ -23,6 +23,9 @@ import {
   reviewKnowledgeDocument,
   uploadKnowledgeArticle,
   deleteKnowledgeDocument,
+  getKnowledgeResearch,
+  requestKnowledgeResearch,
+  reviewKnowledgeSuggestion,
   getCancellations,
   getMarketing,
   getOverview,
@@ -283,6 +286,33 @@ describe('mutações do pilar IA', () => {
     expect(init.body).toBeInstanceOf(FormData);
     expect((init.body as FormData).get('file')).toBeInstanceOf(Blob);
     expect(init.headers).toEqual({ Accept: 'application/json' });
+  });
+
+  it('pesquisa de evidências: lista, pede tema e decide sugestão', async () => {
+    const research = {
+      data: { suggestions: [], gaps: [] },
+      meta: {
+        generatedAt: '2026-12-14T12:00:00.000Z',
+        timezone: 'America/Sao_Paulo',
+        dataQuality: [],
+      },
+    };
+    fetchMock.mockResolvedValue(jsonResponse(research));
+    await expect(getKnowledgeResearch()).resolves.toEqual(research);
+    await requestKnowledgeResearch({ topic: 'dor patelofemoral', domain: 'TRAINING' });
+    await reviewKnowledgeSuggestion({
+      suggestionId: '11111111-1111-4111-8111-111111111111',
+      decision: 'APPROVED',
+    });
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/dashboard/control/ai/knowledge/research',
+      '/api/dashboard/control/ai/knowledge/research/topic',
+      '/api/dashboard/control/ai/knowledge/research/review',
+    ]);
+    fetchMock.mockResolvedValue(jsonResponse({}, 403));
+    await expect(
+      requestKnowledgeResearch({ topic: 'dor patelofemoral', domain: 'TRAINING' }),
+    ).rejects.toMatchObject({ message: 'Seu papel não pode alterar a pesquisa de evidências.' });
   });
 
   it('exclui o artigo por POST sem corpo de justificativa', async () => {

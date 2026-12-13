@@ -48,6 +48,10 @@ import { L1GuardrailAdminService } from './l1-guardrail-admin.service';
 import { KnowledgeAdminController } from './knowledge-admin.controller';
 import { KnowledgeAdminService } from './knowledge-admin.service';
 import { KnowledgeProcessingWorker } from './knowledge-processing.worker';
+import { KnowledgeResearchController } from '../knowledge-research/knowledge-research.controller';
+import { KnowledgeResearchService } from '../knowledge-research/knowledge-research.service';
+import { KnowledgeResearchWorker } from '../knowledge-research/knowledge-research.worker';
+import { PubMedClient } from '../knowledge-research/pubmed.client';
 import { OverviewDigestController } from './overview-digest.controller';
 import { OverviewDigestService } from './overview-digest.service';
 import { PartnersController } from './partners.controller';
@@ -81,6 +85,7 @@ import { SystemScriptsService } from './system-scripts.service';
     ExerciseCatalogAdminController,
     L1GuardrailAdminController,
     AuditQueryController,
+    KnowledgeResearchController,
     KnowledgeAdminController,
     TacoAdminController,
     SystemScriptsController,
@@ -113,6 +118,9 @@ import { SystemScriptsService } from './system-scripts.service';
     KnowledgeAdminService,
     TacoAdminService,
     KnowledgeProcessingWorker,
+    KnowledgeResearchService,
+    KnowledgeResearchWorker,
+    { provide: PubMedClient, useFactory: () => new PubMedClient() },
     SystemScriptsService,
   ],
 })

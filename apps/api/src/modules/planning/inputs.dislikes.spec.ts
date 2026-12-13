@@ -7,6 +7,7 @@ import {
   selectStrengthCandidates,
   viableStrengthExercises,
 } from './inputs';
+import { painCautionOf, painCautionTags } from './calc/pain-caution';
 import { parseStateView } from './state-view';
 
 const viewWithNote = (summary: string) =>
@@ -118,6 +119,42 @@ describe('dor da anamnese: o exercício fica, com cautela; sai só o que o aluno
       'joelho com dor: amplitude sem dor, carga moderada, dor no máximo 3/10 durante e no dia seguinte',
     );
     expect(candidates.find((c) => c.muscleGroups[0] === 'peito')?.caution).toBeUndefined();
+  });
+
+  it('dor baixou no acompanhamento (até 3/10): o que piorava volta aos poucos, com dose de reintrodução', () => {
+    const record = (intensity: number) =>
+      parseStateView({
+        safety: {
+          activeSignals: [],
+          healthRecords: [
+            {
+              kind: 'PAIN',
+              summary: `Dor ${intensity}/10; tendência IMPROVING; piora com: leg press`,
+              movementTags: ['KNEE'],
+              followUp: { intensity, on: '2026-12-14' },
+            },
+          ],
+        },
+        training: {
+          modalities: [{ modality: 'STRENGTH', level: 'INTERMEDIATE', venue: 'FULL_GYM' }],
+          venues: [],
+        },
+      });
+    const legPress = (view: ReturnType<typeof parseStateView>) =>
+      viable(view).find((e) => /^Leg Press/.test(e.name));
+
+    const calm = record(2);
+    const back = legPress(calm);
+    if (!back) throw new Error('leg press deveria voltar');
+    expect(painCautionOf(back, painCautionTags(calm))).toBe(
+      'joelho com dor: volta aos poucos: carga leve, poucas séries e amplitude parcial, subindo só se a dor ficar em até 3/10 durante e no dia seguinte',
+    );
+    const extensora = viable(calm).filter((e) => e.name === 'Cadeira Extensora (Máquina)');
+    expect(extensora.map((e) => painCautionOf(e, painCautionTags(calm)))).toEqual([
+      expect.stringContaining('carga moderada'),
+    ]);
+
+    expect(legPress(record(5))).toBeUndefined();
   });
 
   it('cardio: sai só o que o aluno disse que piora a dor', () => {

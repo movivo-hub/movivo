@@ -45,6 +45,7 @@ function setup(rows: Row | Row[] | undefined) {
     unused,
     unused,
     unused,
+    unused,
     { setContext: vi.fn() } as never,
   );
   const adjust = vi

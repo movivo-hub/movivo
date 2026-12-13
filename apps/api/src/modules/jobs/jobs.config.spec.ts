@@ -24,6 +24,7 @@ describe('jobs.config', () => {
         'payment-reconciliation',
         'subscription-period-scan',
         'knowledge-processing',
+        'knowledge-research',
         'dead-letter',
         'sanity',
         'whatsapp-mirror',

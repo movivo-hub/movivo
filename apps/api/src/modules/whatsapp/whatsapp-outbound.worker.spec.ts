@@ -404,6 +404,45 @@ describe('WhatsappOutboundWorker.process', () => {
     expect(fileName).toBe('protocolo-de-treino-ana-souza-lima.pdf');
   });
 
+  it('a explicação do protocolo sai depois dos PDFs, sem travessão, e não se repete', async () => {
+    const { worker, send, sendDocumentFile } = makeWorker();
+    const order: string[] = [];
+    send.mockImplementation(async ({ text }: { text: string }) => {
+      order.push(text);
+    });
+    sendDocumentFile.mockImplementation(async (_to: string, _b: string, caption: string) => {
+      order.push(caption);
+    });
+    const delivery = job({
+      type: 'CONVERSATION_MESSAGE',
+      dedupeId: 'plan-ready_explicacao',
+      text: 'Seus protocolos estão prontos.',
+      documents: [{ plan: 'treino', caption: 'Treino' }],
+      closingText: 'Os estudos indicam — com calma.\n---\nQualquer dúvida, responda aqui.',
+    });
+
+    await worker.process(delivery);
+
+    expect(order).toEqual([
+      'Seus protocolos estão prontos.',
+      'Treino',
+      'Os estudos indicam, com calma.',
+      'Qualquer dúvida, responda aqui.',
+    ]);
+    expect(await worker.process(delivery)).toEqual({ status: 'ALREADY_SENT' });
+
+    await worker.process(
+      job({
+        type: 'CONVERSATION_MESSAGE',
+        dedupeId: 'plan-ready_registrada',
+        recorded: true,
+        text: 'Já registrada.',
+        closingText: 'Explicação.',
+      }),
+    );
+    expect(order.slice(-2)).toEqual(['Já registrada.', 'Explicação.']);
+  });
+
   it('se o PDF falha, a nova tentativa NÃO repete as mensagens que já saíram (fim do loop)', async () => {
     const { worker, send, sendDocumentFile } = makeWorker();
     sendDocumentFile.mockRejectedValueOnce(new Error('EvolutionAPI respondeu 500'));

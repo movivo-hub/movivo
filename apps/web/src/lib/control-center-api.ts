@@ -59,6 +59,10 @@ import {
   type FaqEntriesResponse,
   type L1GuardrailsResponse,
   knowledgeDocumentsResponseSchema,
+  knowledgeResearchResponseSchema,
+  type KnowledgeResearchResponse,
+  type ResearchKnowledgeTopicInput,
+  type ReviewKnowledgeSuggestionInput,
   knowledgeDocumentContentResponseSchema,
   type KnowledgeDocumentContentResponse,
   type KnowledgeDocumentsResponse,
@@ -617,6 +621,38 @@ export function uploadKnowledgeArticle(file: File): Promise<KnowledgeDocumentsVi
     fallback: 'Não foi possível enviar este artigo.',
     contract: 'A resposta ao enviar o artigo veio fora do contrato esperado.',
   });
+}
+
+const RESEARCH_MESSAGES = {
+  forbidden: 'Seu papel não pode alterar a pesquisa de evidências.',
+  fallback: 'Não foi possível concluir esta ação da pesquisa.',
+  contract: 'A pesquisa de evidências respondeu fora do contrato esperado.',
+};
+
+export function getKnowledgeResearch(signal?: AbortSignal): Promise<KnowledgeResearchResponse> {
+  return request('ai/knowledge/research', knowledgeResearchResponseSchema, signal);
+}
+
+export function requestKnowledgeResearch(
+  input: ResearchKnowledgeTopicInput,
+): Promise<KnowledgeResearchResponse> {
+  return mutate(
+    'ai/knowledge/research/topic',
+    input,
+    knowledgeResearchResponseSchema,
+    RESEARCH_MESSAGES,
+  );
+}
+
+export function reviewKnowledgeSuggestion(
+  input: ReviewKnowledgeSuggestionInput,
+): Promise<KnowledgeResearchResponse> {
+  return mutate(
+    'ai/knowledge/research/review',
+    input,
+    knowledgeResearchResponseSchema,
+    RESEARCH_MESSAGES,
+  );
 }
 
 export function getTacoCatalog(signal?: AbortSignal): Promise<TacoCatalogResponse> {

@@ -1,6 +1,15 @@
 'use client';
 
-import { AlertTriangle, Brain, Files, HelpCircle, History, Salad, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Brain,
+  Files,
+  HelpCircle,
+  History,
+  Microscope,
+  Salad,
+  ShieldCheck,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,6 +29,7 @@ const BASE = '/dashboard/ia/base-conhecimento';
 export const KNOWLEDGE_CHANGED_EVENT = 'movivo:knowledge-changed';
 const SECTIONS = [
   { href: `${BASE}/documentos`, label: 'Artigos', icon: Files },
+  { href: `${BASE}/pesquisa`, label: 'Pesquisa', icon: Microscope },
   { href: `${BASE}/taco`, label: 'TACO', icon: Salad },
   { href: `${BASE}/faq`, label: 'FAQ', icon: HelpCircle },
   { href: `${BASE}/seguranca`, label: 'Segurança', icon: ShieldCheck },

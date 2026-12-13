@@ -7,6 +7,7 @@ import { nameMatches, namePhrases } from './exercise-names';
 
 export interface PainCaution {
   triggers: string[][];
+  reintroduce: string[][];
 }
 
 const REGION_LABEL: Partial<Record<ContraindicationTag, string>> = {
@@ -23,6 +24,11 @@ const REGION_LABEL: Partial<Record<ContraindicationTag, string>> = {
 export const PAIN_CAUTION_DOSE =
   'amplitude sem dor, carga moderada, dor no máximo 3/10 durante e no dia seguinte';
 
+export const REINTRODUCTION_MAX_PAIN = 3;
+
+export const REINTRODUCTION_DOSE =
+  'volta aos poucos: carga leve, poucas séries e amplitude parcial, subindo só se a dor ficar em até 3/10 durante e no dia seguinte';
+
 const triggerOf = (summary: string) => /piora com:\s*(.+)$/i.exec(summary)?.[1] ?? '';
 
 export function restrictedTagsOf(view: StateView): Set<ContraindicationTag> {
@@ -38,13 +44,19 @@ export function painCautionTags(view: StateView): Map<ContraindicationTag, PainC
   const out = new Map<ContraindicationTag, PainCaution>();
   for (const record of view.safety.records) {
     if (record.kind !== 'PAIN') continue;
-    const triggers = [
+    const phrases = [
       ...namePhrases(triggerOf(record.summary)),
       ...namePhrases(record.guidance ?? ''),
     ];
+    const calm =
+      record.followUp !== undefined && record.followUp.intensity <= REINTRODUCTION_MAX_PAIN;
     for (const tag of (record.movementTags ?? []) as ContraindicationTag[]) {
       if (restricted.has(tag)) continue;
-      out.set(tag, { triggers: [...(out.get(tag)?.triggers ?? []), ...triggers] });
+      const current = out.get(tag) ?? { triggers: [], reintroduce: [] };
+      out.set(tag, {
+        triggers: calm ? current.triggers : [...current.triggers, ...phrases],
+        reintroduce: calm ? [...current.reintroduce, ...phrases] : current.reintroduce,
+      });
     }
   }
   return out;
@@ -58,12 +70,16 @@ export function painTriggered(
 }
 
 export function painCautionOf(
-  exercise: Pick<CatalogExercise, 'contraindicatedFor'>,
+  exercise: Pick<CatalogExercise, 'name' | 'contraindicatedFor'>,
   caution: ReadonlyMap<ContraindicationTag, PainCaution>,
 ): string | undefined {
   const regions = exercise.contraindicatedFor
     .filter((tag) => caution.has(tag))
     .map((tag) => REGION_LABEL[tag] ?? 'região')
     .filter((label, index, all) => all.indexOf(label) === index);
-  return regions.length > 0 ? `${regions.join(' e ')} com dor: ${PAIN_CAUTION_DOSE}` : undefined;
+  if (regions.length === 0) return undefined;
+  const reintroduced = [...caution.values()].some((pain) =>
+    nameMatches(exercise.name, pain.reintroduce),
+  );
+  return `${regions.join(' e ')} com dor: ${reintroduced ? REINTRODUCTION_DOSE : PAIN_CAUTION_DOSE}`;
 }

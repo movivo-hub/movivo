@@ -51,6 +51,10 @@ describe('KnowledgeBaseShell', () => {
       'href',
       '/dashboard/ia/base-conhecimento/taco',
     );
+    expect(screen.getByRole('link', { name: 'Pesquisa' })).toHaveAttribute(
+      'href',
+      '/dashboard/ia/base-conhecimento/pesquisa',
+    );
     expect(screen.queryByRole('link', { name: 'Documentos' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Metodologia' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Segurança' })).toHaveAttribute(

@@ -30,6 +30,7 @@ function setup(rows: EventRow[]) {
     unused,
     unused,
     unused,
+    unused,
     { setContext: vi.fn() } as never,
   );
   const adjust = vi

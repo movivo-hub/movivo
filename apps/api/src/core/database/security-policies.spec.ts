@@ -92,6 +92,7 @@ describe('buildRlsPoliciesSql', () => {
       'exception_cases',
       'domain_events',
       'model_runs',
+      'protocol_guidances',
     ]);
   });
 
