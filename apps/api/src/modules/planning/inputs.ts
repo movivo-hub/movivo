@@ -58,7 +58,7 @@ import type { ScheduleContext } from './plan-publisher.service';
 import { preferenceOf, usualMealsOf, type StateView } from './state-view';
 import type { CombinedSlot } from './tasks/blocks';
 import type { HyroxInput } from './tasks/hyrox';
-import type { NutritionInput } from './tasks/nutrition';
+import { budgetBelowRealistic, type NutritionInput } from './tasks/nutrition';
 import type { RunningInput } from './tasks/running';
 import type { SessionLimits, StrategyInput } from './tasks/strategy';
 import {
@@ -1001,13 +1001,18 @@ export function nutritionInputOf(
   const meals = usualMealsOf(view);
   const mealsPerDay = preferenceOf(view, 'FOOD', 'meals_per_day');
   const life = identity.lifeContext;
+  const bounds = {
+    trainingDay: bound(expenditure.trainingDayKcal),
+    restDay: bound(expenditure.restDayKcal),
+  };
+  const dailyBudgetBrl =
+    life?.foodBudgetMonthlyBrl != null
+      ? Math.round((life.foodBudgetMonthlyBrl / 30) * 100) / 100
+      : null;
   return {
     strategy: options.strategy,
     weightKg,
-    bounds: {
-      trainingDay: bound(expenditure.trainingDayKcal),
-      restDay: bound(expenditure.restDayKcal),
-    },
+    bounds,
     mealsPerDay: typeof mealsPerDay === 'number' ? mealsPerDay : Math.max(3, meals.length),
     usualMeals: meals.length > 0 ? meals : ['BREAKFAST', 'LUNCH', 'DINNER'],
     dietaryRestrictions: view.dietaryRestrictions,
@@ -1018,9 +1023,7 @@ export function nutritionInputOf(
     foodBudgetMonthlyBrl: life?.foodBudgetMonthlyBrl ?? null,
     mealsOutsideHomePerWeek: life?.mealsOutsideHomePerWeek ?? 0,
     foods: [],
-    dailyBudgetBrl:
-      life?.foodBudgetMonthlyBrl != null
-        ? Math.round((life.foodBudgetMonthlyBrl / 30) * 100) / 100
-        : null,
+    dailyBudgetBrl,
+    cheapestMenu: budgetBelowRealistic(dailyBudgetBrl, bounds),
   };
 }

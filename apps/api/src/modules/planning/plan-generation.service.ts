@@ -1340,7 +1340,11 @@ export class PlanGenerationService {
       modelRunId: built.run.modelRunIds.at(-1) ?? null,
       proposal: proposalOf(
         { type: 'PUBLISH_NUTRITION_PLAN', planId },
-        [built.run.output.summary, ...(ctx.notes ?? [])],
+        [
+          built.run.output.summary,
+          ...deviationNotes(built.run.advisories ?? []),
+          ...(ctx.notes ?? []),
+        ],
         [],
         built.run,
         'Registro de refeições e proteína na meta em pelo menos cinco dias por semana.',
