@@ -24,6 +24,7 @@ export const QUEUE = {
   wearableSync: 'wearable-sync',
   raceFueling: 'race-fueling',
   knowledgeProcessing: 'knowledge-processing',
+  knowledgeResearch: 'knowledge-research',
   sanity: 'sanity',
   deadLetter: 'dead-letter',
 } as const;
@@ -91,6 +92,12 @@ export const QUEUE_REGISTRY: Readonly<Record<QueueName, QueueSpec>> = {
     backoffMs: [2_000, 10_000, 30_000, 120_000],
     concurrency: 2,
     lockMs: 120_000,
+  },
+  [QUEUE.knowledgeResearch]: {
+    attempts: 2,
+    backoffMs: [300_000],
+    concurrency: 1,
+    lockMs: 600_000,
   },
   [QUEUE.outboxRelay]: { attempts: 3, backoffMs: [1_000, 5_000, 15_000], concurrency: 1 },
   [QUEUE.domainEvents]: {

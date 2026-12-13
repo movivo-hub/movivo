@@ -35,5 +35,6 @@ export interface WhatsappOutboundJob {
   phoneNumber?: string;
   code?: string;
   documents?: readonly WhatsappDocument[];
+  closingText?: string;
   recorded?: boolean;
 }

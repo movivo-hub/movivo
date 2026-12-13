@@ -254,6 +254,11 @@ export type AgentProfileTestResult = z.infer<typeof agentProfileTestResponseSche
 
 export const AGENT_TASK_LABELS: Readonly<Record<string, string>> = {
   'coordination.review_protocol': 'Coordenador: revisar o protocolo',
+  'coordination.find_explanations':
+    'Coordenador: identificar o que do protocolo pede explicação ao aluno',
+  'coordination.explain_protocol': 'Comunicação: explicar o protocolo com base em evidências',
+  'research.search_terms': 'Pesquisa: montar a busca de evidências científicas',
+  'research.summarize_article': 'Pesquisa: resumir o artigo encontrado',
   'goals.define_strategy': 'Estratégia: definir o objetivo',
   'strength.build_block': 'Musculação: montar o bloco de treino',
   'strength.read_training_preferences':

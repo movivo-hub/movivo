@@ -144,11 +144,26 @@ Regras:
   maxCorrectionRounds: 2,
 });
 
-export function coordinatorInputOf(
-  strategy: CoordinatorInput['strategy'],
-  training: TrainingPlanStructure,
+export function trainingDigestOf(training: TrainingPlanStructure): CoordinatorInput['training'] {
+  return {
+    summary: training.summary,
+    sessions: training.sessions.map((s) => ({
+      key: s.key,
+      title: s.title,
+      modality: s.content.modality,
+      priority: s.priority,
+      weeklyFrequency: s.weeklyFrequency,
+      estimatedMinutes: s.estimatedMinutes,
+      estimatedRpe: s.estimatedRpe,
+      intense: isIntense(s),
+      details: sessionLines(s).slice(0, 20),
+    })),
+  };
+}
+
+export function nutritionDigestOf(
   nutrition: NutritionPlanStructure,
-): CoordinatorInput {
+): CoordinatorInput['nutrition'] {
   const targets = (t: NutritionPlanStructure['trainingDay']) => ({
     kcalMin: t.energyKcal.min,
     kcalMax: t.energyKcal.max,
@@ -156,27 +171,22 @@ export function coordinatorInputOf(
     carbsG: t.carbsG,
   });
   return {
+    strategy: nutrition.strategy,
+    summary: nutrition.summary,
+    trainingDay: targets(nutrition.trainingDay),
+    restDay: targets(nutrition.restDay),
+    meals: nutrition.meals.length,
+  };
+}
+
+export function coordinatorInputOf(
+  strategy: CoordinatorInput['strategy'],
+  training: TrainingPlanStructure,
+  nutrition: NutritionPlanStructure,
+): CoordinatorInput {
+  return {
     strategy,
-    training: {
-      summary: training.summary,
-      sessions: training.sessions.map((s) => ({
-        key: s.key,
-        title: s.title,
-        modality: s.content.modality,
-        priority: s.priority,
-        weeklyFrequency: s.weeklyFrequency,
-        estimatedMinutes: s.estimatedMinutes,
-        estimatedRpe: s.estimatedRpe,
-        intense: isIntense(s),
-        details: sessionLines(s).slice(0, 20),
-      })),
-    },
-    nutrition: {
-      strategy: nutrition.strategy,
-      summary: nutrition.summary,
-      trainingDay: targets(nutrition.trainingDay),
-      restDay: targets(nutrition.restDay),
-      meals: nutrition.meals.length,
-    },
+    training: trainingDigestOf(training),
+    nutrition: nutritionDigestOf(nutrition),
   };
 }

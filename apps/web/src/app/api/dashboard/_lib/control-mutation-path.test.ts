@@ -7,6 +7,8 @@ const ID = '11111111-1111-4111-8111-111111111111';
 describe('allowlist de mutações do Control Center', () => {
   it.each([
     'ai/knowledge/review',
+    'ai/knowledge/research/topic',
+    'ai/knowledge/research/review',
     'ai/taco/import',
     `ai/knowledge/${ID}/retry`,
     `ai/knowledge/${ID}/archive`,

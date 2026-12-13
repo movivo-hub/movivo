@@ -12,6 +12,7 @@ import {
   sessionExecutions,
   users,
 } from '../../core/database/schema';
+import { HealthConsentService } from '../../core/database/health-consent.service';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { PublishedPolicies } from '../coaching/policy/published-policies';
 import { signalOf } from '../coaching/safety/sentinel-rules';
@@ -31,6 +32,7 @@ import {
   validateAnswers,
   type CheckInSignals,
 } from './questions';
+import { PainFollowUp } from './pain-follow-up';
 
 const EXPIRES_IN_DAYS = 5;
 const DEFAULT_LOW_ADHERENCE = 0.6;
@@ -52,6 +54,8 @@ export class CheckInService {
     private readonly policies: PublishedPolicies,
     private readonly methodology: PublishedMethodologyReader,
     private readonly memory: StudentMemoryService,
+    private readonly painFollowUp: PainFollowUp,
+    private readonly healthConsent: HealthConsentService,
   ) {}
 
   async open(userId: string, now: Date = new Date()): Promise<CurrentCheckIn> {
@@ -146,15 +150,20 @@ export class CheckInService {
         },
         'DAILY',
       );
-      if (answers.pain === true) {
+      const strongPain = Object.keys(answers).some((key) => key.startsWith('pain_level_'))
+        ? await this.painFollowUp.apply(tx, userId, answers, today)
+        : [];
+      if (answers.pain === true || strongPain.length > 0) {
         const where = typeof answers.pain_where === 'string' ? ` (${answers.pain_where})` : '';
+        const followed =
+          strongPain.length > 0 ? `; dor forte acompanhada em: ${strongPain.join(', ')}` : '';
         await this.safety.raiseIn(
           tx,
           userId,
           [
             signalOf(
               'PERSISTENT_PAIN',
-              `no check-in o aluno relatou dor ou desconforto${where}`,
+              `no check-in o aluno relatou dor ou desconforto${where}${followed}`,
               params,
             ),
           ],
@@ -192,6 +201,7 @@ export class CheckInService {
       (adherenceDoc?.parameters.intervention as Record<string, unknown> | undefined)
         ?.lowAdherenceRate ?? DEFAULT_LOW_ADHERENCE,
     );
+    const healthAllowed = await this.healthConsent.hasActiveForUser(userId);
     return this.db.runAsUser(userId, 'USER', async (tx) => {
       const [user] = await tx
         .select({ timezone: users.timezone })
@@ -263,6 +273,7 @@ export class CheckInService {
                 86_400_000,
             )
           : null,
+        painRegions: healthAllowed ? await this.painFollowUp.regions(tx, userId) : [],
       };
     });
   }

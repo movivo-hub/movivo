@@ -74,6 +74,7 @@ describe('SystemScriptsService.list', () => {
     expect(byKind('CRON').map((script) => script.id)).toEqual([
       'training-daily-scan',
       'plan-rollover-scan',
+      'knowledge-research-weekly',
       'race-scan',
       'specialist-follow-up-scan',
       'meal-routine-scan',

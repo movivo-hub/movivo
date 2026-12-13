@@ -19,6 +19,8 @@ const STATIC_MUTATIONS = new Set([
   'ai/forbidden-topics/approve',
   'ai/forbidden-topics/retire',
   'ai/knowledge/review',
+  'ai/knowledge/research/topic',
+  'ai/knowledge/research/review',
   'ai/taco/import',
   'ai/taco/foods',
   'integration/whatsapp/instance',

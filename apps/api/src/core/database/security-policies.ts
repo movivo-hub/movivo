@@ -149,6 +149,7 @@ const TENANT_TABLES: ReadonlyArray<TenantTable> = [
   { table: 'exception_cases', column: 'user_id', professional: 'write' },
   { table: 'domain_events', column: 'user_id' },
   { table: 'model_runs', column: 'user_id', professional: 'read' },
+  { table: 'protocol_guidances', column: 'user_id', professional: 'read' },
 ];
 
 const UID = `nullif(current_setting('app.current_user_id', true), '')`;

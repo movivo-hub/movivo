@@ -187,5 +187,6 @@ export const healthRecordPayloadSchema = z.object({
   movementTags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   guidance: z.string().trim().max(500).optional(),
   onDate: z.iso.date().optional(),
+  followUp: z.object({ intensity: z.int().min(0).max(10), on: z.iso.date() }).optional(),
 });
 export type HealthRecordPayload = z.infer<typeof healthRecordPayloadSchema>;

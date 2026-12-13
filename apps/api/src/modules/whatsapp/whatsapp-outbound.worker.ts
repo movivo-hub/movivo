@@ -150,6 +150,15 @@ export class WhatsappOutboundWorker implements OnModuleInit {
       await this.redis.set(key, '1', 'EX', SENT_MARKER_TTL_SECONDS);
       await this.recordOutbound(userId, `[PDF] ${withoutEmDash(document.caption)}`, type);
     }
+    if (job.data.closingText?.trim()) {
+      await this.sendBubbles(
+        withoutEmDash(job.data.closingText),
+        phone,
+        { type },
+        alreadyRecorded ? undefined : userId,
+        (part) => partKey(`c${part}`),
+      );
+    }
     await this.redis.set(markerKey, '1', 'EX', SENT_MARKER_TTL_SECONDS);
     return { status: 'SENT' };
   }

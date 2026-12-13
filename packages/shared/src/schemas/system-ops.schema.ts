@@ -142,6 +142,7 @@ export const QUEUE_LABELS: Record<string, string> = {
   'medical-exam': 'Leitura de exames',
   'wearable-sync': 'Sincronização de relógios',
   'knowledge-processing': 'Base de conhecimento',
+  'knowledge-research': 'Pesquisa de evidências científicas',
   sanity: 'Verificação de saúde',
   'dead-letter': 'Falhas definitivas (dead letter)',
 };

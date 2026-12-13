@@ -1,5 +1,7 @@
 import type { CheckInAnswers, CheckInQuestion } from '@movivo/shared';
 
+import { painLevelKey, painLevelQuestion, type PainFollowUpRegion } from './pain-follow-up';
+
 export interface CheckInSignals {
   adherenceRate: number | null;
   lowAdherenceRate: number;
@@ -8,6 +10,7 @@ export interface CheckInSignals {
   foodLogDaysLast7: number;
   hasNutritionPlan: boolean;
   daysSinceWeight: number | null;
+  painRegions?: readonly PainFollowUpRegion[];
 }
 
 const MAX_QUESTIONS = 12;
@@ -116,6 +119,9 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
     },
   ];
 
+  const painRegions = signals.painRegions ?? [];
+  questions.push(...painRegions.map(painLevelQuestion));
+
   if (signals.adherenceRate !== null && signals.adherenceRate < signals.lowAdherenceRate) {
     questions.push({
       key: 'barrier',
@@ -189,6 +195,7 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
   const priority = [
     'pain',
     'pain_where',
+    ...painRegions.map((pain) => painLevelKey(pain.region)),
     'weight_kg',
     'energy',
     'sleep',

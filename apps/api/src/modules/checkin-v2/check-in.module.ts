@@ -10,6 +10,7 @@ import { CheckInController } from './check-in.controller';
 import { CheckInScheduler } from './check-in.scheduler';
 import { CheckInService } from './check-in.service';
 import { EvolutionService } from './evolution.service';
+import { PainFollowUp } from './pain-follow-up';
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { EvolutionService } from './evolution.service';
     TrainingModule,
   ],
   controllers: [CheckInController],
-  providers: [CheckInService, CheckInScheduler, EvolutionService],
+  providers: [CheckInService, CheckInScheduler, EvolutionService, PainFollowUp],
   exports: [CheckInService, EvolutionService],
 })
 export class CheckInModule {}

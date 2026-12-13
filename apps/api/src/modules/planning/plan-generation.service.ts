@@ -86,7 +86,14 @@ import { hybridTask, type HybridInput } from './tasks/hybrid';
 import { trainingPreferencesTask } from './tasks/training-preferences';
 import { EQUIPMENT_STYLE_KEY, MUSCLE_PREFERENCE_PREFIX, preferenceViolations } from './inputs';
 import { hyroxTask } from './tasks/hyrox';
-import { coordinatorInputOf, coordinatorTask, type CoordinatorOutput } from './tasks/coordinator';
+import {
+  coordinatorInputOf,
+  coordinatorTask,
+  nutritionDigestOf,
+  trainingDigestOf,
+  type CoordinatorOutput,
+} from './tasks/coordinator';
+import { guidanceNote, ProtocolGuidanceService } from './protocol-guidance.service';
 import { FoodCandidatesService } from '../nutrition/food-candidates.service';
 import {
   finalizeNutrition,
@@ -227,6 +234,7 @@ export class PlanGenerationService {
     private readonly delivery: PlanDelivery,
     private readonly outbox: OutboxRelay,
     private readonly physique: PhysiqueAssessmentService,
+    private readonly guidance: ProtocolGuidanceService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(PlanGenerationService.name);
@@ -608,6 +616,11 @@ export class PlanGenerationService {
           advisories: replanned?.advisories ?? [],
         };
         const modalityFocus = replanned?.modalityFocus ?? strategy.modalityFocus;
+        const digest = {
+          title: strategy.title,
+          energyStrategy: strategy.energyStrategy,
+          modalityFocus: strategy.modalityFocus,
+        };
 
         const proposed =
           domain === 'TRAINING'
@@ -624,7 +637,25 @@ export class PlanGenerationService {
                   ),
                 today,
                 instruction,
-              ).then((built) => this.db.runAsSystem((tx) => this.proposeTraining(tx, ctx, built)))
+              ).then(async (built) => {
+                const guidance = await this.guidance.compose(userId, {
+                  strategy: digest,
+                  training: trainingDigestOf(built.structure),
+                });
+                return this.db.runAsSystem(async (tx) => {
+                  const draft = await this.proposeTraining(
+                    tx,
+                    guidance ? { ...ctx, notes: [guidanceNote(guidance)] } : ctx,
+                    built,
+                  );
+                  if (guidance) {
+                    await this.guidance.save(tx, userId, guidance, {
+                      trainingPlanId: draft.planId,
+                    });
+                  }
+                  return draft;
+                });
+              })
             : await this.buildNutrition(
                 view,
                 userId,
@@ -634,7 +665,25 @@ export class PlanGenerationService {
                   enduranceFocus: strategy.modalityFocus[0] !== 'STRENGTH',
                 },
                 instruction,
-              ).then((built) => this.db.runAsSystem((tx) => this.proposeNutrition(tx, ctx, built)));
+              ).then(async (built) => {
+                const guidance = await this.guidance.compose(userId, {
+                  strategy: digest,
+                  nutrition: nutritionDigestOf(built.structure),
+                });
+                return this.db.runAsSystem(async (tx) => {
+                  const draft = await this.proposeNutrition(
+                    tx,
+                    guidance ? { ...ctx, notes: [guidanceNote(guidance)] } : ctx,
+                    built,
+                  );
+                  if (guidance) {
+                    await this.guidance.save(tx, userId, guidance, {
+                      nutritionPlanId: draft.planId,
+                    });
+                  }
+                  return draft;
+                });
+              });
         return this.finishAdjust(userId, domain, proposed);
       },
       { domain, sourceCaseId: options.sourceCaseId },
@@ -921,6 +970,20 @@ export class PlanGenerationService {
       }
     }
 
+    const guidance = await this.guidance.compose(
+      userId,
+      coordinatorInputOf(
+        {
+          title: strategy.strategy.title,
+          energyStrategy: strategy.strategy.energyStrategy,
+          modalityFocus: strategy.strategy.modalityFocus,
+        },
+        training.structure,
+        nutrition.structure,
+      ),
+    );
+    if (guidance) notes.unshift(guidanceNote(guidance));
+
     const ctx: DraftContext = {
       userId,
       goalId,
@@ -933,6 +996,12 @@ export class PlanGenerationService {
     const published = await this.db.runAsSystem(async (tx) => {
       const trainingDraft = await this.proposeTraining(tx, ctx, training);
       const nutritionDraft = await this.proposeNutrition(tx, ctx, nutrition);
+      if (guidance) {
+        await this.guidance.save(tx, userId, guidance, {
+          trainingPlanId: trainingDraft.planId,
+          nutritionPlanId: nutritionDraft.planId,
+        });
+      }
       return {
         trainingPlanId: trainingDraft.planId,
         nutritionPlanId: nutritionDraft.planId,

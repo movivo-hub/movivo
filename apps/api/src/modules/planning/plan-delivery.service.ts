@@ -12,6 +12,7 @@ import {
   type WhatsappOutboundJob,
 } from '../jobs/whatsapp-outbound.contract';
 import { PlanViewService } from './plan-view.service';
+import { ProtocolGuidanceService } from './protocol-guidance.service';
 import { nutritionPlanPdf, protocolPdfFileName, trainingPlanPdf } from './protocol-pdf';
 
 export function protocolsReadyBubbles(firstName: string | null): string[] {
@@ -68,6 +69,7 @@ export class PlanDelivery implements OnModuleInit {
     private readonly queues: QueueManager,
     private readonly plans: PlanViewService,
     private readonly planDocuments: PlanDocumentRegistry,
+    private readonly guidance: ProtocolGuidanceService,
   ) {}
 
   onModuleInit(): void {
@@ -138,7 +140,7 @@ export class PlanDelivery implements OnModuleInit {
       ),
       documents: [protocolUpdatedDocument(domain)],
     };
-    await this.queues.enqueue(QUEUE.whatsappOutbound, 'plan-updated', job, { jobId: dedupeId });
+    await this.enqueueWithGuidance(userId, 'plan-updated', job);
     return true;
   }
 
@@ -151,8 +153,23 @@ export class PlanDelivery implements OnModuleInit {
       text: protocolsReadyBubbles(await this.firstName(userId)).join(WHATSAPP_BUBBLE_SEPARATOR),
       documents: PROTOCOLS_READY_DOCUMENTS,
     };
-    await this.queues.enqueue(QUEUE.whatsappOutbound, 'plan-ready', job, { jobId: dedupeId });
+    await this.enqueueWithGuidance(userId, 'plan-ready', job);
     return true;
+  }
+
+  private async enqueueWithGuidance(
+    userId: string,
+    name: string,
+    job: WhatsappOutboundJob,
+  ): Promise<void> {
+    const pending = await this.guidance.pendingFor(userId);
+    await this.queues.enqueue(
+      QUEUE.whatsappOutbound,
+      name,
+      pending ? { ...job, closingText: pending.message } : job,
+      { jobId: job.dedupeId },
+    );
+    if (pending) await this.guidance.markSent(pending.id);
   }
 
   private async hadPreviousPlan(userId: string, domain: 'TRAINING' | 'NUTRITION') {

@@ -89,6 +89,19 @@ export const CRON_SCRIPTS: readonly CronScript[] = [
     resultLabels: { eligible: 'elegíveis', scheduled: 'sessões agendadas' },
   },
   {
+    id: 'knowledge-research-weekly',
+    kind: 'CRON',
+    name: 'Agente de pesquisa: evidências para a base',
+    description:
+      'Pega os temas que faltaram na base quando os agentes explicaram um protocolo ao aluno, busca no PubMed revisões, consensos e diretrizes dos últimos 10 anos e deixa os artigos resumidos em Base de Conhecimento, aba Pesquisa, para aprovação. Nada entra na base sem aprovação.',
+    queue: QUEUE.knowledgeResearch,
+    schedulerId: 'knowledge-research-weekly',
+    cron: '0 9 * * 1 (America/Sao_Paulo)',
+    schedule: 'Toda segunda às 09:00',
+    runEffect: 'Pesquisa agora até 3 temas em aberto. Artigos já sugeridos não se repetem.',
+    resultLabels: { suggestions: 'artigos sugeridos' },
+  },
+  {
     id: 'race-scan',
     kind: 'CRON',
     name: 'Provas: testes de suplementação, calibração e meta realista',
