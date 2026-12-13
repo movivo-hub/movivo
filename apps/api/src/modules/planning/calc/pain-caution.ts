@@ -3,11 +3,12 @@ import type {
   ContraindicationTag,
 } from '../../catalog/exercises/exercise-catalog';
 import type { StateView } from '../state-view';
-import { nameMatches, namePhrases } from './exercise-names';
+import { nameExceptions, nameMatches, nameMatchesLoosely, namePhrases } from './exercise-names';
 
 export interface PainCaution {
   triggers: string[][];
   reintroduce: string[][];
+  exceptions: string[][];
 }
 
 const REGION_LABEL: Partial<Record<ContraindicationTag, string>> = {
@@ -48,14 +49,19 @@ export function painCautionTags(view: StateView): Map<ContraindicationTag, PainC
       ...namePhrases(triggerOf(record.summary)),
       ...namePhrases(record.guidance ?? ''),
     ];
+    const exceptions = [
+      ...nameExceptions(triggerOf(record.summary)),
+      ...nameExceptions(record.guidance ?? ''),
+    ];
     const calm =
       record.followUp !== undefined && record.followUp.intensity <= REINTRODUCTION_MAX_PAIN;
     for (const tag of (record.movementTags ?? []) as ContraindicationTag[]) {
       if (restricted.has(tag)) continue;
-      const current = out.get(tag) ?? { triggers: [], reintroduce: [] };
+      const current = out.get(tag) ?? { triggers: [], reintroduce: [], exceptions: [] };
       out.set(tag, {
         triggers: calm ? current.triggers : [...current.triggers, ...phrases],
         reintroduce: calm ? [...current.reintroduce, ...phrases] : current.reintroduce,
+        exceptions: [...current.exceptions, ...exceptions],
       });
     }
   }
@@ -66,7 +72,11 @@ export function painTriggered(
   exercise: Pick<CatalogExercise, 'name'>,
   caution: ReadonlyMap<ContraindicationTag, PainCaution>,
 ): boolean {
-  return [...caution.values()].some((pain) => nameMatches(exercise.name, pain.triggers));
+  return [...caution.values()].some(
+    (pain) =>
+      nameMatches(exercise.name, pain.triggers) &&
+      !nameMatchesLoosely(exercise.name, pain.exceptions),
+  );
 }
 
 export function painCautionOf(

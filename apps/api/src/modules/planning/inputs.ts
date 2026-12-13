@@ -31,7 +31,12 @@ import {
 import { riegel } from '../races/feasibility';
 import { bodyIndicators } from './calc/body';
 import { CARDIO_PROFILE, cardioPrescription } from './calc/cardio';
-import { nameMatches, namePhrases } from './calc/exercise-names';
+import {
+  nameExceptions,
+  nameMatches,
+  nameMatchesLoosely,
+  namePhrases,
+} from './calc/exercise-names';
 import {
   painCautionOf,
   painCautionTags,
@@ -291,7 +296,12 @@ export function dislikedFromNotes(
     .join('; ');
   if (!note) return new Set();
   const phrases = namePhrases(note);
-  return new Set(catalog.filter((e) => nameMatches(e.name, phrases)).map((e) => e.id));
+  const exceptions = nameExceptions(note);
+  return new Set(
+    catalog
+      .filter((e) => nameMatches(e.name, phrases) && !nameMatchesLoosely(e.name, exceptions))
+      .map((e) => e.id),
+  );
 }
 
 export const MUSCLE_PREFERENCE_PREFIX = 'muscle:';
@@ -461,6 +471,12 @@ export function selectStrengthCandidates(
   }));
   const ids = new Set(candidates.map((c) => c.id));
   return { candidates, preferredExerciseIds: [...liked].filter((id) => ids.has(id)) };
+}
+
+export function teamExerciseChoices(
+  catalog: readonly CatalogExercise[] = EXERCISE_CATALOG,
+): CatalogExercise[] {
+  return catalog.filter((e) => e.pattern !== 'CARDIO' || CARDIO_PROFILE[e.id] !== undefined);
 }
 
 export function selectCardioCandidates(

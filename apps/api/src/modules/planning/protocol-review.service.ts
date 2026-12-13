@@ -30,6 +30,8 @@ import {
   paceReferenceContextOf,
   planCheckContextOf,
   scheduleContextOf,
+  selectCardioCandidates,
+  teamExerciseChoices,
   viableStrengthExercises,
   withCatalogNames,
 } from './inputs';
@@ -66,8 +68,8 @@ export function protocolKindOf(action: PublishPlanAction): 'TRAINING' | 'NUTRITI
 }
 
 export type ValidatedProtocol =
-  | { kind: 'TRAINING'; structure: TrainingPlanStructure }
-  | { kind: 'NUTRITION'; structure: NutritionPlanStructure };
+  | { kind: 'TRAINING'; structure: TrainingPlanStructure; advisories?: string[] }
+  | { kind: 'NUTRITION'; structure: NutritionPlanStructure; advisories?: string[] };
 
 @Injectable()
 export class ProtocolReviewService {
@@ -213,9 +215,7 @@ export class ProtocolReviewService {
           reason: d.reason,
         })),
       },
-      exerciseOptions: exerciseOptionsOf(
-        viableStrengthExercises(view, levelOf(view, 'STRENGTH'), this.catalog.getAll()),
-      ),
+      exerciseOptions: exerciseOptionsOf(teamExerciseChoices(this.catalog.getAll())),
     };
   }
 
@@ -259,8 +259,10 @@ export class ProtocolReviewService {
       ];
       rejectIfAny(violations);
       const catalog = this.catalog.getAll();
+      const advisories = violations.filter((v) => !isBlocking(v)).map((v) => v.message);
       return {
         kind: 'TRAINING',
+        ...(advisories.length > 0 ? { advisories } : {}),
         structure: withPaceReferences(
           {
             ...request.structure,
@@ -273,10 +275,9 @@ export class ProtocolReviewService {
 
     const doc = await this.methodology.publishedOf('NUTRITION');
     if (!doc) throw new ConflictException('A metodologia de nutrição não está publicada.');
-    const original = plan.structure as NutritionPlanStructure;
     const strategy = await this.strategyOf(userId, plan.goalId);
     const base = nutritionInputOf(view, doc.parameters, {
-      strategy: original.strategy,
+      strategy: request.structure.strategy,
       sessions: await this.db.runAsSystem((tx) => latestTrainingSessions(tx, userId)),
       enduranceFocus: (strategy?.modalityFocus[0] ?? 'STRENGTH') !== 'STRENGTH',
     });
@@ -337,24 +338,34 @@ export class ProtocolReviewService {
   }
 
   private strengthViolations(structure: TrainingPlanStructure, view: StateView): Violation[] {
-    const viable = new Map(
-      viableStrengthExercises(view, levelOf(view, 'STRENGTH'), this.catalog.getAll()).map((e) => [
-        e.id,
-        e,
-      ]),
-    );
+    const level = levelOf(view, 'STRENGTH');
+    const catalog = this.catalog.getAll();
+    const automatic = new Set([
+      ...viableStrengthExercises(view, level, catalog).map((e) => e.id),
+      ...selectCardioCandidates(view, level, catalog).map((e) => e.id),
+    ]);
+    const choices = new Map(teamExerciseChoices(catalog).map((e) => [e.id, e]));
     const violations: Violation[] = [];
     structure.sessions.forEach((session, si) => {
       if (session.content.modality !== 'STRENGTH') return;
       session.content.exercises.forEach((exercise, ei) => {
         const path = `sessions.${si}.content.exercises.${ei}`;
-        const found = viable.get(exercise.exerciseId);
+        const found = choices.get(exercise.exerciseId);
         if (!found) {
           violations.push({
             path: `${path}.exerciseId`,
-            message: `"${exercise.name}" não está entre os exercícios seguros e viáveis para este aluno (local, nível, restrições ou rejeição)`,
+            message: `"${exercise.name}" não existe no catálogo de exercícios`,
           });
-        } else if ((found.measurement ?? 'REPS') === 'DURATION' && exercise.reps) {
+          return;
+        }
+        if (!automatic.has(found.id)) {
+          violations.push({
+            path: `${path}.exerciseId`,
+            message: `"${found.name}" está fora da lista automática do aluno (local, nível, restrições ou rejeição) e foi mantido por escolha da equipe`,
+            severity: 'ADVISORY',
+          });
+        }
+        if ((found.measurement ?? 'REPS') === 'DURATION' && exercise.reps) {
           violations.push({
             path: `${path}.reps`,
             message: `"${found.name}" é prescrito por tempo`,

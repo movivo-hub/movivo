@@ -38,6 +38,14 @@ describe('exercícios que o aluno prefere evitar (nota da anamnese)', () => {
     expect(names(ids).every((n) => /Smith/.test(n ?? ''))).toBe(true);
   });
 
+  it('"agachamento, menos o smith" exclui agachamentos e mantém o smith', () => {
+    const excluded = names(
+      dislikedFromNotes(viewWithNote('Prefere evitar: agachamento, menos o smith.')),
+    );
+    expect(excluded.some((n) => /^Agachamento/.test(n ?? ''))).toBe(true);
+    expect(excluded.some((n) => /Smith/.test(n ?? ''))).toBe(false);
+  });
+
   it('sem nota, nada excluído', () => {
     expect(dislikedFromNotes(parseStateView({})).size).toBe(0);
   });
@@ -103,6 +111,20 @@ describe('dor da anamnese: o exercício fica, com cautela; sai só o que o aluno
     expect(
       names.filter((n) => /^(Leg Press|Agachamento Hack|Agachamento Búlgaro)/.test(n)),
     ).toEqual([]);
+  });
+
+  it('condromalácia com exceção: o leg press horizontal que a aluna liberou fica, o 45 e o hack saem', () => {
+    const view = painView(
+      'KNEE',
+      'Dor 7/10; tendência IMPROVING; piora com: Quando a amplitude tá mt alta... ou repetições com carga mt alta e mais de 12reps, leg press e hack dão mt dor tbm, menos o leg horiontal',
+      [],
+      'Corrida, leg press e agachamentos mt intensos, hack tbm, mas nada mt restritivo, búlgaro tbm',
+    );
+    const ids = viable(view).map((e) => e.id);
+    expect(ids).toContain('leg_press_horizontal_maquina');
+    expect(ids).not.toContain('leg_press_45_maquina');
+    expect(ids).not.toContain('agachamento_hack_maquina');
+    expect(painCautionTags(view).get('KNEE')?.exceptions).toEqual([['leg', 'horiontal']]);
   });
 
   it('cirurgia ou lesão registrada na região continua tirando os exercícios dela', () => {
