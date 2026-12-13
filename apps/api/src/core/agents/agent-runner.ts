@@ -6,6 +6,7 @@ import type { PersonaKey } from '@movivo/shared';
 
 import type {
   GatewayMessage,
+  GatewayRequest,
   MessagePart,
   ModelVendor,
   ReasoningEffort,
@@ -13,6 +14,7 @@ import type {
 } from '../ai/ai.types';
 import { ModelGateway } from '../ai/model-gateway';
 import type { ScrubUser } from '../ai/pii-scrubber';
+import { withReasoning } from '../ai/reasoning';
 import type { AgentContextSources, MethodologyContext } from './agent-context';
 import {
   PublishedAgentProfiles,
@@ -51,6 +53,12 @@ export interface PinnedModel {
   reasoningEffort?: ReasoningEffort;
   maxOutputTokens?: number;
   timeoutMs?: number;
+}
+
+type Routing = Pick<GatewayRequest, 'routeOverride' | 'routeOverrides'>;
+
+function taskRoute<I, O>(task: AgentTask<I, O>, route: TierRoute): TierRoute {
+  return task.reasoningEffort ? withReasoning(route, task.reasoningEffort) : route;
 }
 
 export class AgentTaskError extends Error {
@@ -174,7 +182,7 @@ export class AgentRunner {
     let violations: Violation[] = [];
     let rejectedOutput: string | null = null;
 
-    const attempt = async (route?: TierRoute): Promise<AgentRunResult<O> | null> => {
+    const attempt = async (routing: Routing): Promise<AgentRunResult<O> | null> => {
       const conversation = [...messages];
       let previous: string | null = null;
       for (let round = 0; round <= task.maxCorrectionRounds; round += 1) {
@@ -187,12 +195,12 @@ export class AgentRunner {
           system,
           messages: conversation,
           json: true,
-          routeOverride: route,
+          ...routing,
         });
         modelRunIds.push(result.modelRunId);
         costBrl += result.costBrl;
 
-        const found = await this.validate(
+        const { output, found } = await this.validate(
           task,
           input,
           result.text,
@@ -217,7 +225,7 @@ export class AgentRunner {
             'saída do agente reprovada pelos validadores',
           );
         }
-        if (violations.length === 0) {
+        if (violations.length === 0 && output !== undefined) {
           if (advisories.length > 0) {
             this.logger?.info(
               {
@@ -231,7 +239,7 @@ export class AgentRunner {
             );
           }
           return {
-            output: task.output.parse(parseOutput(task, result.text)),
+            output,
             modelRunIds,
             correctionRounds: round,
             stateVersion: state.version,
@@ -252,17 +260,25 @@ export class AgentRunner {
     const fixedRoute =
       options.routeOverride ??
       (options.pinnedModel ? await this.pinnedRoute(task.tier, options.pinnedModel) : undefined);
-    const first = await attempt(fixedRoute);
+    const first = await attempt(
+      fixedRoute ? { routeOverride: fixedRoute } : await this.primaryRouting(task),
+    );
     if (first) return first;
     if (!fixedRoute) {
       const routes = await this.gateway.routesFor(task.tier);
       const primary = routes[0]?.vendor;
       for (const fallback of routes.slice(1).filter((route) => route.vendor !== primary)) {
-        const next = await attempt(fallback).catch(() => null);
+        const next = await attempt({ routeOverride: taskRoute(task, fallback) }).catch(() => null);
         if (next) return next;
       }
     }
     throw new AgentTaskError(task.id, violations, modelRunIds, rejectedOutput);
+  }
+
+  private async primaryRouting<I, O>(task: AgentTask<I, O>): Promise<Routing> {
+    if (!task.reasoningEffort) return {};
+    const routes = await this.gateway.routesFor(task.tier);
+    return { routeOverrides: routes.map((route) => taskRoute(task, route)) };
   }
 
   private async pinnedRoute(
@@ -293,19 +309,21 @@ export class AgentRunner {
     text: string,
     state: Record<string, unknown>,
     methodology: NonNullable<MethodologyContext['parameters']>,
-  ): Promise<Violation[]> {
+  ): Promise<{ output?: O; found: Violation[] }> {
     let raw: unknown;
     try {
       raw = parseOutput(task, text);
     } catch {
-      return [{ path: '(raiz)', message: 'a resposta não é um JSON válido' }];
+      return { found: [{ path: '(raiz)', message: 'a resposta não é um JSON válido' }] };
     }
     const parsed = task.output.safeParse(raw);
-    if (!parsed.success) return zodViolations(parsed.error);
+    if (!parsed.success) return { found: zodViolations(parsed.error) };
+    const context = { state, methodology };
+    const output = task.repair ? task.repair(input, parsed.data, context) : parsed.data;
     const found: Violation[] = [];
     for (const validator of task.validators) {
-      found.push(...(await validator(input, parsed.data, { state, methodology })));
+      found.push(...(await validator(input, output, context)));
     }
-    return found;
+    return { output, found };
   }
 }

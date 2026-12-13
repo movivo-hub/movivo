@@ -4,7 +4,7 @@ import { z, type ZodType } from 'zod';
 
 import type { MethodologyDomain, MethodologyParameters } from '@movivo/shared';
 
-import type { ModelTier } from '../ai/ai.types';
+import type { ModelTier, ReasoningEffort } from '../ai/ai.types';
 
 export type { MethodologyDomain };
 
@@ -61,6 +61,8 @@ export type Validator<I, O> = (
   context: ValidationContext,
 ) => Violation[] | Promise<Violation[]>;
 
+export type OutputRepair<I, O> = (input: I, output: O, context: ValidationContext) => O;
+
 export interface AgentTask<I, O> {
   id: string;
   role: string;
@@ -71,6 +73,8 @@ export interface AgentTask<I, O> {
   input: ZodType<I>;
   output: ZodType<O>;
   validators: readonly Validator<I, O>[];
+  repair?: OutputRepair<I, O>;
+  reasoningEffort?: ReasoningEffort;
   maxCorrectionRounds: number;
   promptVersion: string;
 }

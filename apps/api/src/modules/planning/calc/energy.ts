@@ -145,6 +145,14 @@ export function weeklyLossPct(expenditureKcal: number, intakeKcal: number, weigh
   return ((deficit * 7) / KCAL_PER_KG / weightKg) * 100;
 }
 
+export function minIntakeForWeeklyLoss(
+  expenditureKcal: number,
+  weightKg: number,
+  maxWeeklyLossPct: number,
+): number {
+  return expenditureKcal - ((maxWeeklyLossPct / 100) * weightKg * KCAL_PER_KG) / 7;
+}
+
 export function macroKcal(targets: Pick<DailyTargets, 'proteinG' | 'carbsG' | 'fatG'>): number {
   return targets.proteinG * 4 + targets.carbsG * 4 + targets.fatG * 9;
 }

@@ -161,6 +161,7 @@ Regras:
 8. ${PROFESSIONAL_INSTRUCTION_RULE}
 9. ${STUDENT_TEXT_RULE} Vale para summary, fases e sessões.`,
   tier: 'REASONING',
+  reasoningEffort: 'high',
   methodology: ['HYBRID', 'RUNNING'],
   state: ['goals', 'availability', 'training', 'bodyComposition'],
   input: hybridInputSchema,

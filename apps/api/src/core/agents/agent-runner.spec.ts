@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import type { GatewayRequest, GatewayResult, TierRoute } from '../ai/ai.types';
+import { REASONING_LIMITS } from '../ai/reasoning';
 import type { ModelGateway } from '../ai/model-gateway';
 import type { TenantDatabase } from '../database/tenant-database.service';
 import type { AgentContextSources } from './agent-context';
@@ -375,6 +376,63 @@ describe('AgentRunner', () => {
     expect(correction).toContain('mais sessões que dias disponíveis');
     expect(correction).not.toContain('motivo fora do padrão');
     expect(result.advisories).toHaveLength(1);
+  });
+
+  it('o reparo do servidor corrige a saída antes dos validadores e é ela que volta', async () => {
+    const repaired = defineAgentTask({
+      ...task,
+      id: 'teste.reparo',
+      repair: (input, output) => ({
+        ...output,
+        sessoes: Math.min(output.sessoes, input.diasDisponiveis),
+      }),
+    });
+    const { gateway, requests } = gatewayReplying('{"sessoes":5,"motivo":"5 dias"}');
+    const result = await new AgentRunner(gateway).run(
+      repaired,
+      { diasDisponiveis: 3 },
+      { userId: null, sources },
+    );
+    expect(requests).toHaveLength(1);
+    expect(result.correctionRounds).toBe(0);
+    expect(result.output.sessoes).toBe(3);
+  });
+
+  it('com raciocínio, todas as rotas do tier pedem thinking, teto e timeout maiores', async () => {
+    const thinking = defineAgentTask({ ...task, id: 'teste.raciocinio', reasoningEffort: 'high' });
+    const { gateway, requests, routesFor } = gatewayReplying(
+      '{"sessoes":9,"motivo":"a"}',
+      '{"sessoes":8,"motivo":"b"}',
+      '{"sessoes":7,"motivo":"c"}',
+      '{"sessoes":3,"motivo":"3 dias livres"}',
+    );
+    const route = (vendor: TierRoute['vendor'], model: string): TierRoute => ({
+      vendor,
+      model,
+      maxOutputTokens: 1_000,
+      timeoutMs: 1_000,
+      temperature: 0.3,
+      vision: false,
+    });
+    routesFor.mockResolvedValue([
+      route('DEEPSEEK', 'deepseek-v4-pro'),
+      route('OPENAI', 'gpt-6.1-sol'),
+    ]);
+    const result = await new AgentRunner(gateway).run(
+      thinking,
+      { diasDisponiveis: 3 },
+      { userId: null, sources },
+    );
+    expect(result.output.sessoes).toBe(3);
+    const expected = {
+      reasoningEffort: 'high',
+      maxOutputTokens: REASONING_LIMITS.maxOutputTokens,
+      timeoutMs: REASONING_LIMITS.timeoutMs,
+    };
+    expect(requests[0]?.routeOverride).toBeUndefined();
+    expect(requests[0]?.routeOverrides).toHaveLength(2);
+    expect(requests[0]?.routeOverrides?.[0]).toMatchObject({ vendor: 'DEEPSEEK', ...expected });
+    expect(requests[3]?.routeOverride).toMatchObject({ vendor: 'OPENAI', ...expected });
   });
 
   it('sem severidade, a violação bloqueia', () => {
