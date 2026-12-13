@@ -863,7 +863,11 @@ export class ExceptionsService {
         action: 'exception.protocol_edit',
         entityType: 'exception_case',
         entityId: id,
-        changes: { planId: action.planId, kind: edited.kind },
+        changes: {
+          planId: action.planId,
+          kind: edited.kind,
+          ...(edited.advisories ? { advisories: edited.advisories } : {}),
+        },
       });
     });
     return this.protocols.view(row.userId, action, true, now);
@@ -1335,7 +1339,11 @@ export class ExceptionsService {
         action: 'protocol.amend',
         entityType: request.kind === 'TRAINING' ? 'training_plan' : 'nutrition_plan',
         entityId: result.planId,
-        changes: { previousPlanId: action.planId, kind: request.kind },
+        changes: {
+          previousPlanId: action.planId,
+          kind: request.kind,
+          ...(edited.advisories ? { advisories: edited.advisories } : {}),
+        },
       });
       return result;
     });
