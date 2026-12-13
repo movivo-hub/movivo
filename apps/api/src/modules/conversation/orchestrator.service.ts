@@ -10,6 +10,7 @@ import {
   type PersonaKey,
   type SafetySignal,
   type SafetySignalKind,
+  type StudentPreference,
   type Weekday,
 } from '@movivo/shared';
 
@@ -73,6 +74,8 @@ import {
 } from '../planning/inputs';
 import { fold, healthRecords } from '../planning/tasks/common';
 import { parseStateView } from '../planning/state-view';
+import { clockLabel } from '../nutrition/meal-timing';
+import { TRAINING_START_PREFERENCE } from '../student-state/follow-up-start';
 import { ObservationService } from '../student-state/observation.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { ScheduleService } from '../training/schedule.service';
@@ -89,6 +92,9 @@ import {
   swapScopeOf,
   type SwapScope,
 } from './swap-scope';
+import { MealTimingStore } from './meal-timing.store';
+import { withReplyTo } from './reply-context';
+import { isSlotOnlyChange, slotLabel } from './routine-change';
 import { dayLabel, resolveDay, resolveSession, type WeekSession } from './session-move';
 import {
   isShortAnswer,
@@ -181,6 +187,7 @@ export interface HandleInput {
   text: string;
   messageIds: readonly string[];
   correlationId: string;
+  replyTo?: string;
   now?: Date;
 }
 
@@ -234,6 +241,7 @@ export class ConversationOrchestrator {
     private readonly faq: FaqService,
     private readonly forbiddenTopics: ForbiddenTopicsService,
     private readonly guardrails: L1GuardrailService,
+    private readonly mealTiming: MealTimingStore,
     private readonly logger: PinoLogger,
     @Optional()
     @Inject(KnowledgeRetrievalService)
@@ -256,7 +264,7 @@ export class ConversationOrchestrator {
       input.userId,
       input.text,
       situation.topic,
-      this.sources(input.userId, now),
+      withReplyTo(this.sources(input.userId, now), input.replyTo),
       personaOf(identity?.biologicalSex),
       rest.intent ?? situation.situation.kind,
       { fallback: rest.reply ?? undefined, situation: situation.situation },
@@ -277,7 +285,7 @@ export class ConversationOrchestrator {
     if (input.messageIds.length > 0 && fresh.length === 0)
       return { status: 'DUPLICATE', reply: null };
 
-    const sources = this.sources(userId, now);
+    const sources = withReplyTo(this.sources(userId, now), input.replyTo);
     const stateRead = await this.state.read(userId, ALL_SLICES, now);
     const view = parseStateView(stateRead.slices as Record<string, unknown>);
     const identity = stateRead.slices.identity as
@@ -398,6 +406,18 @@ export class ConversationOrchestrator {
       }
       case 'SHORT_ON_TIME':
         return this.shortOnTime(userId, intent, today);
+      case 'START_DATE':
+        return this.startDate(userId, text, intent, today);
+      case 'MEAL_TIMING':
+        if (!intent.mealSlot || !intent.mealTime) {
+          return this.answer(userId, text, 'NUTRITION', sources, persona, intent.intent);
+        }
+        await this.mealTiming.postpone(userId, today, intent.mealSlot, intent.mealTime);
+        return {
+          status: 'INFORMED',
+          reply: msg.mealTimingMessage(intent.mealSlot, clockLabel(intent.mealTime)),
+          intent: intent.intent,
+        };
       case 'EXERCISE_SWAP':
         return this.exerciseSwap(userId, text, intent, view, today, now, sources, persona);
       case 'MEAL_SUGGESTION':
@@ -1261,6 +1281,21 @@ export class ConversationOrchestrator {
       const constraint = next?.constraint ?? current;
       if (!constraint) return this.answer(userId, text, 'TRAINING', sources, persona, intentLabel);
       const action = { type: 'RECORD_CONSTRAINT' as const, constraint };
+      if (routine.slot && isSlotOnlyChange(routine, view.availability)) {
+        const slot = slotLabel(routine.slot);
+        const kept = await this.executor.decideAndRun(
+          userId,
+          'conversation.change_slot',
+          proposalOf(
+            action,
+            `O aluno prefere treinar ${slot}.`,
+            'O protocolo e o calendário continuam iguais; só o período preferido fica registrado.',
+          ),
+          (tx) => this.commands.recordConstraint(tx, userId, action, today),
+        );
+        if (kept.verdict !== 'EXECUTE') return this.notExecuted(kept, intentLabel);
+        return { status: 'EXECUTED', reply: msg.slotPreferenceMessage(slot), intent: intentLabel };
+      }
       const addModality = routine.addModality
         ? {
             modality: routine.addModality.modality,
@@ -1934,6 +1969,36 @@ export class ConversationOrchestrator {
       }
     }
     return built;
+  }
+
+  private async startDate(
+    userId: string,
+    text: string,
+    intent: ClassifyOutput,
+    today: string,
+  ): Promise<HandleResult> {
+    const start = resolveDay(intent.moveTo ?? text, today);
+    if (!start) return { status: 'ASKED', reply: msg.ASK_START_DAY_MESSAGE, intent: intent.intent };
+    const day = dayLabel(start, today);
+    const preference: StudentPreference = {
+      ...TRAINING_START_PREFERENCE,
+      value: start,
+      strength: 'REQUIRED',
+      origin: 'DECLARED',
+      confidence: 100,
+    };
+    const recorded = await this.executor.decideAndRun(
+      userId,
+      'conversation.start_date',
+      proposalOf(
+        { type: 'RECORD_PREFERENCE', preference },
+        `O aluno disse que começa a treinar ${day}.`,
+        'A cobrança de treino começa nesse dia, sem mudar o calendário.',
+      ),
+      (tx) => this.commands.recordPreference(tx, userId, preference, ['whatsapp']),
+    );
+    if (recorded.verdict !== 'EXECUTE') return this.notExecuted(recorded, intent.intent);
+    return { status: 'EXECUTED', reply: msg.startDateMessage(day), intent: intent.intent };
   }
 
   private notExecuted(outcome: DecisionOutcome, intent: string): HandleResult {

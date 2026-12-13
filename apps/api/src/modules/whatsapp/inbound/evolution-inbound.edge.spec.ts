@@ -101,6 +101,57 @@ describe('EvolutionInboundEdge.normalize', () => {
     ]);
   });
 
+  it('resposta citando uma mensagem → replyTo com o texto citado', () => {
+    const quoted = { quotedMessage: { conversation: 'Qual horário fica melhor para treinar?' } };
+    const text = makeEdge().normalize(
+      upsert({ message: { extendedTextMessage: { text: 'De noite', contextInfo: quoted } } }),
+    );
+    expect(text).toEqual([
+      {
+        messageId: 'WA-MSG-1',
+        from: '+5541999998888',
+        text: 'De noite',
+        replyTo: 'Qual horário fica melhor para treinar?',
+      },
+    ]);
+    const audio = makeEdge().normalize(
+      upsert({
+        message: {
+          audioMessage: {
+            seconds: 3,
+            contextInfo: { quotedMessage: { extendedTextMessage: { text: 'Como foi o treino?' } } },
+          },
+        },
+      }),
+    );
+    expect(audio?.[0]?.replyTo).toBe('Como foi o treino?');
+    const photo = makeEdge().normalize(
+      upsert({
+        message: {
+          imageMessage: {
+            caption: 'esse aqui',
+            contextInfo: { quotedMessage: { imageMessage: { caption: 'x'.repeat(1500) } } },
+          },
+        },
+      }),
+    );
+    expect(photo?.[0]?.replyTo).toHaveLength(1000);
+  });
+
+  it('contexto da citação no nível do evento (formato da Evolution) também vale', () => {
+    const body = upsert({ message: { conversation: 'sim' } });
+    const out = makeEdge().normalize({
+      ...body,
+      data: { ...body.data, contextInfo: { quotedMessage: { conversation: 'Posso mover?' } } },
+    });
+    expect(out?.[0]?.replyTo).toBe('Posso mover?');
+    const empty = makeEdge().normalize({
+      ...body,
+      data: { ...body.data, contextInfo: { quotedMessage: { conversation: '\u0007' } } },
+    });
+    expect(empty?.[0]?.replyTo).toBeUndefined();
+  });
+
   it('toque em botão vira buttonId + texto do rótulo', () => {
     const out = makeEdge().normalize(
       upsert({
@@ -173,12 +224,13 @@ describe('EvolutionInboundEdge.normalize', () => {
     }
   });
 
-  it('foto e PDF (também com legenda) → referência de mídia, sem texto', () => {
+  it('foto com legenda → referência de mídia com a legenda como texto; PDF sem texto', () => {
     const photo = makeEdge().normalize(
-      upsert({ message: { imageMessage: { caption: 'meu exame', mimetype: 'image/png' } } }),
+      upsert({ message: { imageMessage: { caption: ' Almoço ', mimetype: 'image/png' } } }),
     );
-    expect(photo?.[0]).toMatchObject({ media: { mimetype: 'image/png' } });
-    expect(photo?.[0]?.text).toBeUndefined();
+    expect(photo?.[0]).toMatchObject({ text: 'Almoço', media: { mimetype: 'image/png' } });
+    const bare = makeEdge().normalize(upsert({ message: { imageMessage: { caption: '  ' } } }));
+    expect(bare?.[0]?.text).toBeUndefined();
     const pdf = makeEdge().normalize(
       upsert({
         message: {
@@ -251,7 +303,7 @@ describe('EvolutionInboundEdge.capture (espelho da aba Conversas)', () => {
     expect(JSON.parse(out?.mediaKey ?? '{}')).toMatchObject({ remoteJid: JID, id: 'WA-MSG-1' });
   });
 
-  it('imagem → legenda como texto e referência da mídia (no pipeline vira mídia, não texto)', () => {
+  it('imagem → legenda como texto e referência da mídia (no pipeline a legenda segue com a foto)', () => {
     const message = { imageMessage: { caption: ' meu agachamento ', mimetype: 'image/jpeg' } };
     expect(makeEdge().capture(upsert({ message }))).toMatchObject({
       kind: 'IMAGE',
@@ -259,7 +311,7 @@ describe('EvolutionInboundEdge.capture (espelho da aba Conversas)', () => {
       mimetype: 'image/jpeg',
     });
     const [normalized] = makeEdge().normalize(upsert({ message })) ?? [];
-    expect(normalized?.text).toBeUndefined();
+    expect(normalized?.text).toBe('meu agachamento');
     expect(normalized?.media?.mimetype).toBe('image/jpeg');
   });
 

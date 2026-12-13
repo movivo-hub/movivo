@@ -18,6 +18,7 @@ export const INTENTS = [
   'SESSION_MOVE',
   'SESSION_ADD',
   'ROUTINE_CHANGE',
+  'START_DATE',
   'RACE_PLANNING',
   'FUELING_FEEDBACK',
   'SHORT_ON_TIME',
@@ -28,6 +29,7 @@ export const INTENTS = [
   'FOOD_CORRECTION',
   'FOOD_QUERY',
   'WATER_LOG',
+  'MEAL_TIMING',
   'WORKOUT_REPORT',
   'PAIN_OR_SYMPTOM',
   'HUMAN_REVIEW',
@@ -65,6 +67,10 @@ export const classifyOutputSchema = z.object({
   mealAvoid: z.string().trim().max(80).nullish(),
   mealAvailable: z.string().trim().max(300).nullish(),
   waterMl: z.number().int().min(50).max(5_000).nullish(),
+  mealTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullish(),
   reports: z
     .array(
       z.object({
@@ -101,6 +107,9 @@ const classifyValidators: Validator<ClassifyInput, ClassifyOutput>[] = [
     if (output.intent === 'EXERCISE_SWAP' && !output.exerciseMention && !output.swapTarget) {
       violations.push({ path: 'exerciseMention', message: 'informe o exercício citado' });
     }
+    if (output.intent === 'MEAL_TIMING' && (!output.mealSlot || !output.mealTime)) {
+      violations.push({ path: 'mealTime', message: 'informe a refeição e o horário (HH:MM)' });
+    }
     return violations;
   },
 ];
@@ -115,6 +124,7 @@ Intenções:
 - SESSION_MOVE: quer fazer em OUTRO dia um treino da semana, ou trocar dois treinos de dia ("hoje quero fazer o treino B", "troca o treino de hoje pra sexta", "hoje vou treinar peito", "passa o de quinta pra terça", "hoje é superior, não posterior"). Preencha moveSession (o treino que muda, nas palavras dele) e moveTo (o dia para onde vai). Não é UNAVAILABILITY: ele não disse que não pode treinar, só quer mudar a ordem.
 - SESSION_ADD: quer treinar A MAIS nesta semana, além do que está marcado ("dá pra fazer mais um treino sábado?", "amanhã é descanso, mas queria treinar", "consegue gerar uma corrida amanhã cedo?", "quero fazer um treino extra hoje"). Preencha moveSession com o treino ou a atividade (nas palavras dele, senão nulo) e moveTo com o dia. Não é SESSION_MOVE: nenhum treino sai do lugar.
 - ROUTINE_CHANGE: quer mudar a rotina de treinos DE VEZ: incluir ou tirar um dia fixo, mudar quantos dias treina, o tempo máximo por treino, o período do dia ou incluir uma modalidade no plano ("queria incluir a sexta como quinto dia", "a partir de agora só consigo 3 vezes", "quero colocar corrida no meu plano", "dá pra deixar os treinos com no máximo 1 hora?"). Mudança só desta semana continua sendo UNAVAILABILITY ou SESSION_MOVE.
+- START_DATE: conta QUANDO vai começar a treinar ou a seguir o plano, sem pedir para mudar dias ou horários ("recebi ontem, vou começar a treinar só na segunda", "começo amanhã", "essa semana ainda não dá, começo segunda"). Preencha moveTo com o dia em que começa, nas palavras dele. Não é UNAVAILABILITY: ele não está dizendo em que dias da semana pode treinar.
 - RACE_PLANNING: quer se preparar para uma PROVA (corrida de rua, meia, maratona, trilha, HYROX, outra prova de resistência), mudar a data, a distância ou a meta de uma prova, desistir dela ou contar o tempo que fez numa prova ("quero correr a meia do Rio em junho", "me inscrevi numa 10 km dia 20", "quero fazer 5 km em 25 minutos", "desisti da maratona", "fiz a prova em 52 minutos"). Também a resposta a uma pergunta nossa sobre a prova (distância, data, largada, km por semana, peso). Dúvida geral sobre prova, sem ele querer fazer uma, continua TRAINING_QUESTION.
 - FUELING_FEEDBACK: conta como foi o TESTE DA SUPLEMENTAÇÃO da prova no treino (gel, carboidrato, cafeína, bicarbonato, beterraba, hidratação, estômago, peso antes e depois), inclusive respondendo à nossa pergunta sobre o teste ("o gel caiu bem", "tive enjoo com a cafeína", "pesei 70 antes e 68,8 depois").
 - SHORT_ON_TIME: tem pouco tempo hoje ("só tenho 20 minutos"). Preencha minutesAvailable.
@@ -125,6 +135,7 @@ Intenções:
 - FOOD_QUERY: só quer SABER as calorias ou os nutrientes de um alimento ou refeição, sem dizer que comeu ("quantas calorias tem uma manga?", "quanto de proteína tem 2 ovos?", "um pão de queijo tem quantas calorias?", "se eu comer um açaí de 300 ml, quanto dá?"). NÃO é registro: ele não comeu (ainda). Se a mensagem diz que comeu e também pergunta as calorias ("comi uma coxinha, quantas calorias tem?"), é FOOD_LOG (o registro já responde os números). Pergunta sobre como encaixar, se pode comer ou o que é melhor continua sendo NUTRITION_QUESTION.
 - FOOD_CORRECTION: corrige ou apaga um registro alimentar já feito ("na verdade foram 3 ovos", "esqueci de contar o café", "era arroz integral", "no café da manhã foram 2 pães, não 1", "apaga o registro do lanche", "não comi isso, desconsidera"). Vale para a refeição que a conversa mostra registrada OU para a que ele citar: preencha mealSlot com a refeição citada (senão nulo, e vale o último registro) e mealDay YESTERDAY se ele disser que é de ontem (senão nulo).
 - WATER_LOG: conta que bebeu água ("bebi 500 ml", "tomei uma garrafa de 1 litro de água"). Preencha waterMl em ml (copo ≈ 200 ml, garrafa pequena ≈ 500 ml, garrafa grande/squeeze ≈ 1000 ml se ele não disser o volume).
+- MEAL_TIMING: avisa que HOJE uma refeição vai ser em outro horário, sem contar o que comeu ("vou almoçar só lá pelas 17h", "hoje janto às 22h"). Preencha mealSlot e mealTime no formato HH:MM de 24 horas ("17h" = "17:00", "meio-dia e meia" = "12:30"). Se ele contar o que comeu, é FOOD_LOG.
 - WORKOUT_REPORT: conta como foi um treino ("treinei hoje, foi pesado").
 - PAIN_OR_SYMPTOM: dor, mal-estar, lesão, sintoma, remédio.
 - LIFE_EVENT: conta um acontecimento de vida difícil (luto, morte, doença ou internação de alguém próximo, término, demissão), mesmo que também diga que não vai treinar ("minha vó faleceu, hoje não treino"). Vem ANTES de UNAVAILABILITY: o momento pede acolhimento, não agenda.
@@ -142,7 +153,7 @@ Relatos do dia ("reports"): em QUALQUER intenção, registre o que a mensagem co
 
 Se houver dor, sintoma ou risco junto de outro assunto, PAIN_OR_SYMPTOM tem prioridade. Dados que a mensagem não traz ficam nulos; nunca invente. Dia da semana em português vira MON..SUN.
 
-Contexto da conversa: "conversation" traz as últimas mensagens (a do aluno agora é a última de "student"; "agoMinutes" diz há quanto tempo cada uma foi dita) e "memory" o que já se sabe dele. Mensagem curta e solta ("sim", "pode ser", "esse mesmo", "sexta", "o segundo") responde ao que o coach perguntou ou ofereceu por último: leia a mensagem NESSE contexto e classifique pelo assunto da conversa, não como OUT_OF_SCOPE ou GREETING. Dados que o aluno já deu antes na conversa (exercício, dia, refeição) valem para esta mensagem.`,
+Contexto da conversa: "conversation" traz as últimas mensagens (a do aluno agora é a última de "student"; "agoMinutes" diz há quanto tempo cada uma foi dita) e "memory" o que já se sabe dele. Mensagem curta e solta ("sim", "pode ser", "esse mesmo", "sexta", "o segundo") responde ao que o coach perguntou ou ofereceu por último: leia a mensagem NESSE contexto e classifique pelo assunto da conversa, não como OUT_OF_SCOPE ou GREETING. Dados que o aluno já deu antes na conversa (exercício, dia, refeição) valem para esta mensagem. Se "conversation.replyingTo" existir, o aluno usou "responder" do WhatsApp em cima dessa mensagem: classifique a dele como resposta a ela. A resposta a uma pergunta nossa sobre o período preferido para treinar ("de noite", "de manhã cedo") é ROUTINE_CHANGE só com o período.`,
   tier: 'FAST',
   methodology: [],
   state: ['conversation', 'memory'],
@@ -689,6 +700,25 @@ export const classifyCases: EvalCase[] = [
     'Dúvida sobre modalidade que a MOVIVO não prescreve é respondida',
     'vale a pena eu fazer natação nos dias de descanso?',
     [path('intent', 'eq', 'TRAINING_QUESTION', 'dúvida de treino')],
+  ),
+  classify(
+    'data-de-inicio',
+    'Diz quando começa: não é indisponibilidade da semana',
+    'recebi o protocolo ontem de noite, vou começar a treinar somente na segunda',
+    [
+      path('intent', 'eq', 'START_DATE', 'data de início'),
+      path('moveTo', 'exists', undefined, 'o dia em que começa'),
+    ],
+  ),
+  classify(
+    'refeicao-em-outro-horario',
+    'Avisa que almoça mais tarde: não fala de treino',
+    'vou almoçar hoje somente lá para as 17h',
+    [
+      path('intent', 'eq', 'MEAL_TIMING', 'horário da refeição'),
+      path('mealSlot', 'eq', 'LUNCH', 'almoço'),
+      path('mealTime', 'eq', '17:00', 'às 17h'),
+    ],
   ),
   classify(
     'habito-e-comportamento',

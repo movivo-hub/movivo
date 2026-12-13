@@ -7,6 +7,12 @@ import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
 import { ConversationStore } from '../conversation/conversation-store';
+import { MealTimingStore } from '../conversation/meal-timing.store';
+import { reminderDecision } from '../nutrition/meal-timing';
+import { FollowUpStartService } from '../student-state/follow-up-start.service';
+import { localParts } from '../training/eligibility';
+import { AgentMessenger } from './agent-messenger';
+import { followUpScopeOf } from './follow-up-scope';
 import { todayIn } from '../planning/plan-generation.service';
 import { MemoryCuratorService } from './memory-curator.service';
 import { CareScheduler } from './care.scheduler';
@@ -24,6 +30,11 @@ import { TrainingFollowUpService } from './training-follow-up.service';
 import { WorkoutFeedbackService } from './workout-feedback.service';
 
 const SPECIALIST_DAILY_DELAY_MS = 5 * 60_000;
+
+type StudentJob = Exclude<
+  FollowUpJob,
+  { kind: 'SCAN' | 'MEAL_SCAN' | 'CARE_SCAN' | 'QUALITY_REVIEW' | 'DEFERRED_MESSAGE' }
+>;
 
 @Injectable()
 export class FollowUpWorker implements OnModuleInit {
@@ -46,6 +57,9 @@ export class FollowUpWorker implements OnModuleInit {
     private readonly cycleCare: CycleCareService,
     private readonly quality: MessageQualityService,
     private readonly store: ConversationStore,
+    private readonly messenger: AgentMessenger,
+    private readonly followUpStart: FollowUpStartService,
+    private readonly mealTiming: MealTimingStore,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(FollowUpWorker.name);
@@ -67,57 +81,7 @@ export class FollowUpWorker implements OnModuleInit {
       eventTypes: ['SessionMissed'],
       handle: (event) => this.onSessionMissed(event),
     });
-    this.workers.create<FollowUpJob>(QUEUE.studentFollowUp, async (job) => {
-      const data = job.data;
-      if (data.kind === 'SCAN') {
-        if (data.scriptId === 'meal-routine-scan') return this.mealRoutine.scan();
-        if (data.scriptId === 'care-scan') {
-          return this.careScan.scan(new Date(), {
-            force: data.force === true,
-            userIds: data.userIds,
-          });
-        }
-        return this.specialistScan.scan(new Date(), {
-          force: data.force === true,
-          userIds: data.userIds,
-        });
-      }
-      if (data.kind === 'MEAL_SCAN') return this.mealRoutine.scan();
-      if (data.kind === 'CARE_SCAN') return this.careScan.scan();
-      if (data.kind === 'QUALITY_REVIEW') return this.quality.review(data);
-      if (data.kind === 'CARE') {
-        return data.task === 'DAILY'
-          ? this.dailyCare(data.userId)
-          : data.task === 'NIGHTLY'
-            ? this.care.nightly(data.userId)
-            : this.care.closeDigest(data.userId);
-      }
-      const result =
-        data.kind === 'PAIN'
-          ? await this.pain.handle(data.userId, data.executionId)
-          : data.kind === 'WORKOUT_FEEDBACK'
-            ? await this.feedback.handle(data.userId, data.executionId)
-            : data.kind === 'SPECIALIST_DAILY'
-              ? await this.specialistDaily.handle(data.userId, {
-                  source: data.source,
-                  replyAlways: data.replyAlways,
-                })
-              : data.kind === 'MEAL_REMINDER'
-                ? await this.mealRoutine.reminder(data.userId, data.slot)
-                : data.kind === 'DAY_SUMMARY'
-                  ? await this.mealRoutine.daySummary(data.userId)
-                  : data.kind === 'LOGGING_GAP'
-                    ? await this.mealRoutine.loggingGap(data.userId)
-                    : data.kind === 'MISSED_SESSION'
-                      ? await this.missed.handle(data.userId)
-                      : data.kind === 'NUTRITION_FOLLOW_UP'
-                        ? await this.nutrition.handle(data.userId)
-                        : data.kind === 'TRAINING_FOLLOW_UP'
-                          ? await this.training.handle(data.userId)
-                          : await this.curator.handle(data.userId);
-      this.logger.info({ job: data.kind, status: result.status }, 'acompanhamento processado');
-      return result;
-    });
+    this.workers.create<FollowUpJob>(QUEUE.studentFollowUp, (job) => this.process(job.data));
     await this.queues
       .get(QUEUE.studentFollowUp)
       .upsertJobScheduler(
@@ -139,6 +103,98 @@ export class FollowUpWorker implements OnModuleInit {
         { pattern: '* * * * *', tz: 'UTC' },
         { name: 'meal-routine-scan', data: { kind: 'MEAL_SCAN' } satisfies FollowUpJob },
       );
+  }
+
+  async process(data: FollowUpJob, now: Date = new Date()) {
+    switch (data.kind) {
+      case 'SCAN':
+        if (data.scriptId === 'meal-routine-scan') return this.mealRoutine.scan();
+        if (data.scriptId === 'care-scan') {
+          return this.careScan.scan(now, { force: data.force === true, userIds: data.userIds });
+        }
+        return this.specialistScan.scan(now, {
+          force: data.force === true,
+          userIds: data.userIds,
+        });
+      case 'MEAL_SCAN':
+        return this.mealRoutine.scan();
+      case 'CARE_SCAN':
+        return this.careScan.scan();
+      case 'QUALITY_REVIEW':
+        return this.quality.review(data);
+      case 'DEFERRED_MESSAGE':
+        await this.messenger.send(data.userId, data.messages, data.dedupeId);
+        return { status: 'SENT' };
+    }
+    const scope = followUpScopeOf(data);
+    if (scope && !(await this.followUpStart.allows(data.userId, scope, now))) {
+      return { status: 'SKIPPED', reason: 'FOLLOW_UP_NOT_STARTED' };
+    }
+    const result = await this.dispatch(data, now);
+    const status = 'status' in result ? result.status : null;
+    this.logger.info({ job: data.kind, status }, 'acompanhamento processado');
+    return result;
+  }
+
+  private async dispatch(data: StudentJob, now: Date): Promise<object> {
+    switch (data.kind) {
+      case 'PAIN':
+        return this.pain.handle(data.userId, data.executionId);
+      case 'WORKOUT_FEEDBACK':
+        return this.feedback.handle(data.userId, data.executionId);
+      case 'SPECIALIST_DAILY':
+        return this.specialistDaily.handle(data.userId, {
+          source: data.source,
+          replyAlways: data.replyAlways,
+        });
+      case 'MEAL_REMINDER':
+        return this.mealReminder(data, now);
+      case 'DAY_SUMMARY':
+        return this.mealRoutine.daySummary(data.userId);
+      case 'LOGGING_GAP':
+        return this.mealRoutine.loggingGap(data.userId);
+      case 'MISSED_SESSION':
+        return this.missed.handle(data.userId);
+      case 'NUTRITION_FOLLOW_UP':
+        return this.nutrition.handle(data.userId);
+      case 'TRAINING_FOLLOW_UP':
+        return this.training.handle(data.userId);
+      case 'CARE':
+        return data.task === 'DAILY'
+          ? this.dailyCare(data.userId)
+          : data.task === 'NIGHTLY'
+            ? this.care.nightly(data.userId)
+            : this.care.closeDigest(data.userId);
+      case 'MEMORY_CURATE':
+        return this.curator.handle(data.userId);
+    }
+  }
+
+  private async mealReminder(
+    data: Extract<FollowUpJob, { kind: 'MEAL_REMINDER' }>,
+    now: Date,
+  ): Promise<{ status: string }> {
+    if (!data.postponed) {
+      const { timezone } = await this.store.loadUser(data.userId);
+      const local = localParts(now, timezone);
+      const decision = local
+        ? reminderDecision(
+            data.slot,
+            local.time,
+            await this.mealTiming.delaysOn(data.userId, local.date),
+          )
+        : { verdict: 'SEND' as const };
+      if (decision.verdict === 'SKIP') return { status: 'SKIPPED' };
+      if (decision.verdict === 'LATER') {
+        const job: FollowUpJob = { ...data, postponed: true };
+        await this.queues.enqueue(QUEUE.studentFollowUp, 'meal-reminder', job, {
+          jobId: `meal-reminder_${data.userId}_${local?.date}_${data.slot}_later`,
+          delay: decision.delayMs,
+        });
+        return { status: 'POSTPONED' };
+      }
+    }
+    return this.mealRoutine.reminder(data.userId, data.slot);
   }
 
   private async dailyCare(userId: string) {

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { JobsModule } from '../jobs/jobs.module';
 import { CommitmentService } from './commitment.service';
+import { FollowUpStartService } from './follow-up-start.service';
 import { MenstrualCycleService } from './menstrual-cycle.service';
 import { ObservationService } from './observation.service';
 import { OnboardingProjection } from './onboarding-projection';
@@ -19,6 +20,7 @@ import { StudentStateReader } from './student-state.reader';
     ObservationService,
     CommitmentService,
     OutreachService,
+    FollowUpStartService,
   ],
   exports: [
     StudentStateReader,
@@ -27,6 +29,7 @@ import { StudentStateReader } from './student-state.reader';
     ObservationService,
     CommitmentService,
     OutreachService,
+    FollowUpStartService,
   ],
 })
 export class StudentStateModule {}

@@ -9,6 +9,7 @@ import { QueueManager } from '../jobs/queue-manager.service';
 import type { WhatsappOutboundJob } from '../jobs/whatsapp-outbound.contract';
 import { WorkerFactory } from '../jobs/worker.factory';
 import { mondayOf } from '../planning/calc/week-planner';
+import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import {
   firstNameOf,
   loadEligibleStudents,
@@ -30,6 +31,7 @@ export class CheckInScheduler implements OnModuleInit {
     private readonly db: TenantDatabase,
     private readonly checkIns: CheckInService,
     private readonly links: TrainingLinkService,
+    private readonly followUp: FollowUpStartService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -66,6 +68,7 @@ export class CheckInScheduler implements OnModuleInit {
       try {
         const marker = this.keys.forUser(student.userId, 'check-in', 'week', mondayOf(local.date));
         if ((await this.redis.exists(marker)) === 1) continue;
+        if (!(await this.followUp.allows(student.userId, 'WEEKLY', now))) continue;
         await this.checkIns.open(student.userId, now);
         const link = await this.links.shortUrl(student.userId, { next: '/check-in' });
         const outbound: WhatsappOutboundJob = {

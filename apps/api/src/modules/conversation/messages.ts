@@ -1,3 +1,5 @@
+import { MEAL_SLOT_LABELS, type MealSlot } from '@movivo/shared';
+
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 
 export const EMERGENCY_MESSAGE =
@@ -255,3 +257,20 @@ export const MEAL_SUGGESTION_FAILED_MESSAGE =
   'Não consegui fechar as quantidades dessa refeição agora. Me diga o alimento que você quer usar e mais ou menos quanto (ex.: "uma concha de lentilha") que eu calculo com você.';
 
 export const ASK_WATER_AMOUNT_MESSAGE = 'Quanto de água foi? Pode dizer em ml, copos ou garrafas.';
+
+export const ASK_START_DAY_MESSAGE =
+  'Combinado! Me diz em que dia você vai começar, que eu já deixo tudo pronto para esse dia.';
+
+export function startDateMessage(day: string): string {
+  return `Combinado, a gente começa ${day}. Até lá não vou te cobrar treino, e o seu calendário continua como está. Se quiser mudar algum treino de dia, é só me dizer.`;
+}
+
+export function slotPreferenceMessage(slot: string): string {
+  return `Anotado: você prefere treinar ${slot}. O treino continua o mesmo e o link do dia chega no horário de sempre, então é só fazer no período que for melhor para você.`;
+}
+
+export function mealTimingMessage(slot: MealSlot, at: string): string {
+  const article = slot === 'SUPPER' ? 'a' : 'o';
+  const meal = MEAL_SLOT_LABELS[slot].toLowerCase();
+  return `Combinado, hoje ${article} ${meal} fica para as ${at}. Os lembretes esperam esse horário.`;
+}

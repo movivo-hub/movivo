@@ -9,6 +9,7 @@ import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
 import { mondayOf } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
+import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { loadEligibleStudents, localParts, type ScanOptions } from '../training/eligibility';
 import { GoalProgressService } from './goal-progress.service';
 import { previousMonth } from './monthly-report';
@@ -32,6 +33,7 @@ export class WeeklyReviewScheduler implements OnModuleInit {
     private readonly preferences: PreferenceExtractionService,
     private readonly goals: GoalProgressService,
     private readonly monthly: MonthlyReportService,
+    private readonly followUp: FollowUpStartService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -91,7 +93,12 @@ export class WeeklyReviewScheduler implements OnModuleInit {
         'progresso das metas falhou',
       );
     }
-    const review = await this.reviews.review(userId, { now });
+    const review = (await this.followUp.allows(userId, 'WEEKLY', now))
+      ? await this.reviews.review(userId, {
+          now,
+          since: await this.followUp.trainingStartsOn(userId),
+        })
+      : ({ status: 'SKIPPED', reason: 'FOLLOW_UP_NOT_STARTED' } as const);
     let preferences = 0;
     try {
       preferences = await this.preferences.extract(userId, today, now);

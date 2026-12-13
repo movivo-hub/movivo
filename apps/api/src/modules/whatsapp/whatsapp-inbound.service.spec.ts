@@ -311,6 +311,16 @@ describe('WhatsappInboundService.ingest', () => {
     expect(JSON.parse(stored).text).toBe('oi tudo bem');
   });
 
+  it('resposta citando uma mensagem guarda o texto citado junto da mensagem', async () => {
+    const s = delivery({
+      ...payload({ messageId: 'reply-1', text: 'De noite' }),
+      replyTo: 'Qual horário?',
+    });
+    await service.ingest({ ...s, correlationId: 'c-reply' });
+    const [, stored] = rpush.mock.calls[0] as unknown as [string, string];
+    expect(JSON.parse(stored)).toMatchObject({ text: 'De noite', replyTo: 'Qual horário?' });
+  });
+
   it('mensagem só de bytes nulos é descartada sem enfileirar', async () => {
     const s = delivery(payload({ messageId: 'nul-2', text: '\u0000\u0000' }));
     await service.ingest({ ...s, correlationId: 'c-nul2' });

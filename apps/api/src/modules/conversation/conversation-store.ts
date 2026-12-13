@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, gte } from 'drizzle-orm';
 
 import { HealthCipherService } from '../../core/database/health-cipher.service';
 import { conversations, users } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { ConversationEventsService } from '../../core/event-bus/conversation-events.service';
 import { withoutEmDash } from '../../core/text/punctuation';
+
+const RECENT_TURNS = 40;
 
 @Injectable()
 export class ConversationStore {
@@ -36,6 +38,39 @@ export class ConversationStore {
       }),
     );
     if (input.direction === 'OUTBOUND') this.events.emitMessage(input.userId, 'OUTBOUND');
+  }
+
+  async recentTurns(
+    userId: string,
+    since: Date,
+  ): Promise<Array<{ direction: 'INBOUND' | 'OUTBOUND'; text: string; at: Date }>> {
+    const rows = await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx
+        .select({
+          direction: conversations.direction,
+          content: conversations.content,
+          at: conversations.createdAt,
+        })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.userId, userId),
+            eq(conversations.mirror, false),
+            gte(conversations.createdAt, since),
+          ),
+        )
+        .orderBy(asc(conversations.createdAt))
+        .limit(RECENT_TURNS),
+    );
+    const turns = [];
+    for (const row of rows) {
+      turns.push({
+        direction: row.direction,
+        text: await this.cipher.decryptText(row.content),
+        at: row.at,
+      });
+    }
+    return turns;
   }
 
   async loadUser(userId: string): Promise<{ firstName: string | null; timezone: string }> {

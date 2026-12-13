@@ -27,6 +27,7 @@ const ORPHAN_BATCH_RETRIGGER_MS = 5_000;
 interface BatchEntry {
   text: string;
   messageId?: string;
+  replyTo?: string;
 }
 
 @Injectable()
@@ -121,6 +122,7 @@ export class ConversationWorker implements OnModuleInit {
         userId,
         text: message,
         messageIds: entries.flatMap((e) => (e.messageId ? [e.messageId] : [])),
+        replyTo: entries.findLast((e) => e.replyTo)?.replyTo,
         correlationId,
       });
       if (result.reply) {
@@ -181,8 +183,10 @@ export class ConversationWorker implements OnModuleInit {
     const items = (result?.[0]?.[1] ?? []) as string[];
     return items.flatMap((raw) => {
       try {
-        const parsed = JSON.parse(raw) as { text?: string; messageId?: string };
-        return parsed.text ? [{ text: parsed.text, messageId: parsed.messageId }] : [];
+        const parsed = JSON.parse(raw) as BatchEntry;
+        return parsed.text
+          ? [{ text: parsed.text, messageId: parsed.messageId, replyTo: parsed.replyTo }]
+          : [];
       } catch {
         return [];
       }

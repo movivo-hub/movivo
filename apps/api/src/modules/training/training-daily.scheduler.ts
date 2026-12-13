@@ -9,6 +9,7 @@ import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../cor
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
+import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { firstNameOf, loadEligibleStudents, localParts, type ScanOptions } from './eligibility';
 import { ScheduleService } from './schedule.service';
 import { TrainingLinkService } from './training-link.service';
@@ -26,6 +27,7 @@ export class TrainingDailyScheduler implements OnModuleInit {
     private readonly db: TenantDatabase,
     private readonly links: TrainingLinkService,
     private readonly schedule: ScheduleService,
+    private readonly followUp: FollowUpStartService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -55,6 +57,7 @@ export class TrainingDailyScheduler implements OnModuleInit {
       const local = localParts(now, student.timezone);
       if (!local || (!options.force && local.time !== SEND_TIME)) continue;
       try {
+        if (!(await this.followUp.allows(student.userId, 'TRAINING_DAY', now))) continue;
         if (await this.sendDay(student, local.date, local.time)) sent += 1;
       } catch (err: unknown) {
         failed += 1;

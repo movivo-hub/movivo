@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { Redis } from 'ioredis';
 import { PinoLogger } from 'nestjs-pino';
 
+import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
 import { ConversationStore } from '../conversation/conversation-store';
 import type { FollowUpJob } from '../jobs/follow-up.contract';
 import { QUEUE } from '../jobs/jobs.config';
@@ -9,19 +11,37 @@ import {
   WHATSAPP_BUBBLE_SEPARATOR,
   type WhatsappOutboundJob,
 } from '../jobs/whatsapp-outbound.contract';
+import {
+  hasOpenQuestion,
+  isProactive,
+  OPEN_QUESTION_WINDOW_MS,
+  pace,
+  PROACTIVE_WINDOW_MS,
+} from './proactive-pacing';
 
 @Injectable()
 export class AgentMessenger {
   constructor(
     private readonly store: ConversationStore,
     private readonly queues: QueueManager,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(AgentMessenger.name);
   }
 
-  async send(userId: string, messages: readonly string[], dedupeId: string): Promise<void> {
-    const text = messages.join(WHATSAPP_BUBBLE_SEPARATOR);
+  async send(
+    userId: string,
+    messages: readonly string[],
+    dedupeId: string,
+    now: Date = new Date(),
+  ): Promise<void> {
+    const outgoing = isProactive(dedupeId)
+      ? await this.paced(userId, messages, dedupeId, now)
+      : messages;
+    if (!outgoing) return;
+    const text = outgoing.join(WHATSAPP_BUBBLE_SEPARATOR);
     await this.store.persistTurn({
       userId,
       direction: 'OUTBOUND',
@@ -39,6 +59,50 @@ export class AgentMessenger {
       jobId: `agent-message_${userId}_${dedupeId}`,
     });
     await this.audit(userId, dedupeId, text);
+  }
+
+  private async paced(
+    userId: string,
+    messages: readonly string[],
+    dedupeId: string,
+    now: Date,
+  ): Promise<readonly string[] | null> {
+    const key = this.keys.forUser(userId, 'proactive', 'sent');
+    const since = now.getTime() - PROACTIVE_WINDOW_MS;
+    const scored = await this.redis.zrangebyscore(key, since, '+inf', 'WITHSCORES');
+    const recentSends = scored.filter((_, i) => i % 2 === 1).map(Number);
+    const turns = await this.store.recentTurns(
+      userId,
+      new Date(now.getTime() - OPEN_QUESTION_WINDOW_MS),
+    );
+    const decision = pace(
+      messages,
+      { recentSends, openQuestion: hasOpenQuestion(turns, now) },
+      now,
+    );
+    if (decision.verdict === 'DEFER') {
+      const dueAt = now.getTime() + decision.delayMs;
+      const job: FollowUpJob = {
+        kind: 'DEFERRED_MESSAGE',
+        userId,
+        messages: [...messages],
+        dedupeId,
+      };
+      await this.queues.enqueue(QUEUE.studentFollowUp, 'deferred-message', job, {
+        jobId: `deferred_${userId}_${dedupeId}_${dueAt}`.slice(0, 200),
+        delay: decision.delayMs,
+      });
+      this.logger.info({ userId, dedupeId, event: 'proactive_deferred' }, 'mensagem adiada');
+      return null;
+    }
+    if (decision.verdict === 'DROP') {
+      this.logger.info({ userId, dedupeId, event: 'proactive_dropped' }, 'só repetia pergunta');
+      return null;
+    }
+    await this.redis.zadd(key, now.getTime(), `${now.getTime()}:${dedupeId}`);
+    await this.redis.zremrangebyscore(key, 0, since);
+    await this.redis.expire(key, PROACTIVE_WINDOW_MS / 1_000);
+    return decision.messages;
   }
 
   private async audit(userId: string, dedupeId: string, text: string): Promise<void> {

@@ -9,12 +9,15 @@ export interface RawDelivery {
 
 export type VerifyResult = { ok: true } | { ok: false; reason: string };
 
+export const MAX_REPLY_TO_LENGTH = 1000;
+
 export const normalizedInboundSchema = z
   .object({
     messageId: z.string().min(1).max(200),
     from: z.string().min(8).max(20),
     text: z.string().min(1).max(4096).optional(),
     buttonId: z.string().max(100).optional(),
+    replyTo: z.string().min(1).max(MAX_REPLY_TO_LENGTH).optional(),
     audio: z
       .object({
         mediaKey: z.string().min(1).max(2000),
