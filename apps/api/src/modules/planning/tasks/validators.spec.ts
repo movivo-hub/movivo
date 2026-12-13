@@ -1665,6 +1665,7 @@ const nutritionInput = (over: Partial<NutritionInput> = {}): NutritionInput => (
   mealsOutsideHomePerWeek: 3,
   foods: FOODS,
   dailyBudgetBrl: 40,
+  cheapestMenu: false,
   ...over,
 });
 
@@ -2028,6 +2029,17 @@ describe('nutrition.build_plan', () => {
         ctx,
       ),
     ).toEqual([]);
+  });
+
+  it('orçamento fora da realidade vira ressalva e o cardápio mais econômico é aceito', async () => {
+    const found = await runBySeverity(
+      nutritionValidators,
+      nutritionInput({ dailyBudgetBrl: 3.33, cheapestMenu: true }),
+      nutritionOutput(),
+      ctx,
+    );
+    expect(found.blocking.join(' | ')).not.toContain('orçamento');
+    expect(found.advisory.join(' | ')).toContain('versão mais econômica');
   });
 
   it('recusa custo implausível para a quantidade de comida', async () => {

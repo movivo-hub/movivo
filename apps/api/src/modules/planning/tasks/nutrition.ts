@@ -57,9 +57,21 @@ export const nutritionInputSchema = z.object({
   mealsOutsideHomePerWeek: z.number().int().min(0).max(21),
   foods: z.array(foodCandidateSchema).max(220).default([]),
   dailyBudgetBrl: z.number().min(0).nullable().default(null),
+  cheapestMenu: z.boolean().default(false),
   professionalInstruction: professionalInstructionSchema,
 });
 export type NutritionInput = z.infer<typeof nutritionInputSchema>;
+
+const REALISTIC_COST_PER_1000_KCAL_BRL = 7;
+
+export function budgetBelowRealistic(
+  dailyBudgetBrl: number | null,
+  bounds: NutritionInput['bounds'],
+): boolean {
+  if (dailyBudgetBrl === null) return false;
+  const energyKcal = Math.max(bounds.trainingDay.energyKcal.max, bounds.restDay.energyKcal.max);
+  return dailyBudgetBrl < (energyKcal / 1000) * REALISTIC_COST_PER_1000_KCAL_BRL;
+}
 
 export const nutritionOutputSchema = nutritionPlanBaseSchema
   .omit({ meals: true, estimatedDailyCostBrl: true })
@@ -300,15 +312,22 @@ const menuValidators: Validator<NutritionInput, NutritionOutput>[] = [
   (input, output) => {
     if (input.dailyBudgetBrl === null) return [];
     const cost = dailyCost(output.meals);
-    const limit = input.dailyBudgetBrl * 1.05;
-    return cost > limit
-      ? [
-          {
-            path: 'meals',
-            message: `o cardápio custa ~R$ ${cost.toFixed(2)} por dia e o orçamento do aluno é R$ ${input.dailyBudgetBrl.toFixed(2)} por dia; use opções mais baratas`,
-          },
-        ]
-      : [];
+    if (cost <= input.dailyBudgetBrl * 1.05) return [];
+    if (input.cheapestMenu) {
+      return [
+        {
+          path: 'meals',
+          message: `orçamento informado de R$ ${input.dailyBudgetBrl.toFixed(2)} por dia está abaixo do custo mínimo realista; cardápio montado na versão mais econômica (~R$ ${cost.toFixed(2)} por dia)`,
+          severity: 'ADVISORY',
+        },
+      ];
+    }
+    return [
+      {
+        path: 'meals',
+        message: `o cardápio custa ~R$ ${cost.toFixed(2)} por dia e o orçamento do aluno é R$ ${input.dailyBudgetBrl.toFixed(2)} por dia; use opções mais baratas`,
+      },
+    ];
   },
 ];
 
@@ -524,7 +543,7 @@ Regras:
    - O servidor ajusta as quantidades à meta de energia da refeição mantendo as PROPORÇÕES que você escolher: pense nas proporções (ex.: 1 porção de arroz para 1 de frango e 1 de legumes) e na proteína da refeição ("proteinG"), usando os valores por 100 g da lista.
    - "unit": só para o que o aluno CONTA em unidades inteiras: ovo = {"singular":"ovo","plural":"ovos","grams":50}, pão francês = 50 g, fatia de pão de forma = 25 g, banana média = 100 g, maçã = 130 g, pote de iogurte = 170 g. NUNCA use colher, concha, xícara ou copo como medida: arroz, feijão, carnes, legumes e massas são pesados em gramas, e líquidos (leite, bebida vegetal, suco) são medidos em ml pelo servidor. Omita "unit" em tudo que não se conta em unidades.
    - "swaps": 1 a 3 trocas equivalentes por alimento (id da lista, do MESMO grupo: arroz ↔ batata, macarrão ou mandioca; frango ↔ carne, peixe ou ovo; fruta ↔ fruta; leguminosa ↔ leguminosa). O servidor calcula a quantidade da troca para igualar a energia.
-   - "estimatedCostBrl": o custo da opção em reais, com preços médios de supermercado no Brasil. Com "dailyBudgetBrl" informado, o custo de um dia (média das opções de cada refeição, somada) deve caber nele: escolha alimentos básicos e baratos (ovo, frango, feijão, arroz, banana, aveia) quando o orçamento for apertado. Sem orçamento informado, mantenha o custo moderado.
+   - "estimatedCostBrl": o custo da opção em reais, com preços médios de supermercado no Brasil. Com "dailyBudgetBrl" informado, o custo de um dia (média das opções de cada refeição, somada) deve caber nele: escolha alimentos básicos e baratos (ovo, frango, feijão, arroz, banana, aveia) quando o orçamento for apertado. Com "cheapestMenu" verdadeiro, o orçamento informado está abaixo do que um dia de comida custa de verdade: monte a versão MAIS ECONÔMICA possível que ainda cumpra todas as metas e regras do plano (alimentos básicos, da estação e de preço baixo, opções simples de preparar), sem citar orçamento, valor nem falta de dinheiro nos textos do aluno. Sem orçamento informado, mantenha o custo moderado.
    - Pense como nutricionista, não só como calculadora de macros: o cardápio deve fazer sentido para a SAÚDE, a longevidade, a imunidade e a energia do aluno. Almoço e jantar com legumes e verduras de cores variadas, fruta no dia, boa fonte de fibras (grãos integrais, leguminosas), gorduras de qualidade (azeite, castanhas, peixes, abacate) e proteínas variadas entre as opções (peixe, ovos, aves, carnes, leguminosas), com ultraprocessados em pouca presença. Considere as condições e os cuidados de saúde registrados do aluno ao escolher o cardápio. NÃO liste nem descreva micronutrientes, vitaminas ou metas nutricionais extras no plano: isso é um critério de qualidade interno, o plano continua simples para o aluno.
 3b. Refeições livres ("freeMeals"), planejadas desde já como parte do plano, de acordo com o perfil do aluno: "perWeek" (1 por semana é o padrão; 2 para quem está em manutenção/superávit, tem rotina social intensa ou alta aderência; em déficit, no máximo 1) e SEMPRE 3 opções prévias, escolhidas pelo que o aluno gosta e pela vida real dele (ex.: "Combo de hambúrguer com batata frita", "Pizza: 3 fatias (calabresa, margherita, frango com catupiry)", "Sushi: 14 peças e 1 temaki"). Cada opção: "title" (até 40 caracteres), "description" (o que compõe, quantidades em unidades, até 110), "energyKcal" (estimativa honesta da refeição inteira) e "fitTip" (como encaixar no resto do dia: ex. proteína no almoço e lanche leve, até 120). Respeite restrições e alergias. "guidance": diga que ele pode escolher OUTRA refeição livre e que a MOVIVO ajuda a encaixar pelo WhatsApp. Tom humano: a refeição livre faz parte do plano, nunca "proibido/liberado", "compensar", "pagar" ou culpa. Com histórico/sinais de transtorno alimentar ou gestação, omita "freeMeals".
 4. Suplementos: apenas os da lista permitida; se a lista estiver vazia, devolva lista vazia. Nunca sugira medicamento.
