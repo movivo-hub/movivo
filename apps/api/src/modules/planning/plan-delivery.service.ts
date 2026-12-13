@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 
 import { nutritionPlans, trainingPlans, users } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
@@ -178,7 +178,7 @@ export class PlanDelivery implements OnModuleInit {
       tx
         .select({ id: table.id })
         .from(table)
-        .where(and(eq(table.userId, userId), inArray(table.status, ['ACTIVE', 'SUPERSEDED'])))
+        .where(and(eq(table.userId, userId), isNotNull(table.deliveredVersion)))
         .limit(2),
     );
     return rows.length >= 2;

@@ -1,3 +1,5 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PlanDocumentRegistry } from '../jobs/plan-document.registry';
@@ -203,7 +205,12 @@ describe('PlanDelivery — chave de idempotência da mensagem', () => {
   function delivery(previousPlans: number) {
     const rows = Array.from({ length: previousPlans }, (_, i) => ({ id: `p${i}` }));
     const chain: Record<string, unknown> = {};
-    for (const method of ['from', 'where', 'limit']) chain[method] = () => chain;
+    const filters: SQL[] = [];
+    for (const method of ['from', 'limit']) chain[method] = () => chain;
+    chain.where = (filter: SQL) => {
+      filters.push(filter);
+      return chain;
+    };
     chain.then = (resolve: (value: unknown) => unknown) => resolve(rows);
     const db = {
       runAsSystem: <T>(work: (t: unknown) => Promise<T>) => work({ select: () => chain }),
@@ -222,7 +229,7 @@ describe('PlanDelivery — chave de idempotência da mensagem', () => {
       registry,
       guidance as never,
     );
-    return { service, queues, plans, registry, guidance };
+    return { service, queues, plans, registry, guidance, filters };
   }
 
   const sentText = (queues: { enqueue: ReturnType<typeof vi.fn> }, call = 0) =>
@@ -264,6 +271,14 @@ describe('PlanDelivery — chave de idempotência da mensagem', () => {
     await service.sendUpdate(USER, 'TRAINING', PLAN);
     expect(queues.enqueue.mock.calls[0]?.[2]).not.toHaveProperty('closingText');
     expect(guidance.markSent).not.toHaveBeenCalled();
+  });
+
+  it('só conta como versão anterior o protocolo que chegou ao aluno, não o rascunho substituído', async () => {
+    const { service, filters } = delivery(1);
+    await service.sendAfterPublish(USER, 'TRAINING', PLAN);
+    const where = new PgDialect().sqlToQuery(filters[0] as SQL).sql;
+    expect(where).toContain('"delivered_version" is not null');
+    expect(where).not.toContain('"status"');
   });
 
   it('atualização: só o PDF do que mudou, dizendo que substitui o anterior, sem link', async () => {
