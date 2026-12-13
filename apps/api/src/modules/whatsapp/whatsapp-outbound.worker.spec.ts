@@ -430,6 +430,17 @@ describe('WhatsappOutboundWorker.process', () => {
       'Qualquer dúvida, responda aqui.',
     ]);
     expect(await worker.process(delivery)).toEqual({ status: 'ALREADY_SENT' });
+
+    await worker.process(
+      job({
+        type: 'CONVERSATION_MESSAGE',
+        dedupeId: 'plan-ready_registrada',
+        recorded: true,
+        text: 'Já registrada.',
+        closingText: 'Explicação.',
+      }),
+    );
+    expect(order.slice(-2)).toEqual(['Já registrada.', 'Explicação.']);
   });
 
   it('se o PDF falha, a nova tentativa NÃO repete as mensagens que já saíram (fim do loop)', async () => {

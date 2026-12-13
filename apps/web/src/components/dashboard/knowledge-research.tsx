@@ -211,6 +211,12 @@ export function KnowledgeResearchPanel({
     }
   };
 
+  const review = (suggestionId: string) => (decision: 'APPROVED' | 'REJECTED') =>
+    void run(
+      () => reviewKnowledgeSuggestion({ suggestionId, decision }),
+      decision === 'APPROVED' ? 'Artigo adicionado à base.' : 'Sugestão recusada.',
+    );
+
   const pending = view.data.suggestions.filter((item) => item.status === 'PENDING');
   const reviewed = view.data.suggestions.filter((item) => item.status !== 'PENDING');
   const openGaps = view.data.gaps.filter((gap) => gap.status === 'OPEN');
@@ -261,12 +267,7 @@ export function KnowledgeResearchPanel({
                 suggestion={suggestion}
                 canReview={canReview}
                 busy={busy}
-                onReview={(decision) =>
-                  void run(
-                    () => reviewKnowledgeSuggestion({ suggestionId: suggestion.id, decision }),
-                    decision === 'APPROVED' ? 'Artigo adicionado à base.' : 'Sugestão recusada.',
-                  )
-                }
+                onReview={review(suggestion.id)}
               />
             ))}
           </ul>
@@ -312,7 +313,7 @@ export function KnowledgeResearchPanel({
                 suggestion={suggestion}
                 canReview={false}
                 busy={busy}
-                onReview={() => undefined}
+                onReview={review(suggestion.id)}
               />
             ))}
           </ul>

@@ -94,7 +94,15 @@ function build(results: unknown[][], options: { outputs?: unknown[]; failures?: 
   const outputs = [...(options.outputs ?? [])];
   const failures = [...(options.failures ?? [])];
   const runner = {
-    run: vi.fn(async (..._args: unknown[]) => {
+    run: vi.fn(async (...args: unknown[]) => {
+      const context = args[2] as {
+        sources: {
+          methodology: (d: never[]) => Promise<unknown>;
+          state: (s: never[]) => Promise<unknown>;
+        };
+      };
+      await context.sources.methodology([]);
+      await context.sources.state([]);
       const failure = failures.shift();
       if (failure) throw failure;
       return { output: outputs.shift() };

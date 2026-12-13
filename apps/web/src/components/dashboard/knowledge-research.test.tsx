@@ -153,9 +153,33 @@ describe('KnowledgeResearchPanel', () => {
     expect(screen.getByText('Nenhum tema registrado ainda.')).toBeVisible();
   });
 
-  it('sem dados, mostra o estado de carregamento ou erro', async () => {
-    getKnowledgeResearch.mockRejectedValue(new Error('fora do ar'));
+  it('sugestão sem ano e sem tema; avaliada sem data mostra só quem decidiu', async () => {
+    getKnowledgeResearch.mockResolvedValue(
+      response({
+        suggestions: [
+          { ...suggestion, year: null, gap: null },
+          {
+            ...suggestion,
+            id: '33333333-3333-4333-8333-333333333333',
+            title: 'Outro artigo',
+            status: 'REJECTED',
+            reviewer: 'Ana',
+            reviewedAt: null,
+          },
+        ],
+      }),
+    );
     render(<KnowledgeResearchPanel />);
-    await waitFor(() => expect(getKnowledgeResearch).toHaveBeenCalled());
+    expect(await screen.findByText('Silva A et al. · BJSM · Systematic Review')).toBeVisible();
+    expect(screen.getAllByText(/^Tema:/)).toHaveLength(1);
+    expect(screen.getByText('Ana')).toBeVisible();
+    expect(screen.getByText('Recusado')).toBeVisible();
+  });
+
+  it('erro ao carregar permite tentar de novo', async () => {
+    getKnowledgeResearch.mockRejectedValueOnce(new Error('fora do ar'));
+    render(<KnowledgeResearchPanel />);
+    fireEvent.click(await screen.findByRole('button', { name: /Tentar novamente/ }));
+    expect(await screen.findByText('Exercício na dor patelofemoral')).toBeVisible();
   });
 });
