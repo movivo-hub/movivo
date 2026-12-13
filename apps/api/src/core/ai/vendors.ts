@@ -8,6 +8,11 @@ import {
   VendorError,
 } from './ai.types';
 import { resolveSecret, type SecretSource } from '../config/secret-source';
+import {
+  type ChatCompletionStreamResult,
+  type ChatCompletionUsage,
+  readChatCompletionStream,
+} from './chat-completion-stream';
 
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
@@ -39,13 +44,19 @@ function classifyNetwork(vendor: ModelVendor, cause: unknown): VendorError {
   return new VendorError('TRANSIENT', vendor, 'erro de rede', { cause });
 }
 
-async function post(
+function classifyBody(vendor: ModelVendor, cause: unknown): VendorError {
+  const name = (cause as { name?: string })?.name;
+  if (name === 'AbortError') return new VendorError('TIMEOUT', vendor, 'timeout', { cause });
+  return new VendorError('TRANSIENT', vendor, 'resposta interrompida ou inválida', { cause });
+}
+
+async function send(
   vendor: ModelVendor,
   url: string,
   headers: Record<string, string>,
   body: unknown,
   signal: AbortSignal,
-): Promise<unknown> {
+): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -58,7 +69,45 @@ async function post(
     throw classifyNetwork(vendor, cause);
   }
   if (!res.ok) throw classifyStatus(vendor, res.status, await res.text());
-  return res.json();
+  return res;
+}
+
+async function readBody<T>(vendor: ModelVendor, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (cause) {
+    throw classifyBody(vendor, cause);
+  }
+}
+
+async function post(
+  vendor: ModelVendor,
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const res = await send(vendor, url, headers, body, signal);
+  return readBody(vendor, () => res.json());
+}
+
+async function postStream(
+  vendor: ModelVendor,
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<ChatCompletionStreamResult> {
+  const res = await send(
+    vendor,
+    url,
+    headers,
+    { ...body, stream: true, stream_options: { include_usage: true } },
+    signal,
+  );
+  const stream = res.body;
+  if (!stream) throw new VendorError('SERVER', vendor, 'resposta sem corpo');
+  return readBody(vendor, () => readChatCompletionStream(stream));
 }
 
 function chatCompletionsMessages(system: string, messages: GatewayMessage[]) {
@@ -159,39 +208,43 @@ export class DeepSeekVendor extends BaseVendor {
   readonly vendor = 'DEEPSEEK' as const;
 
   async complete(request: VendorRequest, signal: AbortSignal): Promise<VendorResult> {
-    const data = (await post(
-      this.vendor,
-      DEEPSEEK_URL,
-      { authorization: `Bearer ${this.key()}` },
-      {
-        model: request.model,
-        max_tokens: request.maxOutputTokens,
-        ...(request.reasoningEffort
-          ? { thinking: { type: 'enabled' }, reasoning_effort: request.reasoningEffort }
-          : { temperature: request.temperature, thinking: { type: 'disabled' } }),
-        ...(request.json ? { response_format: { type: 'json_object' } } : {}),
-        messages: chatCompletionsMessages(request.system, request.messages),
-      },
-      signal,
-    )) as {
-      choices?: { message?: { content?: string } }[];
-      usage?: {
-        prompt_tokens?: number;
-        completion_tokens?: number;
-        prompt_cache_hit_tokens?: number;
-        prompt_cache_miss_tokens?: number;
-      };
+    const headers = { authorization: `Bearer ${this.key()}` };
+    const body = {
+      model: request.model,
+      max_tokens: request.maxOutputTokens,
+      ...(request.reasoningEffort
+        ? { thinking: { type: 'enabled' }, reasoning_effort: request.reasoningEffort }
+        : { temperature: request.temperature, thinking: { type: 'disabled' } }),
+      ...(request.json ? { response_format: { type: 'json_object' } } : {}),
+      messages: chatCompletionsMessages(request.system, request.messages),
     };
-    const cached = data.usage?.prompt_cache_hit_tokens ?? 0;
+    const { content, usage } = request.reasoningEffort
+      ? await postStream(this.vendor, DEEPSEEK_URL, headers, body, signal)
+      : await this.completeAtOnce(headers, body, signal);
+    const cached = usage?.prompt_cache_hit_tokens ?? 0;
     return {
-      text: data.choices?.[0]?.message?.content ?? '',
+      text: content,
       usage: {
         tokensInput:
-          data.usage?.prompt_cache_miss_tokens ??
-          Math.max(0, (data.usage?.prompt_tokens ?? 0) - cached),
+          usage?.prompt_cache_miss_tokens ?? Math.max(0, (usage?.prompt_tokens ?? 0) - cached),
         tokensCached: cached,
-        tokensOutput: data.usage?.completion_tokens ?? 0,
+        tokensOutput: usage?.completion_tokens ?? 0,
       },
+    };
+  }
+
+  private async completeAtOnce(
+    headers: Record<string, string>,
+    body: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<ChatCompletionStreamResult> {
+    const data = (await post(this.vendor, DEEPSEEK_URL, headers, body, signal)) as {
+      choices?: { message?: { content?: string } }[];
+      usage?: ChatCompletionUsage;
+    };
+    return {
+      content: data.choices?.[0]?.message?.content ?? '',
+      ...(data.usage ? { usage: data.usage } : {}),
     };
   }
 }
