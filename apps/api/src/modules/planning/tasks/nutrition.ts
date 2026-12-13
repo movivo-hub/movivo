@@ -32,6 +32,7 @@ import {
   professionalInstructionSchema,
   STUDENT_TEXT_RULE,
 } from './common';
+import { repairNutrition } from './nutrition-repair';
 
 const dayBoundsSchema = z.object({
   energyKcal: z.object({ min: z.number(), max: z.number() }),
@@ -89,6 +90,11 @@ export type NutritionOutput = z.infer<typeof nutritionOutputSchema>;
 
 const foodMap = (input: NutritionInput): ReadonlyMap<string, FoodCandidate> =>
   new Map(input.foods.map((food) => [food.id, food]));
+
+function violationOf(issue: string, fallbackPath: string): Violation {
+  const [path, ...rest] = issue.split(': ');
+  return { path: path || fallbackPath, message: rest.join(': ') };
+}
 
 const KCAL_TOLERANCE = 50;
 const MACRO_ENERGY_TOLERANCE = 0.1;
@@ -300,10 +306,13 @@ const menuValidators: Validator<NutritionInput, NutritionOutput>[] = [
           foods,
           `meals.${mealIndex}.options.${optionIndex}`,
         );
-        for (const issue of built.issues) {
-          const [path, ...rest] = issue.split(': ');
-          violations.push({ path: path ?? `meals.${mealIndex}.options`, message: rest.join(': ') });
-        }
+        violations.push(
+          ...built.issues.map((issue) => violationOf(issue, `meals.${mealIndex}.options`)),
+          ...built.notices.map((notice) => ({
+            ...violationOf(notice, `meals.${mealIndex}.options`),
+            severity: 'ADVISORY' as const,
+          })),
+        );
       });
     });
     return violations;
@@ -512,10 +521,7 @@ export function rebuildNutrition(
         `meals.${mealIndex}.options.${optionIndex}`,
         false,
       );
-      for (const issue of built.issues) {
-        const [path, ...rest] = issue.split(': ');
-        violations.push({ path: path ?? 'meals', message: rest.join(': ') });
-      }
+      violations.push(...built.issues.map((issue) => violationOf(issue, 'meals')));
       return built.option;
     });
     return { ...meal, examples: options.map((o) => o.title).slice(0, 5), options };
@@ -537,12 +543,12 @@ export const nutritionTask = defineAgentTask<NutritionInput, NutritionOutput>({
 
 Regras:
 0. Leia a avaliação física visual ("bodyComposition": faixa de gordura por foto, comparação e observações) junto das medidas e da anamnese: ela calibra ONDE dentro dos limites você coloca a energia (déficit mais para o fim da faixa permitida quando a gordura estimada é alta; superávit contido quando é baixa) e o tom do "summary". É estimativa com margem de erro: não escreva o percentual no texto do plano (o aluno recebe a estimativa, em faixa, quando perguntar pela conversa). Sem "bodyComposition", calibre pelo peso, pela altura e pelas medidas; sem dados para estimar o físico, pelo objetivo e pelas modalidades que o aluno pratica e vai praticar. Nunca escreva no plano que falta avaliação, foto ou dado.
-1. A "strategy" do plano é exatamente a recebida. Escolha as metas de cada tipo de dia (treino e descanso) DENTRO dos limites em "bounds": energia (faixa), proteína, gordura mínima, fibra mínima e água mínima. Os macronutrientes precisam fechar com a energia (proteína 4 kcal/g, carboidrato 4 kcal/g, gordura 9 kcal/g). Dia de treino costuma ter mais carboidrato.
-2. Refeições: use as que o aluno já faz ("usualMeals"; pré e pós-treino são extras opcionais). A distribuição de energia soma 100% e a proteína das refeições fecha a meta do dia, com o mínimo por refeição principal da metodologia.
+1. A "strategy" do plano é exatamente a recebida. Escolha as metas de cada tipo de dia (treino e descanso) DENTRO dos limites em "bounds": energia (faixa), proteína, gordura mínima, fibra mínima e água mínima. Dia de treino costuma ter mais carboidrato. As contas ficam com o servidor: ele traz energia, proteína, gordura, fibra e água para dentro dos limites e recalcula o carboidrato para os macronutrientes fecharem com a energia.
+2. Refeições: use as que o aluno já faz ("usualMeals"; pré e pós-treino são extras opcionais). A distribuição de energia soma 100%. Indique como a proteína se divide entre as refeições: o servidor ajusta os gramas para fechar a meta do dia, com o mínimo por refeição principal da metodologia.
 3. Cardápio: cada refeição tem OPÇÕES de cardápio ("options"): 3 para café da manhã, almoço e jantar e 2 para as demais. Cada opção é uma refeição completa (ex.: ovos mexidos + pão + banana), com os alimentos ("items") escolhidos SÓ da lista "foods" (use o "id" exato) e a quantidade aproximada em "grams". Priorize os alimentos que o aluno gosta (primeiros da lista) e monte opções diferentes entre si, práticas e compatíveis com a capacidade de cozinhar e com as refeições fora de casa. NUNCA contrariar restrição alimentar nem alergia/intolerância registrada.
-   - O servidor ajusta as quantidades à meta de energia da refeição mantendo as PROPORÇÕES que você escolher: pense nas proporções (ex.: 1 porção de arroz para 1 de frango e 1 de legumes) e na proteína da refeição ("proteinG"), usando os valores por 100 g da lista.
+   - O servidor calcula as quantidades finais: ele ajusta a fonte de proteína (carnes, ovos, peixe, laticínios magros) e o resto do prato para a opção bater a energia e a proteína da refeição. Você escolhe os alimentos e uma quantidade de partida coerente (ex.: 120 g de arroz, 100 g de frango, 80 g de legumes); toda opção precisa ter uma fonte de proteína quando a refeição pede proteína.
    - "unit": só para o que o aluno CONTA em unidades inteiras: ovo = {"singular":"ovo","plural":"ovos","grams":50}, pão francês = 50 g, fatia de pão de forma = 25 g, banana média = 100 g, maçã = 130 g, pote de iogurte = 170 g. NUNCA use colher, concha, xícara ou copo como medida: arroz, feijão, carnes, legumes e massas são pesados em gramas, e líquidos (leite, bebida vegetal, suco) são medidos em ml pelo servidor. Omita "unit" em tudo que não se conta em unidades.
-   - "swaps": 1 a 3 trocas equivalentes por alimento (id da lista, do MESMO grupo: arroz ↔ batata, macarrão ou mandioca; frango ↔ carne, peixe ou ovo; fruta ↔ fruta; leguminosa ↔ leguminosa). O servidor calcula a quantidade da troca para igualar a energia.
+   - "swaps": 1 a 3 trocas equivalentes por alimento (id da lista, do MESMO grupo: arroz ↔ batata, macarrão ou mandioca; frango ↔ carne, peixe ou ovo; fruta ↔ fruta; leguminosa ↔ leguminosa). O servidor calcula a quantidade da troca para igualar a energia e descarta a troca que não for do mesmo grupo.
    - "estimatedCostBrl": o custo da opção em reais, com preços médios de supermercado no Brasil. Com "dailyBudgetBrl" informado, o custo de um dia (média das opções de cada refeição, somada) deve caber nele: escolha alimentos básicos e baratos (ovo, frango, feijão, arroz, banana, aveia) quando o orçamento for apertado. Com "cheapestMenu" verdadeiro, o orçamento informado está abaixo do que um dia de comida custa de verdade: monte a versão MAIS ECONÔMICA possível que ainda cumpra todas as metas e regras do plano (alimentos básicos, da estação e de preço baixo, opções simples de preparar), sem citar orçamento, valor nem falta de dinheiro nos textos do aluno. Sem orçamento informado, mantenha o custo moderado.
    - Pense como nutricionista, não só como calculadora de macros: o cardápio deve fazer sentido para a SAÚDE, a longevidade, a imunidade e a energia do aluno. Almoço e jantar com legumes e verduras de cores variadas, fruta no dia, boa fonte de fibras (grãos integrais, leguminosas), gorduras de qualidade (azeite, castanhas, peixes, abacate) e proteínas variadas entre as opções (peixe, ovos, aves, carnes, leguminosas), com ultraprocessados em pouca presença. Considere as condições e os cuidados de saúde registrados do aluno ao escolher o cardápio. NÃO liste nem descreva micronutrientes, vitaminas ou metas nutricionais extras no plano: isso é um critério de qualidade interno, o plano continua simples para o aluno.
 3b. Refeições livres ("freeMeals"), planejadas desde já como parte do plano, de acordo com o perfil do aluno: "perWeek" (1 por semana é o padrão; 2 para quem está em manutenção/superávit, tem rotina social intensa ou alta aderência; em déficit, no máximo 1) e SEMPRE 3 opções prévias, escolhidas pelo que o aluno gosta e pela vida real dele (ex.: "Combo de hambúrguer com batata frita", "Pizza: 3 fatias (calabresa, margherita, frango com catupiry)", "Sushi: 14 peças e 1 temaki"). Cada opção: "title" (até 40 caracteres), "description" (o que compõe, quantidades em unidades, até 110), "energyKcal" (estimativa honesta da refeição inteira) e "fitTip" (como encaixar no resto do dia: ex. proteína no almoço e lanche leve, até 120). Respeite restrições e alergias. "guidance": diga que ele pode escolher OUTRA refeição livre e que a MOVIVO ajuda a encaixar pelo WhatsApp. Tom humano: a refeição livre faz parte do plano, nunca "proibido/liberado", "compensar", "pagar" ou culpa. Com histórico/sinais de transtorno alimentar ou gestação, omita "freeMeals".
@@ -566,5 +572,7 @@ Regras:
   input: nutritionInputSchema,
   output: nutritionOutputSchema,
   validators: nutritionValidators,
+  repair: repairNutrition,
+  reasoningEffort: 'high',
   maxCorrectionRounds: 2,
 });

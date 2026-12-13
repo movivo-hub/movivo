@@ -11,6 +11,20 @@ import {
 import { deviation, excess } from '../calc/methodology-guard';
 import { strengthRules } from '../calc/params';
 import {
+  DEFAULT_REST_MIN,
+  emphasisTarget,
+  ESTIMATE_FLOOR,
+  MAJOR_GROUPS,
+  restKindOf,
+  restRangeFor,
+  SECONDS_UNDER_TENSION_PER_SET,
+  sessionMinutes,
+  SESSION_TIME_TOLERANCE,
+  viableGroupOf,
+  WARMUP_MINUTES,
+  weeklySetsByGroup,
+} from '../calc/strength-session';
+import {
   blockOutputSchema,
   combinedSlotSchema,
   combinedSlotViolations,
@@ -27,6 +41,7 @@ import {
   STUDENT_TEXT_RULE,
   professionalInstructionSchema,
 } from './common';
+import { repairStrengthBlock } from './strength-repair';
 
 export const strengthCandidateSchema = z.object({
   id: z.string().min(1).max(80),
@@ -88,40 +103,6 @@ export const strengthInputSchema = z.object({
 });
 export type StrengthInput = z.infer<typeof strengthInputSchema>;
 
-const MAJOR_GROUPS = ['peito', 'costas', 'ombro', 'quadríceps', 'posterior de coxa', 'glúteo'];
-const MIN_OPTIONS_TO_REQUIRE = 3;
-const WARMUP_MINUTES = 5;
-const SECONDS_UNDER_TENSION_PER_SET = 45;
-
-type RestKind = 'COMPOUND' | 'ISOLATION' | 'CORE';
-
-function restKindOf(candidate: StrengthCandidate | undefined): RestKind {
-  if (candidate?.pattern === 'ISOLATION') return 'ISOLATION';
-  if (candidate?.pattern === 'CORE') return 'CORE';
-  return 'COMPOUND';
-}
-
-const REST_KIND_LABEL: Record<RestKind, string> = {
-  COMPOUND: 'multiarticular',
-  ISOLATION: 'isolado',
-  CORE: 'core',
-};
-
-function restRangeFor(
-  rules: ReturnType<typeof strengthRules>,
-  kind: RestKind,
-): { min: number; max: number; label: string } | null {
-  const own = rules.restByKind[kind];
-  const range = own ?? (kind === 'CORE' ? rules.restByKind['ISOLATION'] : undefined);
-  if (!range) return null;
-  const label = kind === 'CORE' && !own ? 'core (descansa como isolado)' : REST_KIND_LABEL[kind];
-  return {
-    min: range.min,
-    max: Math.max(range.max, rules.restByKind['STRENGTH_MAIN']?.max ?? range.max),
-    label,
-  };
-}
-
 function cardioIdsOf(input: StrengthInput): Set<string> {
   return new Set(input.cardio?.candidates.map((c) => c.id));
 }
@@ -132,8 +113,6 @@ const CARDIO_WEEK_TOLERANCE_HIGH = 1.25;
 
 const cardioMinutes = (e: { sets: number; durationSeconds?: number }) =>
   (e.sets * (e.durationSeconds ?? 0)) / 60;
-
-const DEFAULT_REST_MIN = { compound: 90, isolation: 60 };
 
 export interface StrengthTimeBudget {
   maxSetsPerSession: number;
@@ -162,15 +141,6 @@ export function setsThatFitInSession(
     4,
     Math.floor(((minutesPerSession - WARMUP_MINUTES - cardioMinutes) * 60) / perSet),
   );
-}
-
-function viableGroupOf(candidates: readonly StrengthCandidate[]): (group: string) => boolean {
-  const optionsPerGroup = new Map<string, number>();
-  for (const c of candidates) {
-    const group = c.muscleGroups[0];
-    if (group) optionsPerGroup.set(group, (optionsPerGroup.get(group) ?? 0) + 1);
-  }
-  return (group) => (optionsPerGroup.get(group) ?? 0) >= MIN_OPTIONS_TO_REQUIRE;
 }
 
 function majorGroupsWithOptions(candidates: readonly StrengthCandidate[]): string[] {
@@ -384,35 +354,19 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
     const emphasis = input.emphasisMuscleGroups ?? [];
     if (emphasis.length === 0 || input.sessionsPerWeek < 2) return [];
     const rules = strengthRules(context.methodology.STRENGTH, input.level);
-    const byId = new Map(input.candidates.map((c) => [c.id, c]));
-    const weekly = new Map<string, number>();
-    for (const session of output.sessions) {
-      if (session.content.modality !== 'STRENGTH') continue;
-      for (const exercise of session.content.exercises) {
-        const primary = byId.get(exercise.exerciseId)?.muscleGroups[0];
-        if (primary) {
-          weekly.set(primary, (weekly.get(primary) ?? 0) + exercise.sets * session.weeklyFrequency);
-        }
-      }
-    }
-    const viable = viableGroupOf(input.candidates);
-    const others = MAJOR_GROUPS.filter((group) => !emphasis.includes(group) && viable(group));
-    if (others.length === 0) return [];
-    const average =
-      others.reduce((sum, group) => sum + (weekly.get(group) ?? 0), 0) / others.length;
+    const weekly = weeklySetsByGroup(output.sessions, input.candidates);
     const ceiling = rules.weeklySetsPerMuscle?.max ?? Number.POSITIVE_INFINITY;
-    const target = Math.min(Math.ceil(average), ceiling);
-    const violations: Violation[] = [];
-    for (const group of emphasis.filter(viable)) {
-      const sets = weekly.get(group) ?? 0;
-      if (sets < target) {
-        violations.push({
-          path: 'sessions',
-          message: `${group} é ênfase pedida pelo aluno e tem ${sets} séries/semana, abaixo da média dos demais grupos principais (${target}). Dê mais volume e frequência a ${group}.`,
-        });
-      }
-    }
-    return violations;
+    const target = emphasisTarget(emphasis, input.candidates, weekly, ceiling);
+    if (target === null) return [];
+    const viable = viableGroupOf(input.candidates);
+    return emphasis
+      .filter((group) => viable(group) && (weekly.get(group) ?? 0) < target)
+      .map((group) =>
+        deviation(
+          'sessions',
+          `${group} é ênfase pedida pelo aluno e tem ${weekly.get(group) ?? 0} séries/semana, abaixo da média dos demais grupos principais (${target}). Dê mais volume e frequência a ${group}.`,
+        ),
+      );
   },
 
   advisoryValidator((input, output, context) => {
@@ -471,19 +425,14 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
     );
     output.sessions.forEach((session, si) => {
       if (session.content.modality !== 'STRENGTH') return;
-      const seconds = session.content.exercises.reduce(
-        (sum, e) =>
-          sum + e.sets * ((e.durationSeconds ?? SECONDS_UNDER_TENSION_PER_SET) + e.restSeconds),
-        0,
-      );
-      const minutes = WARMUP_MINUTES + seconds / 60;
+      const minutes = sessionMinutes(session.content.exercises);
       if (session.estimatedMinutes > input.minutesPerSession) {
         violations.push({
           path: `sessions.${si}.estimatedMinutes`,
           message: `${session.estimatedMinutes} min passa do tempo disponível (${input.minutesPerSession} min)`,
         });
       }
-      if (minutes > input.minutesPerSession * 1.1) {
+      if (minutes > input.minutesPerSession * SESSION_TIME_TOLERANCE) {
         const cardioIds = cardioIdsOf(input);
         const resistance = session.content.exercises.filter((e) => !cardioIds.has(e.exerciseId));
         const sets = resistance.reduce((sum, e) => sum + e.sets, 0);
@@ -493,7 +442,7 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
           message: `séries, descansos e cardio somam ~${Math.round(minutes)} min; o aluno tem ${input.minutesPerSession} min. Antes de cortar séries, use o descanso mínimo da metodologia (${compound} s nos multiarticulares, ${isolation} s nos isolados e no core): assim cabem até ${budget.maxSetsPerSession} séries de musculação nesta sessão (hoje ${sets}). Se ainda assim não couber, corte das sessões e grupos com mais séries, mantendo o volume distribuído entre os grupos principais.`,
         });
       }
-      if (session.estimatedMinutes < minutes * 0.7) {
+      if (session.estimatedMinutes < minutes * ESTIMATE_FLOOR) {
         violations.push({
           path: `sessions.${si}.estimatedMinutes`,
           message: `estimativa de ${session.estimatedMinutes} min não bate com o conteúdo (~${Math.round(minutes)} min)`,
@@ -598,10 +547,10 @@ Regras de montagem:
 1. Use SOMENTE exercícios da lista "candidates" (exerciseId exato). Eles já respeitam local, nível e limitações do aluno; prefira os de "preferredExerciseIds" quando forem equivalentes.
 2. A soma de weeklyFrequency das sessões deve ser exatamente "sessionsPerWeek". Respeite a divisão ("split"); com NO_PREFERENCE, escolha a que melhor distribui o volume e a recuperação entre os dias.
 3. Volume, frequência por grupo, esforço (RIR da fase), repetições do objetivo e descanso partem das faixas da metodologia: são o norte, não uma trava. Saia delas quando a ciência e o caso do aluno pedirem, sem passar do que é seguro. O grupo muscular de uma série é o primeiro da lista "muscleGroups". Todo grupo principal com opções em "candidates" (peito, costas, ombro, quadríceps, posterior de coxa, glúteo) precisa de volume direto e, sempre que possível, da frequência mínima por grupo. Quando o tempo não comporta o piso semanal em todos, distribua o que cabe por igual entre os grupos principais e só depois dê volume extra (inclusive à ênfase); nunca zere um grupo principal para caber no tempo. A equipe é avisada quando o volume fica abaixo do mínimo.
-4. Cada sessão tem de caber em "minutesPerSession": séries × (execução + descanso) + aquecimento. Estime estimatedMinutes honestamente; estimatedRpe (CR-10) coerente com o esforço.
+4. Cada sessão tem de caber em "minutesPerSession": séries × (execução + descanso) + aquecimento. O servidor confere a conta: se passar, ele baixa o descanso para o mínimo da metodologia e corta séries dos grupos com mais volume, e corrige estimatedMinutes. Mesmo assim, planeje para caber; estimatedRpe (CR-10) coerente com o esforço.
 5. Ordem: multiarticulares primeiro, isolados depois. O tipo de cada exercício para o descanso vem do "pattern" do candidato: ISOLATION e CORE (abdominal, prancha, lombar) descansam na faixa de isolado; todos os outros padrões, na de multiarticular.Ofereça progressão clara em "notes" (como e quando subir carga) em linguagem simples. Limites de texto: no máximo 5 notas do bloco, cada uma com até 250 caracteres e uma ideia só; "notes" de cada exercício com até 300 caracteres.
 6. priority: marque como KEY as sessões que não podem faltar na semana (as de maior volume do foco principal). Exercício por tempo usa durationSeconds, nunca reps.
-7. Se "emphasisMuscleGroups" vier preenchida, é a ênfase que o ALUNO escolheu e ela vem SEMPRE em primeiro lugar: dê a esses grupos mais volume e frequência (ao menos a média dos demais grupos principais), sempre DENTRO das faixas da metodologia e sem sacrificar os demais grupos principais. Os grupos "TO_DEVELOP" da avaliação por foto ("bodyComposition") vêm depois: complementam a ênfase sem tirar volume dela; se o aluno não escolheu ênfase (corpo todo), eles passam a orientar onde dar mais volume.
+7. Se "emphasisMuscleGroups" vier preenchida, é a ênfase que o ALUNO escolheu e ela vem SEMPRE em primeiro lugar: dê a esses grupos mais volume e frequência (ao menos a média dos demais grupos principais; o servidor completa com séries extras quando o tempo permite), sempre DENTRO das faixas da metodologia e sem sacrificar os demais grupos principais. Os grupos "TO_DEVELOP" da avaliação por foto ("bodyComposition") vêm depois: complementam a ênfase sem tirar volume dela; se o aluno não escolheu ênfase (corpo todo), eles passam a orientar onde dar mais volume.
 8. "phase" é o mesociclo deste bloco e "weeksInBlock" a duração dele, ambos já decididos: prescreva repetições, RIR, séries e descanso pelas faixas da metodologia para essa fase (Adaptação: prioridade à execução e menor volume; Força: menos séries e mais descanso nos multiarticulares-chave; Recuperação: volume reduzido mantendo frequência e exercícios). phases: UMA fase, com o foco do bloco em uma frase e endsWithDeload quando a metodologia ou a orientação pedirem recuperação no fim; o nome e as semanas são fixados pelo sistema. summary: 2 a 3 frases claras para o aluno, sem prometer resultado e sem citar dias da semana (a agenda é calculada pelo sistema).
 9. ${BODY_COMPOSITION_RULE}
 10. ${PROFESSIONAL_INSTRUCTION_RULE}
@@ -616,5 +565,7 @@ Regras de montagem:
   input: strengthInputSchema,
   output: blockOutputSchema,
   validators: strengthValidators,
+  repair: repairStrengthBlock,
+  reasoningEffort: 'high',
   maxCorrectionRounds: 3,
 });

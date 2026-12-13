@@ -167,6 +167,7 @@ Regras de montagem:
 8. ${PROFESSIONAL_INSTRUCTION_RULE}
 9. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.`,
   tier: 'REASONING',
+  reasoningEffort: 'high',
   methodology: ['HYROX'],
   state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
   input: hyroxInputSchema,

@@ -11,6 +11,7 @@ import {
   type FoodCandidate,
   type FoodRow,
 } from './menu';
+import { at } from './util';
 
 const candidate = (
   id: string,
@@ -87,6 +88,33 @@ describe('buildOption', () => {
     expect(Math.abs((swap?.energyKcal ?? 0) - (bread?.energyKcal ?? 0))).toBeLessThan(20);
   });
 
+  it('troca contável sai em unidades; troca fora da lista é descartada com aviso', () => {
+    const { option, issues, notices } = buildOption(
+      {
+        ...draft,
+        items: [
+          {
+            ...at(draft.items, 0),
+            swaps: [
+              { foodId: 'frango', unit: { singular: 'filé', plural: 'filés', grams: 100 } },
+              { foodId: 'picanha' },
+            ],
+          },
+          ...draft.items.slice(1),
+        ],
+      },
+      { energyKcal: 500, proteinG: 33 },
+      FOODS,
+      'm',
+    );
+    expect(issues).toEqual([]);
+    const swaps = option.items[0]?.swaps ?? [];
+    expect(swaps).toHaveLength(1);
+    expect(swaps[0]?.unit?.plural).toBe('filés');
+    expect((swaps[0]?.units ?? 0) * 100).toBe(swaps[0]?.grams);
+    expect(notices.join(' ')).toContain('"picanha" não está na lista permitida (troca descartada)');
+  });
+
   it('aponta alimento fora da lista, troca de outro grupo e proteína fora da meta', () => {
     const bad = buildOption(
       { ...draft, items: [{ foodId: 'picanha', grams: 100, swaps: [] }] },
@@ -102,7 +130,19 @@ describe('buildOption', () => {
       FOODS,
       'm',
     );
-    expect(wrongSwap.issues.join(' ')).toContain('não é uma troca equivalente');
+    expect(wrongSwap.issues).toEqual([]);
+    expect(wrongSwap.notices.join(' ')).toContain('não é uma troca equivalente');
+    expect(wrongSwap.notices.join(' ')).toContain('(troca descartada)');
+    expect(wrongSwap.option.items[0]?.swaps).toEqual([]);
+
+    const keptWrongSwap = buildOption(
+      { ...draft, items: [{ foodId: 'pao', grams: 100, swaps: [{ foodId: 'banana' }] }] },
+      { energyKcal: 250, proteinG: 9 },
+      FOODS,
+      'm',
+      false,
+    );
+    expect(keptWrongSwap.issues.join(' ')).toContain('não é uma troca equivalente');
 
     const lowProtein = buildOption(
       { ...draft, items: [{ foodId: 'banana', grams: 300, swaps: [] }] },
@@ -127,7 +167,7 @@ describe('buildOption', () => {
         0,
       ),
     );
-    const { issues } = buildOption(
+    const { notices } = buildOption(
       {
         title: 'Arroz',
         estimatedCostBrl: 3,
@@ -137,7 +177,7 @@ describe('buildOption', () => {
       potato,
       'm',
     );
-    expect(issues.join(' ')).toContain('densidade parecida');
+    expect(notices.join(' ')).toContain('densidade parecida');
   });
 
   it('na edição do profissional as quantidades não são ajustadas', () => {

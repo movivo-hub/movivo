@@ -7,6 +7,7 @@ import {
   dayBounds,
   energyRangeFor,
   estimateExpenditure,
+  minIntakeForWeeklyLoss,
   weeklyLossPct,
 } from './energy';
 import { isHeavyLower, isIntense, loadedLowerGroups, srpe, weeklyLoad } from './load';
@@ -150,6 +151,12 @@ describe('energia', () => {
     const harsh = weeklyLossPct(2_400, 1_600, 80);
     expect(harsh).toBeGreaterThan(mild);
     expect(weeklyLossPct(2_000, 2_200, 80)).toBe(0);
+  });
+
+  it('ingestão mínima para não passar da perda semanal máxima', () => {
+    const floor = minIntakeForWeeklyLoss(2_600, 80, 1);
+    expect(floor).toBe(1_720);
+    expect(weeklyLossPct(2_600, floor, 80)).toBeCloseTo(1);
   });
 });
 

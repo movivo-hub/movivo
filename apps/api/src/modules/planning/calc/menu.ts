@@ -14,6 +14,7 @@ import {
 
 import { fold } from '../tasks/common';
 import { FORBIDDEN_FOODS, mentions } from './food-rules';
+import { fitPortions } from './portion-fit';
 
 export const foodCandidateSchema = z.object({
   id: z.string().min(1).max(60),
@@ -418,7 +419,6 @@ export type DraftMeal = z.infer<typeof draftMealSchema>;
 
 export const ENERGY_TOLERANCE = 0.12;
 export const PROTEIN_TOLERANCE = { min: 0.8, max: 1.35 };
-export const FIT_FACTOR = { min: 0.6, max: 1.6 };
 export const SWAP_VOLUME = { min: 0.3, max: 3.5 };
 export const MAX_SWAP_GRAMS = 600;
 export const COST_PER_1000_KCAL = { min: 1.5, max: 40 };
@@ -479,26 +479,26 @@ export interface MealTarget {
 export interface BuiltOption {
   option: MealOption;
   issues: string[];
+  notices: string[];
 }
+
+type SwapResult = { swap: MealSwap } | { problem: string };
 
 function buildSwap(
   item: MealItem,
   itemFood: FoodCandidate,
   draft: DraftSwap,
   foods: ReadonlyMap<string, FoodCandidate>,
-  issues: string[],
   path: string,
-): MealSwap | null {
+): SwapResult {
   const food = foods.get(draft.foodId);
   if (!food) {
-    issues.push(`${path}: o alimento "${draft.foodId}" não está na lista permitida`);
-    return null;
+    return { problem: `${path}: o alimento "${draft.foodId}" não está na lista permitida` };
   }
   if (food.id === itemFood.id || groupOf(food) !== groupOf(itemFood)) {
-    issues.push(
-      `${path}: "${food.name}" não é uma troca equivalente de "${itemFood.name}" (use o mesmo grupo de alimento)`,
-    );
-    return null;
+    return {
+      problem: `${path}: "${food.name}" não é uma troca equivalente de "${itemFood.name}" (use o mesmo grupo de alimento)`,
+    };
   }
   const raw = (item.energyKcal / food.energyKcal) * 100;
   const unit = countableUnit(draft.unit);
@@ -508,17 +508,18 @@ function buildSwap(
     snapped.grams > item.grams * SWAP_VOLUME.max ||
     snapped.grams < item.grams * SWAP_VOLUME.min
   ) {
-    issues.push(
-      `${path}: "${food.name}" pediria ${snapped.grams} g para igualar a energia de ${item.grams} g de "${itemFood.name}"; escolha uma troca de densidade parecida`,
-    );
-    return null;
+    return {
+      problem: `${path}: "${food.name}" pediria ${snapped.grams} g para igualar a energia de ${item.grams} g de "${itemFood.name}"; escolha uma troca de densidade parecida`,
+    };
   }
   return {
-    foodId: food.id,
-    name: food.name,
-    grams: snapped.grams,
-    ...(unit ? { unit, units: snapped.units } : {}),
-    energyKcal: Math.round(nutrients(food, snapped.grams).energyKcal),
+    swap: {
+      foodId: food.id,
+      name: food.name,
+      grams: snapped.grams,
+      ...(unit ? { unit, units: snapped.units } : {}),
+      energyKcal: Math.round(nutrients(food, snapped.grams).energyKcal),
+    },
   };
 }
 
@@ -530,6 +531,7 @@ export function buildOption(
   fit = true,
 ): BuiltOption {
   const issues: string[] = [];
+  const notices: string[] = [];
   const known = draft.items.flatMap((item) => {
     const food = foods.get(item.foodId);
     if (!food) {
@@ -538,26 +540,28 @@ export function buildOption(
     }
     return [{ item, food }];
   });
-  const rawKcal = known.reduce(
-    (s, { item, food }) => s + nutrients(food, item.grams).energyKcal,
-    0,
-  );
-  let factor = 1;
-  if (fit && rawKcal > 0) {
-    factor = target.energyKcal / rawKcal;
-    if (factor < FIT_FACTOR.min || factor > FIT_FACTOR.max) {
-      issues.push(
-        `${path}: as quantidades somam ~${Math.round(rawKcal)} kcal e a refeição pede ~${Math.round(target.energyKcal)} kcal; ajuste as proporções`,
-      );
-      factor = Math.min(FIT_FACTOR.max, Math.max(FIT_FACTOR.min, factor));
-    }
+  const portions = fit
+    ? fitPortions(
+        known.map(({ item, food }) => ({ grams: item.grams, food })),
+        target,
+      )
+    : null;
+  if (portions && !portions.reached) {
+    const rawKcal = known.reduce(
+      (s, { item, food }) => s + nutrients(food, item.grams).energyKcal,
+      0,
+    );
+    issues.push(
+      `${path}: as quantidades somam ~${Math.round(rawKcal)} kcal e a refeição pede ~${Math.round(target.energyKcal)} kcal com ~${Math.round(target.proteinG)} g de proteína; ajuste as proporções entre a fonte de proteína e o resto do prato`,
+    );
   }
 
   const items: MealItem[] = [];
   let fiber = 0;
-  for (const { item, food } of known) {
+  for (const [index, { item, food }] of known.entries()) {
     const unit = countableUnit(item.unit);
-    const snapped = fit ? snap(item.grams * factor, unit) : snap(item.grams, unit);
+    const factor = portions?.factors[index] ?? 1;
+    const snapped = snap(item.grams * factor, unit);
     const grams = fit ? snapped.grams : Math.round(item.grams);
     const n = nutrients(food, grams);
     fiber += n.fiberG;
@@ -573,15 +577,11 @@ export function buildOption(
       swaps: [],
     };
     built.swaps = item.swaps.flatMap((swap, i) => {
-      const made = buildSwap(
-        built,
-        food,
-        swap,
-        foods,
-        issues,
-        `${path}.items.${items.length}.swaps.${i}`,
-      );
-      return made ? [made] : [];
+      const made = buildSwap(built, food, swap, foods, `${path}.items.${items.length}.swaps.${i}`);
+      if ('swap' in made) return [made.swap];
+      if (fit) notices.push(`${made.problem} (troca descartada)`);
+      else issues.push(made.problem);
+      return [];
     });
     items.push(built);
   }
@@ -615,7 +615,7 @@ export function buildOption(
       );
     }
   }
-  return { option, issues };
+  return { option, issues, notices };
 }
 
 export function mealTarget(

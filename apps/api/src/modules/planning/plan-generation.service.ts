@@ -101,6 +101,7 @@ import {
   nutritionTask,
   type NutritionOutput,
 } from './tasks/nutrition';
+import { repairNutrition } from './tasks/nutrition-repair';
 import { manualTrainingSkeleton, modalityName } from './manual-protocol';
 import { runningTask } from './tasks/running';
 import { strategyTask, type StrategyInput } from './tasks/strategy';
@@ -532,7 +533,7 @@ export class PlanGenerationService {
       foods: await this.foods.forStudent(userId, input.dietaryRestrictions),
       professionalInstruction: undefined,
     };
-    const structure = finalizeNutrition(parsed.data, fullInput);
+    const structure = finalizeNutrition(repairNutrition(fullInput, parsed.data), fullInput);
     const goalId = view.goal.goalId;
     return this.db.runAsSystem(async (tx) => {
       const { planId } = await this.publisher.createNutritionDraft(tx, {

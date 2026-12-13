@@ -16,6 +16,7 @@ import type { FoodCandidate } from '../calc/menu';
 import {
   finalizeNutrition,
   nutritionValidators,
+  rebuildNutrition,
   type NutritionInput,
   type NutritionOutput,
 } from './nutrition';
@@ -686,10 +687,24 @@ describe('strength.build_block', () => {
         ),
       );
 
-    it('grupo de ênfase com volume abaixo da média dos demais é recusado', async () => {
+    it('grupo de ênfase com volume abaixo da média dos demais vira aviso para a auditoria', async () => {
       const input = strengthInput({ candidates, emphasisMuscleGroups: ['glúteo'] });
-      const found = (await run(strengthValidators, input, withGluteSets(2), ctx)).join(' | ');
-      expect(found).toContain('glúteo é ênfase pedida pelo aluno');
+      const { blocking, advisory } = await runBySeverity(
+        strengthValidators,
+        input,
+        withGluteSets(2),
+        ctx,
+      );
+      expect(blocking.join(' | ')).not.toContain('ênfase pedida');
+      expect(advisory.join(' | ')).toContain('glúteo é ênfase pedida pelo aluno');
+    });
+
+    it('grupo de ênfase sem nenhuma série aparece com zero séries', async () => {
+      const input = strengthInput({ candidates, emphasisMuscleGroups: ['bíceps'] });
+      const { advisory } = await runBySeverity(strengthValidators, input, withGluteSets(4), ctx);
+      expect(advisory.join(' | ')).toContain(
+        'bíceps é ênfase pedida pelo aluno e tem 0 séries/semana',
+      );
     });
 
     it('grupo de ênfase com ao menos a média dos demais passa', async () => {
@@ -1954,21 +1969,32 @@ describe('nutrition.build_plan', () => {
     );
 
     const lowProtein = nutritionOutput();
-    at(at(lowProtein.meals, 2).options ?? [], 0).items = [
-      draftItem('iogurte', 200),
-      draftItem('banana', 60),
-    ];
+    at(at(lowProtein.meals, 2).options ?? [], 0).items = [draftItem('banana', 200)];
     expect(
       (await run(nutritionValidators, nutritionInput(), lowProtein, ctx)).join(' | '),
     ).toContain('de proteína e a meta da refeição');
   });
 
-  it('recusa troca de outro grupo de alimento', async () => {
+  it('na edição da equipe, troca de outro grupo continua barrando com o caminho da opção', () => {
+    const structure = finalizeNutrition(nutritionOutput(), nutritionInput());
+    const item = at(at(at(structure.meals, 3).options ?? [], 0).items, 0);
+    item.swaps = [{ ...at(item.swaps, 0), foodId: 'banana' }];
+    const { violations } = rebuildNutrition(structure, nutritionInput());
+    const swap = violations.find((v) => v.message.includes('não é uma troca equivalente'));
+    expect(swap?.path).toBe('meals.3.options.0.items.0.swaps.0');
+  });
+
+  it('descarta troca de outro grupo de alimento e avisa a auditoria', async () => {
     const output = nutritionOutput();
     at(at(at(output.meals, 3).options ?? [], 0).items, 0).swaps = [swapOf('banana')];
-    expect((await run(nutritionValidators, nutritionInput(), output, ctx)).join(' | ')).toContain(
-      'não é uma troca equivalente',
+    const { blocking, advisory } = await runBySeverity(
+      nutritionValidators,
+      nutritionInput(),
+      output,
+      ctx,
     );
+    expect(blocking.join(' | ')).not.toContain('não é uma troca equivalente');
+    expect(advisory.join(' | ')).toContain('não é uma troca equivalente');
   });
 
   it('qualidade do cardápio: almoço e jantar levam vegetais, o dia leva fruta, proteínas variam', async () => {

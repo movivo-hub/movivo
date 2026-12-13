@@ -401,6 +401,7 @@ Regras de montagem:
 13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.
 14. ${COMBINED_SLOT_RULE} Nas sessões combinadas, a corrida vem depois da musculação: prefira corrida leve (EASY, RECOVERY ou leve com strides), para não somar duas cargas fortes na mesma janela.`,
   tier: 'REASONING',
+  reasoningEffort: 'high',
   methodology: ['RUNNING'],
   state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
   input: runningInputSchema,
