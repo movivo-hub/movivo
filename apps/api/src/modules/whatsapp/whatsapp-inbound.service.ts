@@ -280,7 +280,8 @@ export class WhatsappInboundService {
     }
 
     const batchKey = this.keys.forUser(userId, 'ai-response', 'batch');
-    await this.redis.rpush(batchKey, JSON.stringify({ text, ts: startedAt, messageId }));
+    const { replyTo } = message;
+    await this.redis.rpush(batchKey, JSON.stringify({ text, ts: startedAt, messageId, replyTo }));
     await this.redis.expire(batchKey, BATCH_TTL_SECONDS);
 
     const debounceKey = this.keys.forUser(userId, 'ai-response', 'debounce');

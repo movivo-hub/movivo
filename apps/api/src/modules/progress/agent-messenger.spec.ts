@@ -5,13 +5,36 @@ import { AgentMessenger } from './agent-messenger';
 const ANA = '11111111-1111-4111-8111-111111111111';
 const BRUNO = '22222222-2222-4222-8222-222222222222';
 
-function makeMessenger() {
-  const store = { persistTurn: vi.fn().mockResolvedValue(undefined) };
+const NOW = new Date('2026-12-13T22:15:00Z');
+
+function makeMessenger(options: { sends?: number[]; turns?: object[] } = {}) {
+  const store = {
+    persistTurn: vi.fn().mockResolvedValue(undefined),
+    recentTurns: vi.fn().mockResolvedValue(options.turns ?? []),
+  };
   const queues = { enqueue: vi.fn().mockResolvedValue(undefined) };
-  const logger = { setContext: vi.fn(), warn: vi.fn() };
-  const messenger = new AgentMessenger(store as never, queues as never, logger as never);
-  return { messenger, queues };
+  const sent = new Map<string, number>((options.sends ?? []).map((at) => [`${at}:x`, at]));
+  const redis = {
+    zrangebyscore: vi.fn(async (_key: string, min: number) =>
+      [...sent.entries()].filter(([, at]) => at >= min).flatMap(([m, at]) => [m, String(at)]),
+    ),
+    zadd: vi.fn(async (_key: string, at: number, member: string) => sent.set(member, at)),
+    zremrangebyscore: vi.fn().mockResolvedValue(0),
+    expire: vi.fn().mockResolvedValue(1),
+  };
+  const keys = { forUser: (user: string, ...parts: string[]) => [user, ...parts].join(':') };
+  const logger = { setContext: vi.fn(), warn: vi.fn(), info: vi.fn() };
+  const messenger = new AgentMessenger(
+    store as never,
+    queues as never,
+    redis as never,
+    keys as never,
+    logger as never,
+  );
+  return { messenger, queues, store, redis };
 }
+
+const minutesAgo = (minutes: number) => NOW.getTime() - minutes * 60_000;
 
 const outboundJobIds = (queues: { enqueue: ReturnType<typeof vi.fn> }) =>
   queues.enqueue.mock.calls
@@ -38,5 +61,70 @@ describe('AgentMessenger', () => {
     await messenger.send(ANA, ['a'], 'day-summary_2026-11-11');
     const [first, second] = outboundJobIds(queues);
     expect(first).toBe(second);
+  });
+
+  it('o quarto acompanhamento em 3 horas espera a janela abrir, sem gravar nada agora', async () => {
+    const { messenger, queues, store } = makeMessenger({
+      sends: [minutesAgo(170), minutesAgo(60), minutesAgo(10)],
+    });
+    await messenger.send(ANA, ['Boa noite!'], 'nutrition_u_2026-12-13', NOW);
+    expect(store.persistTurn).not.toHaveBeenCalled();
+    expect(queues.enqueue).toHaveBeenCalledWith(
+      'student-follow-up',
+      'deferred-message',
+      {
+        kind: 'DEFERRED_MESSAGE',
+        userId: ANA,
+        messages: ['Boa noite!'],
+        dedupeId: 'nutrition_u_2026-12-13',
+      },
+      {
+        jobId: `deferred_${ANA}_nutrition_u_2026-12-13_${NOW.getTime() + 11 * 60_000}`,
+        delay: 11 * 60_000,
+      },
+    );
+  });
+
+  it('com pergunta nossa sem resposta, o acompanhamento vai sem perguntar de novo', async () => {
+    const turns = [
+      { direction: 'OUTBOUND', text: 'Qual horário fica melhor?', at: new Date(minutesAgo(15)) },
+    ];
+    const { messenger, store, redis } = makeMessenger({ turns });
+    await messenger.send(
+      ANA,
+      ['Bom começo!', 'Você conseguiu treinar?'],
+      'training_u_2026-12-13',
+      NOW,
+    );
+    expect(store.persistTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Bom começo!' }),
+    );
+    expect(redis.zadd).toHaveBeenCalledWith(
+      `${ANA}:proactive:sent`,
+      NOW.getTime(),
+      `${NOW.getTime()}:training_u_2026-12-13`,
+    );
+    expect(store.recentTurns).toHaveBeenCalledWith(ANA, new Date(NOW.getTime() - 6 * 3_600_000));
+  });
+
+  it('se a mensagem só repetiria a pergunta, não manda', async () => {
+    const turns = [
+      { direction: 'OUTBOUND', text: 'Como foi o treino?', at: new Date(minutesAgo(5)) },
+    ];
+    const { messenger, store, queues } = makeMessenger({ turns });
+    await messenger.send(ANA, ['O que atrapalhou?'], 'missed_2026-12-13', NOW);
+    expect(store.persistTurn).not.toHaveBeenCalled();
+    expect(queues.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('resposta ao que o aluno fez (dor, treino registrado) não entra no limite', async () => {
+    const { messenger, store, redis } = makeMessenger({
+      sends: [minutesAgo(30), minutesAgo(20), minutesAgo(10)],
+    });
+    await messenger.send(ANA, ['Como está a dor agora?'], 'pain_exec-1', NOW);
+    expect(redis.zrangebyscore).not.toHaveBeenCalled();
+    expect(store.persistTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Como está a dor agora?' }),
+    );
   });
 });

@@ -47,7 +47,7 @@ import { reviewTask, type ReviewInput, type ReviewOutput } from './tasks';
 const HISTORY_WEEKS = 6;
 
 export type ReviewResult =
-  | { status: 'SKIPPED'; reason: 'ALREADY_REVIEWED' | 'NO_ACTIVITY' }
+  | { status: 'SKIPPED'; reason: 'ALREADY_REVIEWED' | 'NO_ACTIVITY' | 'FOLLOW_UP_NOT_STARTED' }
   | {
       status: 'REVIEWED';
       weekStart: string;
@@ -86,7 +86,7 @@ export class WeeklyReviewService {
 
   async review(
     userId: string,
-    options: { now?: Date; weekStart?: string } = {},
+    options: { now?: Date; weekStart?: string; since?: string | null } = {},
   ): Promise<ReviewResult> {
     const now = options.now ?? new Date();
     const stateRead = await this.state.read(userId, ['identity', 'goals'], now);
@@ -94,7 +94,7 @@ export class WeeklyReviewService {
     const today = todayIn(timezone ?? null, now);
     const weekStart = options.weekStart ?? reviewWeekStart(today);
 
-    const { weeks, hasNutritionPlan, already, loadMetrics } = await this.db.runAsUser(
+    const { history, hasNutritionPlan, already, loadMetrics } = await this.db.runAsUser(
       userId,
       'USER',
       async (tx) => {
@@ -109,12 +109,14 @@ export class WeeklyReviewService {
         return {
           already: existing !== undefined,
           hasNutritionPlan: plan !== undefined,
-          weeks: await collectWeeks(tx, userId, weekStart, HISTORY_WEEKS),
+          history: await collectWeeks(tx, userId, weekStart, HISTORY_WEEKS),
           loadMetrics: await collectLoadMetrics(tx, userId, addDays(weekStart, 6)),
         };
       },
     );
     if (already) return { status: 'SKIPPED', reason: 'ALREADY_REVIEWED' };
+    const since = options.since;
+    const weeks = since ? history.filter((week) => week.weekStart >= since) : history;
     if (weeks.slice(-2).every((w) => w.planned === 0 && w.load === 0)) {
       return { status: 'SKIPPED', reason: 'NO_ACTIVITY' };
     }

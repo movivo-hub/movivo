@@ -6,6 +6,7 @@ import { AppConfigService } from '../../../core/config';
 import { parseFeedback } from '../feedback';
 import {
   MAX_INBOUND_TEXT_LENGTH,
+  MAX_REPLY_TO_LENGTH,
   type MirrorCapture,
   type NormalizedInbound,
   normalizedInboundSchema,
@@ -30,9 +31,22 @@ const keySchema = z.object({
   participant: z.string().max(200).optional(),
 });
 
+const contextInfoSchema = z
+  .object({
+    quotedMessage: z
+      .object({
+        conversation: z.string().optional(),
+        extendedTextMessage: z.object({ text: z.string().optional() }).optional(),
+        imageMessage: z.object({ caption: z.string().optional() }).optional(),
+      })
+      .optional(),
+  })
+  .optional();
+
 const imageMessageSchema = z.object({
   caption: z.string().optional(),
   mimetype: z.string().optional(),
+  contextInfo: contextInfoSchema,
 });
 
 const documentMessageSchema = z.object({
@@ -42,7 +56,9 @@ const documentMessageSchema = z.object({
 
 const messageSchema = z.object({
   conversation: z.string().optional(),
-  extendedTextMessage: z.object({ text: z.string().optional() }).optional(),
+  extendedTextMessage: z
+    .object({ text: z.string().optional(), contextInfo: contextInfoSchema })
+    .optional(),
   buttonsResponseMessage: z
     .object({ selectedButtonId: z.string().optional(), selectedDisplayText: z.string().optional() })
     .optional(),
@@ -60,6 +76,7 @@ const messageSchema = z.object({
       seconds: z.number().positive().optional(),
       mimetype: z.string().optional(),
       ptt: z.boolean().optional(),
+      contextInfo: contextInfoSchema,
     })
     .optional(),
   imageMessage: imageMessageSchema.optional(),
@@ -74,6 +91,7 @@ const upsertDataSchema = z.object({
   message: messageSchema.optional(),
   messageType: z.string().optional(),
   messageTimestamp: z.union([z.number(), z.string()]).optional(),
+  contextInfo: contextInfoSchema,
 });
 
 const envelopeSchema = z.object({
@@ -87,6 +105,19 @@ const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 function sanitizeText(raw: string): string {
   return raw.normalize('NFC').replace(CONTROL_CHARS, '').trim().slice(0, MAX_INBOUND_TEXT_LENGTH);
+}
+
+function quotedTextOf(...contexts: Array<z.infer<typeof contextInfoSchema>>): string | undefined {
+  for (const context of contexts) {
+    const quoted = context?.quotedMessage;
+    const raw = firstNonEmpty(
+      quoted?.conversation,
+      quoted?.extendedTextMessage?.text,
+      quoted?.imageMessage?.caption,
+    );
+    if (raw) return sanitizeText(raw).slice(0, MAX_REPLY_TO_LENGTH);
+  }
+  return undefined;
 }
 
 function firstNonEmpty(...candidates: Array<string | undefined>): string | undefined {
@@ -131,7 +162,7 @@ export class EvolutionInboundEdge implements WhatsappInboundEdge {
 
     const parsed = upsertDataSchema.safeParse(envelope.data.data);
     if (!parsed.success) return null;
-    const { key, message, messageTimestamp } = parsed.data;
+    const { key, message, messageTimestamp, contextInfo } = parsed.data;
 
     if (key.fromMe === true) return this.discard('from_me');
     if (typeof key.participant === 'string' && key.participant.trim().length > 0) {
@@ -156,6 +187,13 @@ export class EvolutionInboundEdge implements WhatsappInboundEdge {
       buttonId,
     );
 
+    const replyTo = quotedTextOf(
+      contextInfo,
+      message?.extendedTextMessage?.contextInfo,
+      message?.imageMessage?.contextInfo,
+      message?.audioMessage?.contextInfo,
+    );
+    const reply = replyTo ? { replyTo } : {};
     let candidate: unknown;
     const document =
       message?.documentMessage ?? message?.documentWithCaptionMessage?.message?.documentMessage;
@@ -167,6 +205,7 @@ export class EvolutionInboundEdge implements WhatsappInboundEdge {
         from,
         text,
         ...(buttonId ? { buttonId: buttonId.slice(0, 100) } : {}),
+        ...reply,
       };
     } else if (message?.audioMessage) {
       candidate = {
@@ -178,13 +217,16 @@ export class EvolutionInboundEdge implements WhatsappInboundEdge {
             ? { durationSeconds: Math.ceil(message.audioMessage.seconds) }
             : {}),
         },
+        ...reply,
       };
     } else if (message?.imageMessage || document?.mimetype === 'application/pdf') {
       const media = message?.imageMessage ?? document;
       const fileLength = Number(document?.fileLength);
+      const caption = sanitizeText(message?.imageMessage?.caption ?? '');
       candidate = {
         messageId: key.id,
         from,
+        ...(caption ? { text: caption } : {}),
         media: {
           mediaKey: JSON.stringify(key),
           mimetype: media?.mimetype?.slice(0, 100) || 'image/jpeg',
@@ -192,6 +234,7 @@ export class EvolutionInboundEdge implements WhatsappInboundEdge {
             ? { fileLength: Math.floor(fileLength) }
             : {}),
         },
+        ...reply,
       };
     } else {
       return this.discard('unsupported_message_type');

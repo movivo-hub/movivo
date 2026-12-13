@@ -2,7 +2,8 @@ import type { MealSlot } from '@movivo/shared';
 
 export type FollowUpJob =
   | { kind: 'PAIN' | 'WORKOUT_FEEDBACK'; userId: string; executionId: string }
-  | { kind: 'MEAL_REMINDER'; userId: string; slot: MealSlot }
+  | { kind: 'MEAL_REMINDER'; userId: string; slot: MealSlot; postponed?: boolean }
+  | { kind: 'DEFERRED_MESSAGE'; userId: string; messages: string[]; dedupeId: string }
   | { kind: 'DAY_SUMMARY' | 'LOGGING_GAP'; userId: string }
   | {
       kind: 'SPECIALIST_DAILY';
