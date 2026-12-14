@@ -164,6 +164,40 @@ describe('travas', () => {
     expect(updates).toEqual([{ status: 'INACTIVE' }, { revokedAt: expect.any(Date) }]);
   });
 
+  it('reativar quem nunca aceitou o convite volta para INVITED e libera o reenvio', async () => {
+    const { service, updates, store, email } = setup({
+      selects: [
+        [member({ status: 'INACTIVE', mfaEnabledAt: null })],
+        [],
+        [member({ status: 'INVITED' })],
+      ],
+      emailConfigured: true,
+    });
+    const result = await service.setActive(ADMIN as never, OTHER, true);
+    expect(updates).toEqual([{ status: 'INVITED' }]);
+    expect(result.data.message).toMatch(/Reenviar convite/);
+    await service.resendInvite(ADMIN as never, OTHER);
+    expect(email.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'ana@movivo.test' }));
+    expect([...store.keys()].some((key) => key.startsWith('staff-invite:'))).toBe(true);
+  });
+
+  it('reativar quem já aceitou o convite volta para ACTIVE', async () => {
+    const { service, updates } = setup({
+      selects: [[member({ status: 'INACTIVE', mfaEnabledAt: null })], [{ id: 1 }]],
+    });
+    const result = await service.setActive(ADMIN as never, OTHER, true);
+    expect(updates).toEqual([{ status: 'ACTIVE' }]);
+    expect(result.data.message).toBe('Conta reativada.');
+  });
+
+  it('reativar quem já usa o autenticador volta para ACTIVE sem consultar o convite', async () => {
+    const { service, updates } = setup({
+      selects: [[member({ status: 'INACTIVE', mfaEnabledAt: new Date() })]],
+    });
+    await service.setActive(ADMIN as never, OTHER, true);
+    expect(updates).toEqual([{ status: 'ACTIVE' }]);
+  });
+
   it('mudar papel derruba as sessões', async () => {
     const { service, updates } = setup({ selects: [[member()]] });
     await service.changeRole(ADMIN as never, OTHER, { role: 'FINANCE' });
