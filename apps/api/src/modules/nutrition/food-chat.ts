@@ -156,3 +156,29 @@ export function waterMessage(addedMl: number, totalMl: number, targetMl: number 
   const base = `Anotei +${num(addedMl)} ml de água. Hoje: ${litersLabel(totalMl)}`;
   return targetMl ? `${base} de ${litersLabel(targetMl)} da sua meta.` : `${base}.`;
 }
+
+const inMeal = (meal: MealSlot) =>
+  `${meal === 'SUPPER' ? 'na' : 'no'} ${MEAL_SLOT_LABELS[meal].toLowerCase()}`;
+
+export function mealQuestionMessage(
+  labels: readonly string[],
+  choices: readonly MealSlot[],
+): string {
+  const options = choices.map((slot, index) => `${index + 1}. ${MEAL_SLOT_LABELS[slot]}`);
+  return [
+    `Anotei: ${namesOf(labels)}.\nQual refeição é essa?\n${options.join('\n')}`,
+    'Me responde com o número ou o nome da refeição.',
+  ].join(WHATSAPP_BUBBLE_SEPARATOR);
+}
+
+export function queuedMealQuestionMessage(labels: readonly string[]): string {
+  return `Anotei também: ${namesOf(labels)}. Assim que você me disser a refeição do registro anterior, eu pergunto a deste.`;
+}
+
+export function assumedMealNote(meal: MealSlot): string {
+  return `Como não tive sua resposta, coloquei ${inMeal(meal)}, pelo horário em que você mandou. Se foi outra refeição, é só me dizer que eu corrijo.`;
+}
+
+export function alreadyLoggedMessage(meal: MealSlot): string {
+  return `Isso já está registrado ${inMeal(meal)}. Se faltou alguma coisa, é só me contar.`;
+}

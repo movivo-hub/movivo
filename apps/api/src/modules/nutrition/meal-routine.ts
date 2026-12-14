@@ -1,11 +1,4 @@
-import {
-  type DailyTargets,
-  type MealOption,
-  type MealSlot,
-  type NutritionPlanStructure,
-} from '@movivo/shared';
-
-import { cleanFoodName, quantityLabel } from '../planning/calc/menu';
+import { type DailyTargets, type MealSlot, type NutritionPlanStructure } from '@movivo/shared';
 
 export const MEAL_CLOCK: Readonly<Partial<Record<MealSlot, string>>> = {
   BREAKFAST: '07:30',
@@ -26,22 +19,58 @@ export function trackedSlots(structure: Pick<NutritionPlanStructure, 'meals'>): 
   return structure.meals.map((meal) => meal.slot).filter((slot) => TRACKED.has(slot));
 }
 
-export function slotDueAt(localTime: string, slots: readonly MealSlot[]): MealSlot | null {
-  return slots.find((slot) => MEAL_CLOCK[slot] === localTime) ?? null;
-}
-
 export function toMinutes(time: string): number {
   const [hours, minutes] = time.split(':').map(Number);
   return (hours ?? 0) * 60 + (minutes ?? 0);
 }
 
-const lowerFirst = (text: string) => (text ? text.charAt(0).toLowerCase() + text.slice(1) : text);
+export function closestMeal(localTime: string, slots: readonly MealSlot[]): MealSlot {
+  const timed = slots.filter((slot) => TRACKED.has(slot));
+  const candidates = timed.length > 0 ? timed : [...TRACKED];
+  const now = toMinutes(localTime);
+  const distance = (slot: MealSlot) => Math.abs(toMinutes(MEAL_CLOCK[slot] as string) - now);
+  return candidates.reduce((best, slot) => (distance(slot) < distance(best) ? slot : best));
+}
 
-export function optionLines(option: MealOption): string[] {
-  return option.items.map(
-    (item) =>
-      `- ${quantityLabel({ grams: item.grams, name: item.name, unit: item.unit, units: item.units })} de ${lowerFirst(cleanFoodName(item.name))}`,
-  );
+export interface LogReminder {
+  at: string;
+  quietSince: string | null;
+}
+
+export const LOG_REMINDERS: readonly LogReminder[] = [
+  { at: '08:00', quietSince: null },
+  { at: '12:00', quietSince: '00:00' },
+  { at: '19:00', quietSince: null },
+  { at: '21:30', quietSince: '19:00' },
+];
+
+export function logReminderAt(localTime: string): LogReminder | null {
+  return LOG_REMINDERS.find((reminder) => reminder.at === localTime) ?? null;
+}
+
+export function reminderIsQuieted(reminder: LogReminder, loggedAt: readonly string[]): boolean {
+  const since = reminder.quietSince;
+  return since !== null && loggedAt.some((time) => time >= since && time < reminder.at);
+}
+
+export function logReminderMessage(at: string, firstName: string | null): string {
+  const name = firstName ? `, ${firstName}` : '';
+  const lead = (text: string) =>
+    firstName ? `${firstName}, ${text}` : text.charAt(0).toUpperCase() + text.slice(1);
+  switch (at) {
+    case '08:00':
+      return `Bom dia${name}! Lembrete do dia: registre por aqui as suas refeições de hoje. Pode mandar foto, áudio ou texto, e me diga qual refeição é (café da manhã, almoço, lanche...).`;
+    case '12:00':
+      return lead(
+        'não esquece de registrar as suas refeições de hoje: manda foto, áudio ou texto e me diz qual refeição é.',
+      );
+    case '19:00':
+      return `Boa noite${name}! Já registrou as suas refeições de hoje? Manda foto, áudio ou texto do que comeu e me diz qual refeição foi.`;
+    default:
+      return lead(
+        'antes de fechar o dia: se faltou registrar alguma refeição, manda aqui (foto, áudio ou texto) e me diz qual refeição foi.',
+      );
+  }
 }
 
 export interface LoggedMeal {
@@ -134,4 +163,11 @@ export function unknownNumbers(text: string, allowed: readonly number[]): string
     if (n <= 12) return false;
     return !allowed.some((a) => Math.abs(n - a) <= Math.max(1, Math.abs(a) * 0.03));
   });
+}
+
+export function mealChoices(planned: readonly MealSlot[], logged: readonly MealSlot[]): MealSlot[] {
+  const base = planned.length > 0 ? [...new Set(planned)] : [...TRACKED];
+  const done = new Set(logged);
+  const open = base.filter((slot) => !done.has(slot));
+  return open.length > 0 ? open : base;
 }

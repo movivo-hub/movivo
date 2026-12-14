@@ -74,7 +74,6 @@ import {
 } from '../planning/inputs';
 import { fold, healthRecords } from '../planning/tasks/common';
 import { parseStateView } from '../planning/state-view';
-import { clockLabel } from '../nutrition/meal-timing';
 import { TRAINING_START_PREFERENCE } from '../student-state/follow-up-start';
 import { ObservationService } from '../student-state/observation.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
@@ -92,7 +91,6 @@ import {
   swapScopeOf,
   type SwapScope,
 } from './swap-scope';
-import { MealTimingStore } from './meal-timing.store';
 import { withReplyTo } from './reply-context';
 import { isSlotOnlyChange, slotLabel } from './routine-change';
 import { dayLabel, resolveDay, resolveSession, type WeekSession } from './session-move';
@@ -241,7 +239,6 @@ export class ConversationOrchestrator {
     private readonly faq: FaqService,
     private readonly forbiddenTopics: ForbiddenTopicsService,
     private readonly guardrails: L1GuardrailService,
-    private readonly mealTiming: MealTimingStore,
     private readonly logger: PinoLogger,
     @Optional()
     @Inject(KnowledgeRetrievalService)
@@ -270,6 +267,26 @@ export class ConversationOrchestrator {
       { fallback: rest.reply ?? undefined, situation: situation.situation },
     );
     return { ...written, status: rest.status, intent: rest.intent ?? written.intent };
+  }
+
+  async answerFoodPhoto(
+    userId: string,
+    question: string,
+    foods: readonly string[],
+    now: Date = new Date(),
+  ): Promise<string> {
+    const identity = (await this.state.read(userId, ['identity'], now)).slices.identity as
+      { biologicalSex?: string | null } | undefined;
+    const text = `${question.trim() || 'O que você acha dessa refeição?'}\n(Foto enviada pelo aluno. Alimentos vistos: ${foods.join(', ')}.)`;
+    const answered = await this.answer(
+      userId,
+      text,
+      'NUTRITION',
+      this.sources(userId, now),
+      personaOf(identity?.biologicalSex),
+      'NUTRITION_QUESTION',
+    );
+    return answered.reply ?? msg.FALLBACK_MESSAGE;
   }
 
   private async route(input: HandleInput): Promise<HandleResult> {
@@ -332,6 +349,15 @@ export class ConversationOrchestrator {
         status: photoChecked.status === 'LOGGED' ? 'INFORMED' : 'ASKED',
         reply: photoChecked.messages.join(WHATSAPP_BUBBLE_SEPARATOR),
         intent: 'FOOD_CORRECTION',
+      };
+    }
+
+    const mealAnswered = await this.foodChat.answerMealQuestion(userId, text, now);
+    if (mealAnswered) {
+      return {
+        status: mealAnswered.status === 'LOGGED' ? 'INFORMED' : 'ASKED',
+        reply: mealAnswered.messages.join(WHATSAPP_BUBBLE_SEPARATOR),
+        intent: 'FOOD_LOG',
       };
     }
 
@@ -408,16 +434,6 @@ export class ConversationOrchestrator {
         return this.shortOnTime(userId, intent, today);
       case 'START_DATE':
         return this.startDate(userId, text, intent, today);
-      case 'MEAL_TIMING':
-        if (!intent.mealSlot || !intent.mealTime) {
-          return this.answer(userId, text, 'NUTRITION', sources, persona, intent.intent);
-        }
-        await this.mealTiming.postpone(userId, today, intent.mealSlot, intent.mealTime);
-        return {
-          status: 'INFORMED',
-          reply: msg.mealTimingMessage(intent.mealSlot, clockLabel(intent.mealTime)),
-          intent: intent.intent,
-        };
       case 'EXERCISE_SWAP':
         return this.exerciseSwap(userId, text, intent, view, today, now, sources, persona);
       case 'MEAL_SUGGESTION':

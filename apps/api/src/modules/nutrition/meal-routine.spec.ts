@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MealOption } from '@movivo/shared';
-
-import { gapDaysOf, streakDaysOf } from '../progress/meal-routine.service';
+import { gapDaysOf } from '../progress/meal-routine.service';
 import {
+  closestMeal,
   dayIsClosable,
   daySummaryBlock,
   dayTotals,
   missingSlots,
+  logReminderAt,
+  logReminderMessage,
   numbersIn,
-  optionLines,
-  slotDueAt,
+  reminderIsQuieted,
   trackedSlots,
   unknownNumbers,
   type LoggedMeal,
@@ -26,11 +26,47 @@ const meal = (slot: LoggedMeal['slot'], createdAt: string, kcal = 500): LoggedMe
 });
 
 describe('rotina alimentar', () => {
-  it('o lembrete sai no minuto exato da refeição, só para refeições do plano', () => {
-    expect(slotDueAt('07:30', ['BREAKFAST', 'LUNCH'])).toBe('BREAKFAST');
-    expect(slotDueAt('12:30', ['BREAKFAST', 'LUNCH'])).toBe('LUNCH');
-    expect(slotDueAt('12:30', ['BREAKFAST'])).toBeNull();
-    expect(slotDueAt('07:31', ['BREAKFAST'])).toBeNull();
+  it('os lembretes de registro saem às 8h, 12h, 19h e 21h30, sem cardápio', () => {
+    expect(logReminderAt('08:00')).toEqual({ at: '08:00', quietSince: null });
+    expect(logReminderAt('12:00')).toEqual({ at: '12:00', quietSince: '00:00' });
+    expect(logReminderAt('19:00')).toEqual({ at: '19:00', quietSince: null });
+    expect(logReminderAt('21:30')).toEqual({ at: '21:30', quietSince: '19:00' });
+    expect(logReminderAt('12:30')).toBeNull();
+  });
+
+  it('o das 12h só sai sem registro de manhã; o das 21h30, sem registro desde as 19h', () => {
+    const noon = { at: '12:00', quietSince: '00:00' };
+    const night = { at: '21:30', quietSince: '19:00' };
+    expect(reminderIsQuieted(noon, ['09:15'])).toBe(true);
+    expect(reminderIsQuieted(noon, [])).toBe(false);
+    expect(reminderIsQuieted(night, ['13:00'])).toBe(false);
+    expect(reminderIsQuieted(night, ['19:40'])).toBe(true);
+    expect(reminderIsQuieted({ at: '19:00', quietSince: null }, ['18:59', '19:05'])).toBe(false);
+  });
+
+  it('o texto do lembrete pede foto, áudio ou texto e a refeição, sem cardápio nem número', () => {
+    const texts = ['08:00', '12:00', '19:00', '21:30'].map((at) => logReminderMessage(at, 'Ana'));
+    expect(texts[0]).toMatch(/^Bom dia, Ana! Lembrete do dia: registre/);
+    expect(texts[1]).toMatch(/^Ana, não esquece de registrar/);
+    expect(texts[2]).toMatch(/^Boa noite, Ana! Já registrou/);
+    expect(texts[3]).toMatch(/^Ana, antes de fechar o dia/);
+    for (const text of texts) {
+      expect(text).toMatch(/foto, áudio ou texto/);
+      expect(text).toMatch(/qual refeição/);
+      expect(text).not.toMatch(/\d|—/);
+    }
+    expect(logReminderMessage('08:00', null)).toMatch(/^Bom dia! /);
+    expect(logReminderMessage('12:00', null)).toMatch(/^Não esquece de registrar/);
+    expect(logReminderMessage('19:00', null)).toMatch(/^Boa noite! /);
+    expect(logReminderMessage('21:30', null)).toMatch(/^Antes de fechar o dia/);
+  });
+
+  it('sem resposta, a refeição vem do horário mais próximo entre as do plano', () => {
+    expect(closestMeal('12:10', ['BREAKFAST', 'MORNING_SNACK', 'LUNCH', 'DINNER'])).toBe('LUNCH');
+    expect(closestMeal('17:00', ['BREAKFAST', 'LUNCH', 'DINNER'])).toBe('DINNER');
+    expect(closestMeal('15:00', ['PRE_WORKOUT', 'AFTERNOON_SNACK'])).toBe('AFTERNOON_SNACK');
+    expect(closestMeal('06:00', ['PRE_WORKOUT'])).toBe('BREAKFAST');
+    expect(closestMeal('23:50', [])).toBe('SUPPER');
   });
 
   it('pré e pós-treino não entram no registro do dia', () => {
@@ -44,53 +80,6 @@ describe('rotina alimentar', () => {
         ] as never,
       }),
     ).toEqual(['BREAKFAST', 'LUNCH']);
-  });
-
-  it('lista a primeira opção como o aluno lê, com unidade e ml', () => {
-    const option = {
-      title: 'Café com ovos',
-      totals: { energyKcal: 400, proteinG: 30, carbsG: 30, fatG: 15, fiberG: 2 },
-      estimatedCostBrl: 6,
-      items: [
-        {
-          foodId: 'a',
-          name: 'Leite, de vaca, desnatado, UHT',
-          grams: 200,
-          energyKcal: 70,
-          proteinG: 7,
-          carbsG: 10,
-          fatG: 0,
-          swaps: [],
-        },
-        {
-          foodId: 'b',
-          name: 'Ovo, de galinha, mexido',
-          grams: 100,
-          unit: { singular: 'ovo', plural: 'ovos', grams: 50 },
-          units: 2,
-          energyKcal: 190,
-          proteinG: 13,
-          carbsG: 1,
-          fatG: 14,
-          swaps: [],
-        },
-        {
-          foodId: 'c',
-          name: 'Requeijão, light',
-          grams: 30,
-          energyKcal: 50,
-          proteinG: 3,
-          carbsG: 1,
-          fatG: 3,
-          swaps: [],
-        },
-      ],
-    } as MealOption;
-    expect(optionLines(option)).toEqual([
-      '- 200 ml de leite desnatado UHT',
-      '- 2 ovos de ovo de galinha mexido',
-      '- 30 g de requeijão light',
-    ]);
   });
 
   it('o dia fecha quando tudo foi registrado e o aluno parou, ou às 23:30', () => {
@@ -145,12 +134,11 @@ describe('rotina alimentar', () => {
     expect(daySummaryBlock({ firstName: null, totals, waterMl: null })).not.toContain('Água');
   });
 
-  it('dias sem registro e sequência contam de ontem para trás, a partir do início do plano', () => {
+  it('dias sem registro contam de ontem para trás, a partir do início do plano', () => {
     const logged = new Set(['2026-11-01', '2026-11-02']);
     expect(gapDaysOf(logged, '2026-11-05', '2026-10-20')).toBe(2);
     expect(gapDaysOf(new Set(), '2026-11-05', '2026-11-03')).toBe(2);
     expect(gapDaysOf(new Set(['2026-11-04']), '2026-11-05', '2026-10-20')).toBe(0);
-    expect(streakDaysOf(new Set(['2026-11-04', '2026-11-03', '2026-11-01']), '2026-11-05')).toBe(2);
   });
 
   it('só deixa o modelo citar números que vieram dos dados', () => {

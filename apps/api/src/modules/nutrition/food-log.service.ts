@@ -34,6 +34,7 @@ import { todayIn } from '../planning/plan-generation.service';
 import { foodLogTask, type FoodLogInput, type FoodLogOutput } from './food-log-task';
 import { foodResolveTask } from './food-resolve-task';
 import { mealPhotoTask } from '../vision/vision-tasks';
+import { closestMeal } from './meal-routine';
 import { loadRaceDays, targetsForDay } from '../races/race-day';
 
 const NO_CONTEXT = {
@@ -47,16 +48,16 @@ function shiftDay(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export type FoodTextContext = Partial<
-  Pick<FoodLogInput, 'pendingMeal' | 'plan' | 'previous' | 'queried'>
-> & {
+export type FoodTextContext = Partial<Pick<FoodLogInput, 'plan' | 'previous' | 'queried'>> & {
   yesterday?: boolean;
 };
+
+export type ChatFoodDraft = FoodLogDraft & { mealStated: boolean };
 
 export type InterpretedItem = Pick<FoodLogItem, 'label' | 'grams' | 'portionSource'>;
 
 export interface FoodReading {
-  meal: MealSlot;
+  meal: MealSlot | null;
   items: FoodDraftItem[];
   totals: NutrientTotals;
   needsClarification: string | null;
@@ -86,17 +87,19 @@ export class FoodLogService {
     request: InterpretFoodTextRequest,
     now: Date = new Date(),
     context: FoodTextContext = {},
-  ): Promise<FoodLogDraft> {
-    const { today, output } = await this.interpretText(userId, request, now, context);
+  ): Promise<ChatFoodDraft> {
+    const { today, localTime, output } = await this.interpretText(userId, request, now, context);
     const loggedOn = context.yesterday ? shiftDay(today, -1) : today;
-    return this.saveDraft(
+    const stated = request.meal ?? output.meal;
+    const draft = await this.saveDraft(
       userId,
-      request.meal ?? output.meal,
+      stated ?? (await this.closestPlannedMeal(userId, localTime)),
       output.items,
       'TEXT',
       loggedOn,
       output.needsClarification,
     );
+    return { ...draft, mealStated: stated !== null };
   }
 
   async readText(
@@ -139,22 +142,20 @@ export class FoodLogService {
     request: InterpretFoodTextRequest,
     now: Date,
     context: FoodTextContext,
-  ): Promise<{ today: string; output: FoodLogOutput }> {
+  ): Promise<{ today: string; localTime: string; output: FoodLogOutput }> {
     const { today, localTime } = await this.clock(userId, now);
     const run = await this.runner.run(
       foodLogTask,
       {
         text: request.text,
         mealHint: request.meal ?? null,
-        localTime,
-        ...(context.pendingMeal ? { pendingMeal: context.pendingMeal } : {}),
         ...(context.plan ? { plan: context.plan } : {}),
         ...(context.previous ? { previous: context.previous } : {}),
         ...(context.queried ? { queried: context.queried } : {}),
       },
       { userId, sources: NO_CONTEXT },
     );
-    return { today, output: run.output };
+    return { today, localTime, output: run.output };
   }
 
   async draftFromPhoto(
@@ -162,14 +163,15 @@ export class FoodLogService {
     photo: PhotoInput,
     options: { meal?: MealSlot; caption?: string } = {},
     now: Date = new Date(),
-  ): Promise<FoodLogDraft> {
+  ): Promise<ChatFoodDraft> {
     const seen = await this.interpretPhoto(userId, photo, options, now);
     if (!seen) {
       throw new BadRequestException(
         'Não identificamos comida nesta foto. Tente outra ou descreva a refeição.',
       );
     }
-    return this.saveDraft(userId, seen.meal, seen.items, 'PHOTO', seen.today, null);
+    const draft = await this.saveDraft(userId, seen.meal, seen.items, 'PHOTO', seen.today, null);
+    return { ...draft, mealStated: options.meal !== undefined };
   }
 
   private async interpretPhoto(
@@ -189,7 +191,7 @@ export class FoodLogService {
       },
     );
     if (run.output.notFood) return null;
-    const meal = options.meal ?? run.output.mealSlotGuess ?? mealByTime(localTime);
+    const meal = options.meal ?? (await this.closestPlannedMeal(userId, localTime));
     const items = run.output.items.map((item) => ({
       label: item.label,
       grams: Math.round(item.estimatedGrams),
@@ -410,12 +412,23 @@ export class FoodLogService {
           meal: foodLogs.meal,
           items: foodLogs.items,
           loggedOn: foodLogs.loggedOn,
+          source: foodLogs.source,
+          confirmed: foodLogs.confirmed,
+          totals: foodLogs.totals,
         })
         .from(foodLogs)
         .where(and(eq(foodLogs.id, logId), eq(foodLogs.userId, userId))),
     );
     return row
-      ? { id: row.id, meal: row.meal as MealSlot, items: row.items, loggedOn: row.loggedOn }
+      ? {
+          id: row.id,
+          meal: row.meal as MealSlot,
+          items: row.items,
+          loggedOn: row.loggedOn,
+          source: row.source === 'PHOTO' ? ('PHOTO' as const) : ('TEXT' as const),
+          confirmed: row.confirmed,
+          energyKcal: row.totals.energyKcal,
+        }
       : null;
   }
 
@@ -538,6 +551,11 @@ export class FoodLogService {
     }
   }
 
+  private async closestPlannedMeal(userId: string, localTime: string): Promise<MealSlot> {
+    const plan = await this.activePlan(userId);
+    return closestMeal(localTime, plan?.meals.map((meal) => meal.slot) ?? []);
+  }
+
   private async saveDraft(
     userId: string,
     meal: MealSlot,
@@ -558,14 +576,4 @@ export class FoodLogService {
     if (!row) throw new Error('falha ao gravar o rascunho');
     return { logId: row.id, meal, items: matched, totals, needsClarification };
   }
-}
-
-export function mealByTime(localTime: string): MealSlot {
-  const hour = Number(localTime.slice(0, 2));
-  if (hour < 10) return 'BREAKFAST';
-  if (hour < 12) return 'MORNING_SNACK';
-  if (hour < 15) return 'LUNCH';
-  if (hour < 18) return 'AFTERNOON_SNACK';
-  if (hour < 22) return 'DINNER';
-  return 'SUPPER';
 }

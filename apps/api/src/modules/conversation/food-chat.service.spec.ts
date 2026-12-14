@@ -61,6 +61,7 @@ function build(overrides: Record<string, unknown> = {}) {
       items: [MANGO],
       totals: TOTALS,
       needsClarification: null,
+      mealStated: true,
     }),
     draftFromPhoto: vi.fn(),
     confirm: vi.fn().mockResolvedValue(undefined),
@@ -73,6 +74,18 @@ function build(overrides: Record<string, unknown> = {}) {
   const runner = { run: vi.fn().mockResolvedValue({ output: { comment: 'Boa escolha.' } }) };
   const state = { read: vi.fn().mockResolvedValue({ slices: { identity: {} }, version: 1 }) };
   const keys = { forUser: (_user: string, ...parts: string[]) => parts.join(':') };
+  const open: Array<{ logId: string; choices: string[] }> = [];
+  const questions = {
+    open: vi.fn(async () => [...open]),
+    push: vi.fn(async (_user: string, question: { logId: string; choices: string[] }) =>
+      open.push(question),
+    ),
+    take: vi.fn(async (_user: string, logId: string) => {
+      const index = open.findIndex((question) => question.logId === logId);
+      return index < 0 ? null : (open.splice(index, 1)[0] ?? null);
+    }),
+  };
+  const queues = { enqueue: vi.fn().mockResolvedValue(undefined) };
   const service = new FoodChatService(
     foods as never,
     runner as never,
@@ -81,9 +94,11 @@ function build(overrides: Record<string, unknown> = {}) {
     {} as never,
     redis as never,
     keys as never,
+    questions as never,
+    queues as never,
     { setContext: vi.fn(), warn: vi.fn() } as never,
   );
-  return { service, foods, redis, store };
+  return { service, foods, redis, store, questions, queues, open };
 }
 
 describe('FoodChatService · consulta sem registro', () => {
@@ -255,7 +270,13 @@ describe('FoodChatService · foto com estimativa implausível (achado de 2026-11
   const SUGAR = { ...PAO, foodItemId: null, label: 'açúcar', grams: 100, matchedName: null };
   const HEAVY = { ...TOTALS, energyKcal: 2_444 };
   const photo = { mediaType: 'image/jpeg', base64: 'x' } as never;
-  const draft = { logId: 'log-foto', meal: 'AFTERNOON_SNACK', items: [PAO, SUGAR], totals: HEAVY };
+  const draft = {
+    logId: 'log-foto',
+    meal: 'AFTERNOON_SNACK',
+    items: [PAO, SUGAR],
+    totals: HEAVY,
+    mealStated: true,
+  };
 
   it('2.444 kcal num lanche: pergunta antes de registrar', async () => {
     const { service, foods, store } = build({
@@ -309,5 +330,260 @@ describe('FoodChatService · foto com estimativa implausível (achado de 2026-11
   it('sem conferência pendente, não intercepta nada', async () => {
     const { service } = build();
     expect(await service.answerPhotoCheck(USER, 'sim', NOW)).toBeNull();
+  });
+});
+
+describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', () => {
+  const PLAN = {
+    meals: [
+      { slot: 'BREAKFAST' },
+      { slot: 'LUNCH' },
+      { slot: 'AFTERNOON_SNACK' },
+      { slot: 'DINNER' },
+    ],
+  };
+  const RICE = { ...MANGO, label: 'arroz branco cozido', grams: 190 };
+  const unstated = (logId: string) => ({
+    logId,
+    meal: 'LUNCH',
+    items: [RICE],
+    totals: TOTALS,
+    needsClarification: null,
+    mealStated: false,
+  });
+  const photo = { mediaType: 'image/jpeg', base64: 'x' } as never;
+  const stored = (over: Record<string, unknown> = {}) => ({
+    id: 'log-foto',
+    meal: 'LUNCH',
+    items: [RICE],
+    loggedOn: '2026-11-11',
+    source: 'PHOTO',
+    confirmed: false,
+    energyKcal: 300,
+    ...over,
+  });
+
+  it('foto sem legenda: pergunta entre as refeições do plano que faltam e marca o prazo de 2h', async () => {
+    const { service, foods, questions, queues } = build({
+      activePlan: vi.fn().mockResolvedValue(PLAN),
+      draftFromPhoto: vi.fn().mockResolvedValue(unstated('log-foto')),
+    });
+    const reply = await service.logPhoto(USER, photo, null, NOW);
+    expect(foods.draftFromPhoto.mock.calls[0]?.[2]).toEqual({});
+    expect(reply.status).toBe('ASKED');
+    expect(reply.messages).toHaveLength(1);
+    expect(reply.messages[0]).toMatch(
+      /^Anotei: arroz branco cozido\.\nQual refeição é essa\?\n1\. Almoço\n2\. Jantar\n/,
+    );
+    expect(reply.messages[0]).toMatch(/Me responde com o número ou o nome da refeição\.$/);
+    expect(questions.push).toHaveBeenCalledWith(USER, {
+      logId: 'log-foto',
+      choices: ['LUNCH', 'DINNER'],
+    });
+    expect(queues.enqueue).toHaveBeenCalledWith(
+      'student-follow-up',
+      'meal-answer-timeout',
+      { kind: 'MEAL_ANSWER_TIMEOUT', userId: USER, logId: 'log-foto' },
+      { jobId: 'meal-answer-timeout_log-foto', delay: 2 * 3_600_000 },
+    );
+    expect(foods.confirm).not.toHaveBeenCalled();
+  });
+
+  it('texto sem refeição também pergunta; o segundo espera a vez do primeiro', async () => {
+    const draftFromText = vi
+      .fn()
+      .mockResolvedValueOnce(unstated('log-1'))
+      .mockResolvedValueOnce(unstated('log-2'));
+    const { service, foods } = build({ draftFromText });
+    const first = await service.logText(USER, 'arroz com frango', NOW);
+    expect(first.messages[0]).toMatch(/Qual refeição é essa\?\n1\. Lanche da manhã\n2\. Almoço/);
+    const second = await service.logText(USER, 'um suco de laranja', NOW);
+    expect(second.messages).toEqual([
+      'Anotei também: arroz branco cozido. Assim que você me disser a refeição do registro anterior, eu pergunto a deste.',
+    ]);
+    expect(foods.draftFromText.mock.calls[0]?.[3]).not.toHaveProperty('pendingMeal');
+  });
+
+  it('a resposta registra na refeição escolhida e já pergunta a próxima', async () => {
+    const find = vi
+      .fn()
+      .mockImplementation(async (_u: string, id: string) =>
+        stored({ id, source: 'TEXT', meal: 'LUNCH' }),
+      );
+    const { service, foods, open, store } = build({ find });
+    open.push({ logId: 'log-1', choices: ['LUNCH', 'DINNER'] });
+    open.push({ logId: 'log-2', choices: ['LUNCH', 'DINNER'] });
+    const reply = await service.answerMealQuestion(USER, '2', NOW);
+    expect(foods.confirm).toHaveBeenCalledWith(USER, 'log-1', {
+      meal: 'DINNER',
+      items: [RICE],
+    });
+    expect(reply?.status).toBe('ASKED');
+    expect(reply?.messages[0]).toMatch(/^Registrei seu jantar/);
+    expect(reply?.messages.at(-1)).toMatch(/Qual refeição é essa\?\n1\. Almoço\n2\. Jantar/);
+    expect(store.get('meal-log:just-logged')).toBe('log-1');
+    expect(open.map((q) => q.logId)).toEqual(['log-2']);
+  });
+
+  it('a última resposta só registra', async () => {
+    const { service, open } = build({
+      find: vi.fn().mockResolvedValue(stored({ source: 'TEXT' })),
+    });
+    open.push({ logId: 'log-foto', choices: ['LUNCH'] });
+    const reply = await service.answerMealQuestion(USER, 'almoço', NOW);
+    expect(reply?.status).toBe('LOGGED');
+    expect(reply?.messages).toHaveLength(1);
+  });
+
+  it('foto implausível respondida: guarda a refeição e confere as porções antes', async () => {
+    const { service, foods, open, store } = build({
+      find: vi.fn().mockResolvedValue(stored({ energyKcal: 5_000 })),
+    });
+    open.push({ logId: 'log-foto', choices: ['LUNCH', 'DINNER'] });
+    const reply = await service.answerMealQuestion(USER, 'jantar', NOW);
+    expect(foods.replaceItems).toHaveBeenCalledWith(USER, 'log-foto', 'DINNER', [RICE]);
+    expect(store.get('meal-log:photo-check')).toBe('log-foto');
+    expect(reply?.messages[0]).toMatch(/seu jantar/);
+    expect(foods.confirm).not.toHaveBeenCalled();
+  });
+
+  it('foto plausível respondida registra direto', async () => {
+    const { service, foods, open } = build({ find: vi.fn().mockResolvedValue(stored()) });
+    open.push({ logId: 'log-foto', choices: ['LUNCH'] });
+    await service.answerMealQuestion(USER, '1', NOW);
+    expect(foods.confirm).toHaveBeenCalledWith(USER, 'log-foto', { meal: 'LUNCH', items: [RICE] });
+  });
+
+  it('o que não é resposta segue o caminho normal da conversa', async () => {
+    const { service, open, questions } = build();
+    expect(await service.answerMealQuestion(USER, 'almoço', NOW)).toBeNull();
+    open.push({ logId: 'log-1', choices: ['LUNCH'] });
+    expect(await service.answerMealQuestion(USER, 'posso comer pizza hoje?', NOW)).toBeNull();
+    questions.take.mockResolvedValueOnce(null);
+    expect(await service.answerMealQuestion(USER, 'almoço', NOW)).toBeNull();
+  });
+
+  it('registro que sumiu: só segue para a próxima pergunta, se houver', async () => {
+    const find = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(stored({ id: 'log-2' }))
+      .mockResolvedValueOnce(stored({ confirmed: true }))
+      .mockResolvedValueOnce(null);
+    const { service, open } = build({ find });
+    open.push({ logId: 'log-1', choices: ['LUNCH'] });
+    open.push({ logId: 'log-2', choices: ['DINNER'] });
+    const reply = await service.answerMealQuestion(USER, '1', NOW);
+    expect(reply).toEqual({
+      status: 'ASKED',
+      messages: [expect.stringMatching(/Qual refeição é essa\?\n1\. Jantar/)],
+    });
+    expect(await service.answerMealQuestion(USER, '1', NOW)).toBeNull();
+  });
+
+  it('sem resposta em 2h: registra na refeição mais próxima do envio e avisa que dá para corrigir', async () => {
+    const find = vi
+      .fn()
+      .mockResolvedValueOnce(stored({ meal: 'LUNCH' }))
+      .mockResolvedValueOnce(stored({ id: 'log-2' }));
+    const { service, foods, open } = build({ find });
+    open.push({ logId: 'log-foto', choices: ['LUNCH', 'DINNER'] });
+    open.push({ logId: 'log-2', choices: ['DINNER'] });
+    const messages = await service.resolveUnanswered(USER, 'log-foto', NOW);
+    expect(foods.confirm).toHaveBeenCalledWith(USER, 'log-foto', { meal: 'LUNCH', items: [RICE] });
+    expect(messages[0]).toBe(
+      'Como não tive sua resposta, coloquei no almoço, pelo horário em que você mandou. Se foi outra refeição, é só me dizer que eu corrijo.',
+    );
+    expect(messages[1]).toMatch(/^Registrei seu almoço/);
+    expect(messages.at(-1)).toMatch(/1\. Jantar/);
+  });
+
+  it('prazo de um registro que não está na frente não pergunta de novo', async () => {
+    const { service, open } = build({ find: vi.fn().mockResolvedValue(stored({ id: 'log-2' })) });
+    open.push({ logId: 'log-1', choices: ['LUNCH'] });
+    open.push({ logId: 'log-2', choices: ['DINNER'] });
+    const messages = await service.resolveUnanswered(USER, 'log-2', NOW);
+    expect(messages).toHaveLength(2);
+  });
+
+  it('prazo de pergunta já respondida ou de registro já confirmado não manda nada', async () => {
+    const { service, open } = build({
+      find: vi.fn().mockResolvedValue(stored({ confirmed: true })),
+    });
+    expect(await service.resolveUnanswered(USER, 'log-foto', NOW)).toEqual([]);
+    open.push({ logId: 'log-foto', choices: ['LUNCH'] });
+    expect(await service.resolveUnanswered(USER, 'log-foto', NOW)).toEqual([]);
+  });
+
+  it('"comi isso" logo depois do registro não registra de novo', async () => {
+    const { service, foods, store } = build({
+      find: vi.fn().mockResolvedValue(stored({ confirmed: true })),
+    });
+    store.set('meal-log:just-logged', 'log-foto');
+    const reply = await service.logText(USER, 'Eu comi isso', NOW);
+    expect(reply).toEqual({
+      status: 'LOGGED',
+      messages: ['Isso já está registrado no almoço. Se faltou alguma coisa, é só me contar.'],
+    });
+    expect(foods.draftFromText).not.toHaveBeenCalled();
+  });
+
+  it('"comi isso" com pergunta aberta repete a pergunta', async () => {
+    const { service, open } = build({ find: vi.fn().mockResolvedValue(stored()) });
+    open.push({ logId: 'log-foto', choices: ['LUNCH', 'DINNER'] });
+    const reply = await service.logText(USER, 'comi isso', NOW);
+    expect(reply.status).toBe('ASKED');
+    expect(reply.messages[0]).toMatch(/Qual refeição é essa\?/);
+  });
+
+  it('"comi isso" sem nada recente segue para o intérprete', async () => {
+    const { service, foods } = build();
+    await service.logText(USER, 'comi isso', NOW);
+    expect(foods.draftFromText).toHaveBeenCalled();
+  });
+
+  it('lembrete marca que esperamos um registro; a pergunta aberta aparece para a rotina', async () => {
+    const { service, open } = build();
+    expect(await service.isExpecting(USER)).toBe(false);
+    await service.markExpecting(USER);
+    expect(await service.isExpecting(USER)).toBe(true);
+    expect(await service.hasOpenQuestion(USER)).toBe(false);
+    open.push({ logId: 'log-1', choices: ['LUNCH'] });
+    expect(await service.hasOpenQuestion(USER)).toBe(true);
+  });
+
+  it('foto com pergunta: descreve os alimentos sem gravar nada', async () => {
+    const readPhoto = vi
+      .fn()
+      .mockResolvedValueOnce({ meal: null, items: [RICE], totals: TOTALS })
+      .mockResolvedValueOnce(null);
+    const { service, foods } = build({ readPhoto });
+    expect(await service.describePhoto(USER, photo, 'posso comer isso?', NOW)).toEqual([
+      'arroz branco cozido (cerca de 190 g)',
+    ]);
+    expect(foods.readPhoto).toHaveBeenCalledWith(
+      USER,
+      photo,
+      { caption: 'posso comer isso?' },
+      NOW,
+    );
+    expect(await service.describePhoto(USER, photo, null, NOW)).toEqual([]);
+    expect(foods.readPhoto).toHaveBeenLastCalledWith(USER, photo, {}, NOW);
+    expect(foods.draftFromPhoto).not.toHaveBeenCalled();
+  });
+
+  it('correção sem refeição nova mantém a refeição do registro', async () => {
+    const find = vi.fn().mockResolvedValue({ ...stored({ confirmed: true }), meal: 'DINNER' });
+    const readText = vi.fn().mockResolvedValue({
+      meal: null,
+      items: [MANGO],
+      totals: TOTALS,
+      needsClarification: null,
+      discard: false,
+    });
+    const { service, foods, store } = build({ find, readText });
+    store.set('meal-log:last', 'log-foto');
+    await service.correct(USER, 'na verdade foram 2', {}, NOW);
+    expect(foods.replaceItems.mock.calls[0]?.[2]).toBe('DINNER');
   });
 });

@@ -6,7 +6,7 @@ import { FollowUpWorker } from './follow-up.worker';
 const USER = '11111111-1111-4111-8111-111111111111';
 const at = (local: string) => new Date(`${local}-03:00`);
 
-function build(options: { started?: boolean; delays?: object[] } = {}) {
+function build(options: { started?: boolean } = {}) {
   const ok = (status: string) => vi.fn().mockResolvedValue({ status });
   const deps = {
     handlers: { register: vi.fn() },
@@ -27,6 +27,7 @@ function build(options: { started?: boolean; delays?: object[] } = {}) {
       reminder: ok('REMINDER'),
       daySummary: ok('SUMMARY'),
       loggingGap: ok('GAP'),
+      answerTimeout: ok('ASSUMED'),
     },
     specialistDaily: { handle: ok('DAILY_READ') },
     snapshots: {},
@@ -43,7 +44,6 @@ function build(options: { started?: boolean; delays?: object[] } = {}) {
     },
     messenger: { send: vi.fn().mockResolvedValue(undefined) },
     followUpStart: { allows: vi.fn().mockResolvedValue(options.started ?? true) },
-    mealTiming: { delaysOn: vi.fn().mockResolvedValue(options.delays ?? []) },
     logger: { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() },
   };
   const worker = new FollowUpWorker(
@@ -87,10 +87,8 @@ describe('FollowUpWorker', () => {
         { kind: 'CARE', userId: USER, task: 'DAILY' },
         { cycle: { status: 'CYCLE' }, care: { status: 'SILENCE' } },
       ],
-      [
-        { kind: 'MEAL_REMINDER', userId: USER, slot: 'LUNCH', postponed: true },
-        { status: 'REMINDER' },
-      ],
+      [{ kind: 'MEAL_REMINDER', userId: USER, at: '12:00' }, { status: 'REMINDER' }],
+      [{ kind: 'MEAL_ANSWER_TIMEOUT', userId: USER, logId: 'log-1' }, { status: 'ASSUMED' }],
     ];
     for (const [job, expected] of cases) {
       expect(await worker.process(job, at('2026-12-14T12:30:00'))).toEqual(expected);
@@ -123,41 +121,20 @@ describe('FollowUpWorker', () => {
     expect(messenger.send).toHaveBeenCalledWith(USER, ['Boa noite!'], 'nutrition_u_2026-12-13');
   });
 
-  it('almoço avisado para as 17h: o lembrete do lanche não sai e o do almoço espera', async () => {
-    const { worker, queues, mealRoutine } = build({ delays: [{ slot: 'LUNCH', at: '17:00' }] });
-    expect(
-      await worker.process(
-        { kind: 'MEAL_REMINDER', userId: USER, slot: 'AFTERNOON_SNACK' },
-        at('2026-12-13T15:30:00'),
-      ),
-    ).toEqual({ status: 'SKIPPED' });
-    expect(
-      await worker.process(
-        { kind: 'MEAL_REMINDER', userId: USER, slot: 'LUNCH' },
-        at('2026-12-13T12:30:00'),
-      ),
-    ).toEqual({ status: 'POSTPONED' });
-    expect(queues.enqueue).toHaveBeenCalledWith(
-      'student-follow-up',
-      'meal-reminder',
-      { kind: 'MEAL_REMINDER', userId: USER, slot: 'LUNCH', postponed: true },
-      { jobId: `meal-reminder_${USER}_2026-12-13_LUNCH_later`, delay: 270 * 60_000 },
-    );
-    expect(
-      await worker.process(
-        { kind: 'MEAL_REMINDER', userId: USER, slot: 'DINNER' },
-        at('2026-12-13T19:30:00'),
-      ),
-    ).toEqual({ status: 'REMINDER' });
-    expect(mealRoutine.reminder).toHaveBeenCalledWith(USER, 'DINNER');
+  it('o lembrete leva o horário e o prazo da pergunta leva o registro', async () => {
+    const { worker, mealRoutine } = build();
+    const now = at('2026-12-14T12:00:00');
+    await worker.process({ kind: 'MEAL_REMINDER', userId: USER, at: '12:00' }, now);
+    await worker.process({ kind: 'MEAL_ANSWER_TIMEOUT', userId: USER, logId: 'log-1' }, now);
+    expect(mealRoutine.reminder).toHaveBeenCalledWith(USER, '12:00', now);
+    expect(mealRoutine.answerTimeout).toHaveBeenCalledWith(USER, 'log-1', now);
   });
 
-  it('fuso inválido não trava o lembrete', async () => {
-    const { worker, store, mealTiming } = build();
-    store.loadUser.mockResolvedValueOnce({ firstName: null, timezone: 'Fuso/Inexistente' });
-    expect(await worker.process({ kind: 'MEAL_REMINDER', userId: USER, slot: 'LUNCH' })).toEqual({
-      status: 'REMINDER',
-    });
-    expect(mealTiming.delaysOn).not.toHaveBeenCalled();
+  it('o prazo da pergunta não depende do início do acompanhamento', async () => {
+    const { worker, followUpStart } = build({ started: false });
+    expect(
+      await worker.process({ kind: 'MEAL_ANSWER_TIMEOUT', userId: USER, logId: 'log-1' }),
+    ).toEqual({ status: 'ASSUMED' });
+    expect(followUpStart.allows).not.toHaveBeenCalled();
   });
 });

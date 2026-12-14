@@ -40,9 +40,11 @@ import {
   dayIsClosable,
   dayTotals,
   daySummaryBlock,
-  MEAL_CLOCK,
+  LOG_REMINDERS,
+  logReminderAt,
+  logReminderMessage,
   missingSlots,
-  optionLines,
+  reminderIsQuieted,
   SUMMARY_DEADLINE,
   SUMMARY_EARLIEST,
   toMinutes,
@@ -63,7 +65,6 @@ import {
   ESCALATE_MIN_DAYS,
   loggingGapMessageTask,
   loggingGapPlanTask,
-  mealReminderTask,
   type LoggingGapInput,
 } from './meal-routine-tasks';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
@@ -79,7 +80,7 @@ const WEIGH_MARKER_TTL_SECONDS = 7 * 86_400;
 const HISTORY_DAYS = 14;
 
 export type MealRoutineResult =
-  | { status: 'SENT'; kind: 'REMINDER' | 'DAY_SUMMARY' | 'LOGGING_GAP' }
+  | { status: 'SENT'; kind: 'REMINDER' | 'DAY_SUMMARY' | 'LOGGING_GAP' | 'MEAL_ASSUMED' }
   | { status: 'SKIPPED'; reason: string };
 
 interface DayData {
@@ -91,15 +92,6 @@ interface DayData {
   raceDay: RaceDay | null;
 }
 
-const SLOT_PERIOD: Record<string, 'MORNING' | 'AFTERNOON' | 'EVENING'> = {
-  BREAKFAST: 'MORNING',
-  MORNING_SNACK: 'MORNING',
-  LUNCH: 'AFTERNOON',
-  AFTERNOON_SNACK: 'AFTERNOON',
-  DINNER: 'EVENING',
-  SUPPER: 'EVENING',
-};
-
 export function gapDaysOf(
   logged: ReadonlySet<string>,
   today: string,
@@ -110,13 +102,6 @@ export function gapDaysOf(
     if (logged.has(day)) break;
     days += 1;
   }
-  return days;
-}
-
-export function streakDaysOf(logged: ReadonlySet<string>, today: string): number {
-  let days = 0;
-  for (let day = addDays(today, -1); days < 60 && logged.has(day); day = addDays(day, -1))
-    days += 1;
   return days;
 }
 
@@ -148,13 +133,11 @@ export class MealRoutineService {
       const local = localParts(now, student.timezone);
       if (!local) continue;
       const jobs: Array<{ job: FollowUpJob; id: string }> = [];
-      const slot = (Object.keys(MEAL_CLOCK) as MealSlot[]).find(
-        (s) => MEAL_CLOCK[s] === local.time,
-      );
-      if (slot) {
+      const reminder = logReminderAt(local.time);
+      if (reminder) {
         jobs.push({
-          job: { kind: 'MEAL_REMINDER', userId: student.userId, slot },
-          id: `meal-reminder_${student.userId}_${local.date}_${slot}`,
+          job: { kind: 'MEAL_REMINDER', userId: student.userId, at: reminder.at },
+          id: `meal-reminder_${student.userId}_${local.date}_${reminder.at.replace(':', '')}`,
         });
       }
       const minutes = toMinutes(local.time);
@@ -196,66 +179,57 @@ export class MealRoutineService {
     return { status: 'SCANNED', eligible: eligible.length, queued };
   }
 
-  async reminder(
-    userId: string,
-    slot: MealSlot,
-    now: Date = new Date(),
-  ): Promise<MealRoutineResult> {
+  async reminder(userId: string, at: string, now: Date = new Date()): Promise<MealRoutineResult> {
+    const reminder = logReminderAt(at);
+    if (!reminder) return { status: 'SKIPPED', reason: 'UNKNOWN_TIME' };
     const { firstName, timezone } = await this.store.loadUser(userId);
     const today = todayIn(timezone, now);
     const data = await this.db.runAsUser(userId, 'USER', (tx) => this.dayData(tx, userId, today));
     if (!data) return { status: 'SKIPPED', reason: 'NO_PLAN' };
 
-    const meal = data.structure.meals.find((m) => m.slot === slot);
-    const option = meal?.options?.[0];
-    if (!meal || !option) return { status: 'SKIPPED', reason: 'NO_MENU_FOR_SLOT' };
-
     const loggedDates = new Set(data.logs.map((l) => l.loggedOn));
-    const todays = data.logs.filter((l) => l.loggedOn === today);
-    if (todays.some((l) => l.slot === slot)) return { status: 'SKIPPED', reason: 'ALREADY_LOGGED' };
-    const gapDays = gapDaysOf(loggedDates, today, data.planStartsOn);
-    if (gapDays >= REMINDER_PAUSE_AFTER_GAP_DAYS) {
+    if (gapDaysOf(loggedDates, today, data.planStartsOn) >= REMINDER_PAUSE_AFTER_GAP_DAYS) {
       return { status: 'SKIPPED', reason: 'PAUSED_BY_LOGGING_GAP' };
     }
+    const loggedAt = data.logs.flatMap((log) => {
+      const local = localParts(log.createdAt, timezone);
+      return local?.date === today ? [local.time] : [];
+    });
+    if (reminderIsQuieted(reminder, loggedAt)) {
+      return { status: 'SKIPPED', reason: 'LOGGED_RECENTLY' };
+    }
+    if (await this.foodChat.hasOpenQuestion(userId)) {
+      return { status: 'SKIPPED', reason: 'MEAL_QUESTION_OPEN' };
+    }
 
-    const marker = this.keys.forUser(userId, 'meal-reminder', today, slot);
+    const stamp = at.replace(':', '');
+    const marker = this.keys.forUser(userId, 'meal-reminder', today, stamp);
     if ((await this.redis.set(marker, '1', 'EX', DAY_TTL_SECONDS, 'NX')) === null) {
       return { status: 'SKIPPED', reason: 'ALREADY_SENT' };
     }
     try {
-      const label = MEAL_SLOT_LABELS[slot].toLowerCase();
-      const sources = this.sources(userId, now);
-      const persona = await this.persona(userId, now);
-      let opening = `Oi${firstName ? `, ${firstName}` : ''}! Lembre-se de registrar seu ${label}:`;
-      let closing =
-        'Me envie uma foto, um áudio ou descreva o que você comeu para eu registrar. Se quiser outras opções para essa refeição, é só abrir o seu plano alimentar em PDF ou me perguntar.';
-      try {
-        const run = await this.runner.run(
-          mealReminderTask,
-          {
-            firstName,
-            mealLabel: label,
-            period: SLOT_PERIOD[slot] ?? 'MORNING',
-            loggedToday: todays.length,
-            streakDays: streakDaysOf(loggedDates, today),
-            trainingToday: data.dayType === 'TRAINING',
-          },
-          { userId, sources, persona },
-        );
-        opening = run.output.opening;
-        closing = run.output.closing;
-      } catch (error) {
-        if (!(error instanceof AgentTaskError)) throw error;
-        this.logger.warn({ userId, taskId: error.taskId }, 'lembrete com texto padrão');
-      }
-      const text = [opening, ...optionLines(option), '', closing].join('\n');
-      await this.messenger.send(userId, [text], `meal-reminder_${today}_${slot}`);
-      await this.foodChat.markPending(userId, slot);
+      await this.messenger.send(
+        userId,
+        [logReminderMessage(at, firstName)],
+        `meal-reminder_${today}_${stamp}`,
+      );
+      await this.foodChat.markExpecting(userId);
       return { status: 'SENT', kind: 'REMINDER' };
     } catch (error) {
       await this.redis.del(marker);
       throw error;
     }
+  }
+
+  async answerTimeout(
+    userId: string,
+    logId: string,
+    now: Date = new Date(),
+  ): Promise<MealRoutineResult> {
+    const messages = await this.foodChat.resolveUnanswered(userId, logId, now);
+    if (messages.length === 0) return { status: 'SKIPPED', reason: 'ANSWERED' };
+    await this.messenger.send(userId, messages, `meal-answer_${logId}`);
+    return { status: 'SENT', kind: 'MEAL_ASSUMED' };
   }
 
   async daySummary(userId: string, now: Date = new Date()): Promise<MealRoutineResult> {
@@ -600,9 +574,9 @@ export class MealRoutineService {
   private async remindersSent(userId: string, today: string): Promise<number> {
     let total = 0;
     for (const offset of [0, 1, 2]) {
-      for (const slot of Object.keys(MEAL_CLOCK)) {
+      for (const { at } of LOG_REMINDERS) {
         const exists = await this.redis.exists(
-          this.keys.forUser(userId, 'meal-reminder', addDays(today, -offset), slot),
+          this.keys.forUser(userId, 'meal-reminder', addDays(today, -offset), at.replace(':', '')),
         );
         total += exists;
       }

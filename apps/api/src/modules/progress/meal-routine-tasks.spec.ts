@@ -5,7 +5,6 @@ import {
   dayReviewValidators,
   loggingGapMessageValidators,
   loggingGapPlanValidators,
-  mealReminderValidators,
   type DayReviewInput,
   type LoggingGapInput,
 } from './meal-routine-tasks';
@@ -16,37 +15,6 @@ const run = async <I, O>(
   input: I,
   output: O,
 ) => (await Promise.all(validators.map((v) => v(input, output, ctx)))).flat() as unknown[];
-
-describe('lembrete de refeição', () => {
-  const input = {
-    firstName: 'Ana',
-    mealLabel: 'café da manhã',
-    period: 'MORNING' as const,
-    loggedToday: 0,
-    streakDays: 3,
-    trainingToday: true,
-  };
-
-  it('aceita abertura e fecho humanos, sem números', async () => {
-    expect(
-      await run(mealReminderValidators, input, {
-        opening: 'Bom dia, Ana! Hoje é dia de treino: lembra de registrar seu café da manhã:',
-        closing:
-          'Me manda uma foto ou descreve o que comeu. Se quiser outras opções, é só abrir o plano em PDF ou me perguntar.',
-      }),
-    ).toEqual([]);
-  });
-
-  it('recusa números, falta de como registrar e de onde ver outras opções', async () => {
-    const found = await run(mealReminderValidators, input, {
-      opening: 'Bom dia! Seu café tem 400 kcal',
-      closing: 'Manda tudo certinho depois, combinado, tá bom?',
-    });
-    expect(JSON.stringify(found)).toContain('sem números');
-    expect(JSON.stringify(found)).toContain('foto, áudio ou descrevendo');
-    expect(JSON.stringify(found)).toContain('outras opções');
-  });
-});
 
 describe('leitura do dia', () => {
   const input: DayReviewInput = {

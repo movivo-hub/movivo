@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { isFoodQuestion, mealSlotFromText, mentionsYesterday } from './meal-words';
+import {
+  isBareConfirmation,
+  isFoodQuestion,
+  mealChoiceFrom,
+  mealSlotFromText,
+  mentionsYesterday,
+} from './meal-words';
 
 describe('refeição escrita pelo aluno', () => {
   it.each([
@@ -12,6 +18,9 @@ describe('refeição escrita pelo aluno', () => {
     ['Lanche na faculdade', 'AFTERNOON_SNACK'],
     ['Bom dia! Pré-treino de hoje: café preto e uma banana', 'PRE_WORKOUT'],
     ['Almoço de domingo em família 😅', 'LUNCH'],
+    ['antes do treino comi uma banana', 'PRE_WORKOUT'],
+    ['depois do treino tomei whey', 'POST_WORKOUT'],
+    ['antes de dormir comi um iogurte', 'SUPPER'],
   ])('"%s" → %s', (text, slot) => {
     expect(mealSlotFromText(text)).toBe(slot);
   });
@@ -42,5 +51,47 @@ describe('consulta de calorias', () => {
   it('quem comeu está registrando', () => {
     expect(isFoodQuestion('comi um açaí, quantas calorias tem?')).toBe(false);
     expect(isFoodQuestion('almocei arroz e frango')).toBe(false);
+  });
+});
+
+describe('resposta à pergunta da refeição', () => {
+  const choices = ['LUNCH', 'AFTERNOON_SNACK', 'DINNER'] as const;
+
+  it.each([
+    ['2', 'AFTERNOON_SNACK'],
+    ['opção 3', 'DINNER'],
+    ['a 1.', 'LUNCH'],
+    ['almoço', 'LUNCH'],
+    ['Foi meu jantar!', 'DINNER'],
+    ['era o café da manhã', 'BREAKFAST'],
+  ])('"%s" → %s', (text, slot) => {
+    expect(mealChoiceFrom(text, choices)).toBe(slot);
+  });
+
+  it('"lanche" vira o único lanche das opções', () => {
+    expect(mealChoiceFrom('lanche', ['MORNING_SNACK', 'LUNCH'])).toBe('MORNING_SNACK');
+    expect(mealChoiceFrom('foi lanche', ['MORNING_SNACK', 'AFTERNOON_SNACK'])).toBe(
+      'AFTERNOON_SNACK',
+    );
+  });
+
+  it('número fora da lista, texto longo ou sem refeição não é resposta', () => {
+    expect(mealChoiceFrom('7', choices)).toBeNull();
+    expect(mealChoiceFrom('almocei arroz, feijão, bife e salada com suco', choices)).toBeNull();
+    expect(mealChoiceFrom('beleza', choices)).toBeNull();
+  });
+});
+
+describe('"comi isso" sem dizer o quê', () => {
+  it('confirma o que acabou de ser mandado', () => {
+    for (const text of ['Eu comi isso', 'comi isso mesmo', 'foi isso', 'Isso mesmo!', 'era esse']) {
+      expect(isBareConfirmation(text)).toBe(true);
+    }
+  });
+
+  it('negar, descrever ou perguntar não é confirmação', () => {
+    for (const text of ['Eu não comi isso n', 'comi isso e um suco', 'posso comer isso?']) {
+      expect(isBareConfirmation(text)).toBe(false);
+    }
   });
 });

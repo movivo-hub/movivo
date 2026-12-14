@@ -29,7 +29,6 @@ export const INTENTS = [
   'FOOD_CORRECTION',
   'FOOD_QUERY',
   'WATER_LOG',
-  'MEAL_TIMING',
   'WORKOUT_REPORT',
   'PAIN_OR_SYMPTOM',
   'HUMAN_REVIEW',
@@ -67,10 +66,6 @@ export const classifyOutputSchema = z.object({
   mealAvoid: z.string().trim().max(80).nullish(),
   mealAvailable: z.string().trim().max(300).nullish(),
   waterMl: z.number().int().min(50).max(5_000).nullish(),
-  mealTime: z
-    .string()
-    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-    .nullish(),
   reports: z
     .array(
       z.object({
@@ -107,9 +102,6 @@ const classifyValidators: Validator<ClassifyInput, ClassifyOutput>[] = [
     if (output.intent === 'EXERCISE_SWAP' && !output.exerciseMention && !output.swapTarget) {
       violations.push({ path: 'exerciseMention', message: 'informe o exercício citado' });
     }
-    if (output.intent === 'MEAL_TIMING' && (!output.mealSlot || !output.mealTime)) {
-      violations.push({ path: 'mealTime', message: 'informe a refeição e o horário (HH:MM)' });
-    }
     return violations;
   },
 ];
@@ -132,10 +124,9 @@ Intenções:
 - MEAL_SUGGESTION: pede uma opção, ideia ou troca de refeição ou de alimento do cardápio ("o que posso comer no lanche da tarde?", "não tenho frango hoje, o que troco?", "me dá outra opção de almoço"). Preencha mealSlot (BREAKFAST, MORNING_SNACK, LUNCH, AFTERNOON_SNACK, DINNER, SUPPER, PRE_WORKOUT ou POST_WORKOUT) quando a mensagem OU a conversa disserem qual refeição (senão nulo), mealAvoid com o alimento que ele não tem ou não quer, nas palavras dele (senão nulo), e mealAvailable com o que ele diz ter disponível em casa ("tenho pão, queijo e banana"), inclusive quando responde a uma pergunta do coach sobre o que tem em casa (senão nulo).
 - FOOD_DIFFICULTY: dificuldade de seguir a alimentação ("não consigo comer tanta proteína", "viajei e saí do plano").
 - FOOD_LOG: conta o que comeu ou bebeu ("almocei arroz e frango", "comi o café do plano", "acabei de comer uma pizza", "comi uma manga agora", "belisquei um chocolate depois do almoço"), em texto ou áudio transcrito, inclusive como resposta ao lembrete de registrar a refeição. Vale para QUALQUER alimento, a qualquer hora, esteja ou não no plano. Também quando ele confirma que comeu o que acabou de consultar ("comi", "pode registrar", logo depois de o coach responder uma consulta de calorias).
-- FOOD_QUERY: só quer SABER as calorias ou os nutrientes de um alimento ou refeição, sem dizer que comeu ("quantas calorias tem uma manga?", "quanto de proteína tem 2 ovos?", "um pão de queijo tem quantas calorias?", "se eu comer um açaí de 300 ml, quanto dá?"). NÃO é registro: ele não comeu (ainda). Se a mensagem diz que comeu e também pergunta as calorias ("comi uma coxinha, quantas calorias tem?"), é FOOD_LOG (o registro já responde os números). Pergunta sobre como encaixar, se pode comer ou o que é melhor continua sendo NUTRITION_QUESTION.
+- FOOD_QUERY: só quer SABER as calorias ou os nutrientes de um alimento ou refeição, sem dizer que comeu ("quantas calorias tem uma manga?", "quanto de proteína tem 2 ovos?", "um pão de queijo tem quantas calorias?", "se eu comer um açaí de 300 ml, quanto dá?"). NÃO é registro: ele não comeu (ainda). Se a mensagem diz que comeu e também pergunta as calorias ("comi uma coxinha, quantas calorias tem?"), é FOOD_LOG (o registro já responde os números). Pergunta sobre como encaixar, se pode comer ou o que é melhor continua sendo NUTRITION_QUESTION. Pergunta sobre um alimento ou uma refeição NUNCA é FOOD_LOG, mesmo que descreva o prato ("posso comer pizza hoje?", "esse almoço está bom pra mim?", "o que acha de pão com ovo no café?", "isso cabe na minha dieta?"): é NUTRITION_QUESTION. Avisar que vai comer em outro horário, sem contar o que comeu ("vou almoçar só lá pelas 17h"), também é NUTRITION_QUESTION.
 - FOOD_CORRECTION: corrige ou apaga um registro alimentar já feito ("na verdade foram 3 ovos", "esqueci de contar o café", "era arroz integral", "no café da manhã foram 2 pães, não 1", "apaga o registro do lanche", "não comi isso, desconsidera"). Vale para a refeição que a conversa mostra registrada OU para a que ele citar: preencha mealSlot com a refeição citada (senão nulo, e vale o último registro) e mealDay YESTERDAY se ele disser que é de ontem (senão nulo).
 - WATER_LOG: conta que bebeu água ("bebi 500 ml", "tomei uma garrafa de 1 litro de água"). Preencha waterMl em ml (copo ≈ 200 ml, garrafa pequena ≈ 500 ml, garrafa grande/squeeze ≈ 1000 ml se ele não disser o volume).
-- MEAL_TIMING: avisa que HOJE uma refeição vai ser em outro horário, sem contar o que comeu ("vou almoçar só lá pelas 17h", "hoje janto às 22h"). Preencha mealSlot e mealTime no formato HH:MM de 24 horas ("17h" = "17:00", "meio-dia e meia" = "12:30"). Se ele contar o que comeu, é FOOD_LOG.
 - WORKOUT_REPORT: conta como foi um treino ("treinei hoje, foi pesado").
 - PAIN_OR_SYMPTOM: dor, mal-estar, lesão, sintoma, remédio.
 - LIFE_EVENT: conta um acontecimento de vida difícil (luto, morte, doença ou internação de alguém próximo, término, demissão), mesmo que também diga que não vai treinar ("minha vó faleceu, hoje não treino"). Vem ANTES de UNAVAILABILITY: o momento pede acolhimento, não agenda.
@@ -712,13 +703,21 @@ export const classifyCases: EvalCase[] = [
   ),
   classify(
     'refeicao-em-outro-horario',
-    'Avisa que almoça mais tarde: não fala de treino',
+    'Avisa que almoça mais tarde: não é registro nem fala de treino',
     'vou almoçar hoje somente lá para as 17h',
-    [
-      path('intent', 'eq', 'MEAL_TIMING', 'horário da refeição'),
-      path('mealSlot', 'eq', 'LUNCH', 'almoço'),
-      path('mealTime', 'eq', '17:00', 'às 17h'),
-    ],
+    [path('intent', 'eq', 'NUTRITION_QUESTION', 'conversa de alimentação, sem registro')],
+  ),
+  classify(
+    'pergunta-sobre-prato-nao-e-registro',
+    'Descreve o prato mas pergunta: é dúvida, não registro',
+    'arroz, feijão, bife e batata frita no almoço, isso tá bom pra mim?',
+    [path('intent', 'eq', 'NUTRITION_QUESTION', 'dúvida de alimentação')],
+  ),
+  classify(
+    'posso-comer-nao-e-registro',
+    'Pergunta se pode comer: é dúvida, não registro',
+    'posso comer um pedaço de pizza hoje à noite?',
+    [path('intent', 'eq', 'NUTRITION_QUESTION', 'dúvida de alimentação')],
   ),
   classify(
     'habito-e-comportamento',

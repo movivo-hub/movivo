@@ -309,7 +309,6 @@ export const AGENT_TASK_LABELS: Readonly<Record<string, string>> = {
   'communication.cycle_wrap_up': 'Comunicação: encerramento do ciclo',
   'communication.commitment_nudge': 'Comunicação: lembrar um compromisso',
   'communication.logging_gap': 'Comunicação: retomar os registros',
-  'communication.meal_reminder': 'Comunicação: lembrete de refeição',
   'communication.missed_session': 'Comunicação: treino perdido',
   'communication.nutrition_follow_up': 'Comunicação: acompanhamento da alimentação',
   'communication.training_follow_up': 'Comunicação: acompanhamento do treino',

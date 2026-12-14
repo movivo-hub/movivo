@@ -1,5 +1,4 @@
-import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Redis } from 'ioredis';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
@@ -9,16 +8,19 @@ import {
   type InboundMediaEvent,
 } from '../../core/event-bus/events';
 import { DomainEventBus } from '../../core/event-bus/event-bus.service';
-import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import {
   WHATSAPP_BUBBLE_SEPARATOR,
   type WhatsappOutboundJob,
 } from '../jobs/whatsapp-outbound.contract';
-import { imageKindTask } from '../vision/vision-tasks';
+import type { PhotoInput } from '../nutrition/food-log.service';
+import { imageKindTask, type ImageKindOutput } from '../vision/vision-tasks';
 import { ConversationStore } from './conversation-store';
 import { FoodChatService } from './food-chat.service';
+import { ConversationOrchestrator } from './orchestrator.service';
+
+type MealIntent = NonNullable<ImageKindOutput['mealIntent']>;
 
 const NO_CONTEXT = {
   methodology: async () => ({ text: '', versions: {} }),
@@ -29,6 +31,10 @@ export const WORKOUT_SCREEN_MESSAGE =
   'Recebi o print do treino! Para ele entrar no seu acompanhamento, importe pelo seu link de treino (é rapidinho).';
 export const BODY_PHOTO_MESSAGE =
   'Recebi a foto, mas por aqui eu não faço a avaliação física: ela acontece na reavaliação do seu ciclo, pelo link que eu te mando. Se era uma refeição, me conta por texto o que comeu.';
+export const PHOTO_QUESTION_FALLBACK =
+  'Não consegui ver bem os alimentos dessa foto. Me conta por texto o que tem no prato que eu te respondo.';
+export const MEAL_PHOTO_FAILED_MESSAGE =
+  'Não consegui ler bem essa foto do prato. Pode me contar por texto ou áudio o que você comeu?';
 export const OTHER_IMAGE_MESSAGE =
   'Recebi a imagem, mas não identifiquei uma refeição nem um exame. Se for o seu prato, me manda de novo com uma legendinha ou me conta por texto o que comeu.';
 
@@ -42,8 +48,7 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
     private readonly foodChat: FoodChatService,
     private readonly store: ConversationStore,
     private readonly queues: QueueManager,
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
-    @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
+    private readonly orchestrator: ConversationOrchestrator,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(MediaRouterService.name);
@@ -61,24 +66,24 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
 
   async route(event: InboundMediaEvent): Promise<boolean> {
     if (event.mediaType === 'application/pdf') return this.toExam(event);
+    const photo: PhotoInput = {
+      mediaType: event.mediaType,
+      base64: event.bytes.toString('base64'),
+    };
 
-    const pending = await this.redis.get(this.keys.forUser(event.userId, 'meal-log', 'pending'));
     let kind: 'MEAL' | 'EXAM' | 'WORKOUT_SCREEN' | 'BODY' | 'OTHER';
-    let query: boolean;
+    let intent: MealIntent;
     try {
       const run = await this.runner.run(
         imageKindTask,
-        { caption: event.caption ?? null, expectingMeal: pending !== null },
         {
-          userId: event.userId,
-          sources: NO_CONTEXT,
-          images: [
-            { type: 'image', mediaType: event.mediaType, base64: event.bytes.toString('base64') },
-          ],
+          caption: event.caption ?? null,
+          expectingMeal: await this.foodChat.isExpecting(event.userId),
         },
+        { userId: event.userId, sources: NO_CONTEXT, images: [{ type: 'image', ...photo }] },
       );
       kind = run.output.kind;
-      query = run.output.kind === 'MEAL' && run.output.mealIntent === 'QUERY';
+      intent = run.output.mealIntent ?? 'LOG';
     } catch (error) {
       if (!(error instanceof AgentTaskError)) throw error;
       this.logger.warn({ userId: event.userId }, 'foto sem classificação: segue como exame');
@@ -87,7 +92,7 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
 
     switch (kind) {
       case 'MEAL':
-        return this.meal(event, query);
+        return this.meal(event, photo, intent);
       case 'EXAM':
         return this.toExam(event);
       case 'WORKOUT_SCREEN':
@@ -108,29 +113,38 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async meal(event: InboundMediaEvent, query: boolean): Promise<boolean> {
-    if (event.mediaType === 'application/pdf') return false;
+  private async meal(
+    event: InboundMediaEvent,
+    photo: PhotoInput,
+    intent: MealIntent,
+  ): Promise<boolean> {
+    const caption = event.caption ?? null;
     try {
-      const photo = { mediaType: event.mediaType, base64: event.bytes.toString('base64') };
-      const reply = query
-        ? await this.foodChat.queryPhoto(event.userId, photo, event.caption ?? null)
-        : await this.foodChat.logPhoto(event.userId, photo, event.caption ?? null);
+      if (intent === 'ASK') {
+        const foods = await this.foodChat.describePhoto(event.userId, photo, caption);
+        const answer =
+          foods.length > 0
+            ? await this.orchestrator.answerFoodPhoto(event.userId, caption ?? '', foods)
+            : PHOTO_QUESTION_FALLBACK;
+        await this.reply(event, 'meal-question', answer);
+        return true;
+      }
+      const reply =
+        intent === 'QUERY'
+          ? await this.foodChat.queryPhoto(event.userId, photo, caption)
+          : await this.foodChat.logPhoto(event.userId, photo, caption);
       await this.reply(
         event,
-        query ? 'meal-query' : 'meal-photo',
+        intent === 'QUERY' ? 'meal-query' : 'meal-photo',
         reply.messages.join(WHATSAPP_BUBBLE_SEPARATOR),
       );
       return true;
     } catch (error) {
       this.logger.warn(
         { userId: event.userId, err: error instanceof Error ? error.message : 'erro' },
-        'registro por foto falhou',
+        'leitura da foto do prato falhou',
       );
-      await this.reply(
-        event,
-        'meal-photo-failed',
-        'Não consegui ler bem essa foto do prato. Pode me contar por texto ou áudio o que você comeu?',
-      );
+      await this.reply(event, 'meal-photo-failed', MEAL_PHOTO_FAILED_MESSAGE);
       return true;
     }
   }

@@ -103,7 +103,6 @@ export type MealPhotoInput = z.infer<typeof mealPhotoInputSchema>;
 
 export const mealPhotoOutputSchema = z.object({
   notFood: z.boolean(),
-  mealSlotGuess: mealSlotSchema.nullable(),
   items: z
     .array(
       z.object({
@@ -173,7 +172,7 @@ export type ImageKindInput = z.infer<typeof imageKindInputSchema>;
 export const imageKindOutputSchema = z.object({
   kind: z.enum(IMAGE_KINDS),
   confidence: z.enum(['LOW', 'MEDIUM', 'HIGH']),
-  mealIntent: z.enum(['LOG', 'QUERY']).nullish(),
+  mealIntent: z.enum(['LOG', 'QUERY', 'ASK']).nullish(),
 });
 export type ImageKindOutput = z.infer<typeof imageKindOutputSchema>;
 
@@ -189,7 +188,11 @@ export const imageKindTask = defineAgentTask<ImageKindInput, ImageKindOutput>({
 
 "expectingMeal" indica que a MOVIVO acabou de lembrar o aluno de registrar uma refeição: em caso de dúvida entre MEAL e OTHER, prefira MEAL. A legenda ("caption") ajuda, mas o que vale é o que se vê. Não descreva a imagem nem faça análise: só o tipo e a confiança.
 
-Para MEAL, preencha "mealIntent": QUERY somente quando a legenda apenas PERGUNTA sobre o alimento ("quantas calorias tem isso?", "quanto de proteína tem?", "isso tem muito açúcar?") sem dizer que comeu, que vai comer agora ou que é para registrar. Em todos os outros casos (sem legenda, "meu almoço", "comi isso", "registra", "comi isso, quantas calorias?") use LOG. Para os outros tipos, deixe nulo.`,
+Para MEAL, preencha "mealIntent" pela legenda ("caption"):
+- LOG: é registro do que comeu ou vai comer agora. Sem legenda, ou legenda que só diz a refeição ou que comeu ("meu almoço", "comi isso", "registra", "jantar de hoje", "comi isso, quantas calorias?").
+- QUERY: a legenda só PERGUNTA os números do alimento (calorias, proteína, carboidrato, gordura, açúcar), sem dizer que comeu ou que é para registrar ("quantas calorias tem isso?", "quanto de proteína tem?", "isso tem muito açúcar?").
+- ASK: a legenda é uma dúvida, um pedido de opinião ou de recomendação, ou outra conversa sobre o alimento, sem dizer que comeu ou que é para registrar ("posso comer isso?", "o que acha desse prato?", "isso cabe na minha dieta?", "isso é saudável?", "qual desses é melhor?", "o que eu troco aqui?").
+Na dúvida entre registro e pergunta, só é LOG quando a legenda diz que comeu, que vai comer agora ou que é para registrar, ou quando não há legenda. Para os outros tipos, deixe nulo.`,
   tier: 'VISION',
   methodology: [],
   state: [],

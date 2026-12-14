@@ -68,7 +68,6 @@ import {
   dayReviewTask,
   loggingGapMessageTask,
   loggingGapPlanTask,
-  mealReminderTask,
 } from '../progress/meal-routine-tasks';
 import { strengthDomainCases } from './strength-domain-cases';
 
@@ -82,7 +81,6 @@ export class ExecutionTasksModule implements OnModuleInit {
     this.registry.register(imageKindTask, []);
     this.registry.register(mealAdaptTask, []);
     this.registry.register(foodLogAckTask, []);
-    this.registry.register(mealReminderTask, []);
     this.registry.register(dayReviewTask, []);
     this.registry.register(trainingDailyTask, followUpCases[trainingDailyTask.id] ?? []);
     this.registry.register(wellbeingDailyTask, []);
