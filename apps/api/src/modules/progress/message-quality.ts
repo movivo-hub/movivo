@@ -45,6 +45,17 @@ export function similarity(a: string, b: string): number {
   return common / (wa.size + wb.size - common);
 }
 
+export function earlierCoachTexts(
+  turns: ReadonlyArray<{ from: string; text: string }>,
+  text: string,
+  limit: number,
+): string[] {
+  return turns
+    .filter((t) => t.from === 'coach' && !text.includes(t.text.trim()))
+    .slice(-limit)
+    .map((t) => t.text);
+}
+
 export function qualityChecks(input: {
   text: string;
   firstName: string | null;

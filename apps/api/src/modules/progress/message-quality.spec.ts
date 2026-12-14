@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { overallOf, qualityChecks, shouldJudge, similarity, verdictOf } from './message-quality';
+import {
+  earlierCoachTexts,
+  overallOf,
+  qualityChecks,
+  shouldJudge,
+  similarity,
+  verdictOf,
+} from './message-quality';
 
 describe('qualidade das mensagens dos agentes', () => {
   it('mede a repetição contra o que já foi dito', () => {
@@ -18,6 +25,20 @@ describe('qualidade das mensagens dos agentes', () => {
     });
     expect(fresh.repeated).toBe(false);
     expect(similarity('a b c d', 'a b c d')).toBe(0);
+  });
+
+  it('não compara a mensagem com a própria cópia salva, nem cortada', () => {
+    const text = `Pedro, ${'a primeira semana com o plano começou. '.repeat(15)}Como foi?`;
+    const turns = [
+      { from: 'coach', text: 'Seu treino de amanhã é o B.' },
+      { from: 'student', text: 'Beleza' },
+      { from: 'coach', text: 'Lembrete do jantar.' },
+      { from: 'coach', text: text.slice(0, 500) },
+    ];
+    expect(earlierCoachTexts(turns, `${text} Lembrete do jantar.`, 6)).toEqual([
+      'Seu treino de amanhã é o B.',
+    ]);
+    expect(earlierCoachTexts(turns, text, 1)).toEqual(['Lembrete do jantar.']);
   });
 
   it('pega culpa, promessa e termo clínico', () => {
