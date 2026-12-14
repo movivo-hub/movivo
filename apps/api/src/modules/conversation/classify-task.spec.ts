@@ -1,49 +1,39 @@
 import { describe, expect, it } from 'vitest';
 
-import { classifyCases, classifyTask, type ClassifyOutput } from './tasks';
+import { classifyCases, classifyTask } from './tasks';
 
-const base: ClassifyOutput = {
-  intent: 'MEAL_TIMING',
-  availableWeekdays: null,
-  scope: 'UNSPECIFIED',
-  minutesAvailable: null,
-  exerciseMention: null,
-  swapReason: null,
-  confidence: 'HIGH',
-};
-
-async function violationsOf(output: ClassifyOutput) {
-  const input = { message: 'vou almoçar às 17h', todayWeekday: 'SUN' as const };
-  const all = await Promise.all(
-    classifyTask.validators.map((validator) => validator(input, output, {} as never)),
-  );
-  return all.flat();
-}
-
-describe('conversation.classify_inbound · data de início e horário de refeição', () => {
-  it('aviso de horário de refeição precisa da refeição e do horário', async () => {
-    expect(await violationsOf({ ...base, mealSlot: 'LUNCH' })).toEqual([
-      { path: 'mealTime', message: 'informe a refeição e o horário (HH:MM)' },
-    ]);
-    expect(await violationsOf({ ...base, mealTime: '17:00' })).toHaveLength(1);
-    expect(await violationsOf({ ...base, mealSlot: 'LUNCH', mealTime: '17:00' })).toEqual([]);
+describe('conversation.classify_inbound · data de início e conversa de alimentação', () => {
+  it('não existe mais aviso de horário de refeição: os lembretes não esperam a refeição', () => {
+    expect(classifyTask.instructions).not.toMatch(/MEAL_TIMING/);
+    expect(
+      classifyTask.output.safeParse({
+        intent: 'MEAL_TIMING',
+        availableWeekdays: null,
+        scope: 'UNSPECIFIED',
+        minutesAvailable: null,
+        exerciseMention: null,
+        swapReason: null,
+        confidence: 'HIGH',
+      }).success,
+    ).toBe(false);
   });
 
-  it('o horário só vale no formato de 24 horas', () => {
-    const parse = (mealTime: string) =>
-      classifyTask.output.safeParse({ ...base, mealSlot: 'LUNCH', mealTime }).success;
-    expect(parse('17:00')).toBe(true);
-    expect(parse('23:59')).toBe(true);
-    expect(parse('24:00')).toBe(false);
-    expect(parse('5pm')).toBe(false);
-  });
-
-  it('as instruções separam data de início, horário de refeição e resposta citada', () => {
+  it('as instruções separam data de início, pergunta sobre comida e resposta citada', () => {
     expect(classifyTask.instructions).toMatch(/START_DATE: conta QUANDO vai começar/);
-    expect(classifyTask.instructions).toMatch(/MEAL_TIMING: avisa que HOJE/);
+    expect(classifyTask.instructions).toMatch(
+      /Pergunta sobre um alimento ou uma refeição NUNCA é FOOD_LOG/,
+    );
+    expect(classifyTask.instructions).toMatch(
+      /vou almoçar só lá pelas 17h"\), também é NUTRITION_QUESTION/,
+    );
     expect(classifyTask.instructions).toMatch(/conversation\.replyingTo/);
     expect(classifyCases.map((c) => c.id)).toEqual(
-      expect.arrayContaining(['data-de-inicio', 'refeicao-em-outro-horario']),
+      expect.arrayContaining([
+        'data-de-inicio',
+        'refeicao-em-outro-horario',
+        'pergunta-sobre-prato-nao-e-registro',
+        'posso-comer-nao-e-registro',
+      ]),
     );
   });
 });

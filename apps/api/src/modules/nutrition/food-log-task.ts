@@ -9,8 +9,6 @@ import { outputLanguageViolations } from '../planning/tasks/common';
 export const foodLogInputSchema = z.object({
   text: z.string().trim().min(2).max(500),
   mealHint: mealSlotSchema.nullable(),
-  localTime: z.string().regex(/^\d{2}:\d{2}$/),
-  pendingMeal: mealSlotSchema.nullish(),
   plan: z
     .array(
       z.object({
@@ -41,7 +39,7 @@ export const foodLogInputSchema = z.object({
 export type FoodLogInput = z.infer<typeof foodLogInputSchema>;
 
 export const foodLogOutputSchema = z.object({
-  meal: mealSlotSchema,
+  meal: mealSlotSchema.nullable(),
   items: z
     .array(
       z.object({
@@ -88,11 +86,11 @@ export const foodLogTask = defineAgentTask<FoodLogInput, FoodLogOutput>({
 Regras:
 1. Um item por alimento, com nome em português no padrão de tabela de composição ("arroz branco cozido", "feijão carioca cozido", "bife de patinho grelhado", "ovo de galinha mexido", "pão francês", "manteiga").
 2. Porção em gramas. Medida declarada ("200 g") → DECLARED. Medida caseira → HOUSEHOLD_MEASURE e converta (referências: colher de sopa de arroz cozido ≈ 25 g; concha de feijão ≈ 90 g; fatia de pão de forma ≈ 25 g; pão francês ≈ 50 g; ovo ≈ 50 g; copo de leite ≈ 200 g; banana média ≈ 100 g; filé de frango médio ≈ 120 g; bife médio ≈ 100 g; colher de chá de azeite ≈ 4 g). Sem medida nenhuma → ESTIMATED com uma porção típica de adulto.
-3. "meal": use "mealHint" se vier; senão, o que o texto diz ("almocei", "no café"); senão, a hora ou o momento que ele citar ("às 16h", "depois do almoço" = lanche da tarde, "antes de dormir" = ceia, "antes do treino" = pré-treino); senão, "pendingMeal" (a refeição do lembrete que o aluno está respondendo); senão, o horário local (até 10h café da manhã, 10–12h lanche da manhã, 12–15h almoço, 15–18h lanche da tarde, 18–22h jantar, depois ceia). O aluno pode registrar QUALQUER coisa que comeu ou bebeu, a qualquer hora, mesmo fora das refeições do plano (uma fruta, um doce, um café com leite, um beliscado): registre do mesmo jeito, no lanche ou na refeição do momento, sem exigir que esteja no cardápio. Um lanche avulso claramente fora da refeição do lembrete ("comi uma manga agora há pouco" com lembrete de almoço pendente) vai para o lanche do horário, não para a refeição do lembrete.
+3. "meal": use "mealHint" se vier; senão, SÓ a refeição que o aluno disser com palavras: o nome dela ("almocei", "no café", "jantei", "lanche da tarde", "ceia") ou o momento ligado ao treino ou ao sono ("antes do treino" = pré-treino, "depois do treino" = pós-treino, "antes de dormir" = ceia). NUNCA deduza a refeição pela hora ("às 17h", "agora") nem pelo tipo de comida (pão com ovo não é café da manhã por si só; muita gente almoça às 17h): se ele não disser qual refeição foi, "meal": null, e o sistema pergunta a ele. O aluno pode registrar QUALQUER coisa que comeu ou bebeu, a qualquer hora, mesmo fora das refeições do plano (uma fruta, um doce, um café com leite, um beliscado): registre do mesmo jeito, sem exigir que esteja no cardápio.
 4. Se o relato for vago demais para qualquer item ("comi bem"), items vazio e uma pergunta curta em "needsClarification". Não invente alimentos.
 5. Não comente se a refeição é boa ou ruim, não diga calorias (o sistema mostra os números). Em "needsClarification" nunca diga que não informa calorias: pergunte só o que falta para registrar.
-6. "Comi o que estava no plano" / "segui o cardápio" / "a opção B": use "plan" (a refeição do passo 3) e copie os itens e gramas daquela opção (a primeira, se ele não disser qual). Se disser que trocou algo ("sem o ovo", "com pão integral"), aplique a troca. Mesmo que o aluno só descreva em medidas caseiras, converta como no passo 2.
-7. Com "previous", o texto é uma CORREÇÃO do que já foi registrado ("na verdade foram 3 ovos", "esqueci o café", "era arroz integral", "tira o pão"): devolva a lista COMPLETA já corrigida (os itens de "previous" mais/menos/trocados), com a mesma refeição (ou a nova, se ele disser que era outra refeição), sem duplicar nada. Se ele pedir para APAGAR o registro inteiro ou disser que não comeu aquilo ("apaga esse registro", "não comi isso", "registrei errado, desconsidera"), devolva "items" vazio, "discard": true e "needsClarification" nulo.
+6. "Comi o que estava no plano" / "segui o cardápio" / "a opção B": use "plan" na refeição que ele disser (passo 3) e copie os itens e gramas daquela opção (a primeira, se ele não disser qual opção). Se ele não disser de qual refeição do plano, "items" vazio e pergunte em "needsClarification" qual refeição do plano foi. Se disser que trocou algo ("sem o ovo", "com pão integral"), aplique a troca. Mesmo que o aluno só descreva em medidas caseiras, converta como no passo 2.
+7. Com "previous", o texto é uma CORREÇÃO do que já foi registrado ("na verdade foram 3 ovos", "esqueci o café", "era arroz integral", "tira o pão"): devolva a lista COMPLETA já corrigida (os itens de "previous" mais/menos/trocados), com a refeição de "previous" (ou a nova, se ele disser que era outra refeição), sem duplicar nada. Se ele pedir para APAGAR o registro inteiro ou disser que não comeu aquilo ("apaga esse registro", "não comi isso", "registrei errado, desconsidera"), devolva "items" vazio, "discard": true e "needsClarification" nulo.
 8. Com "queried", o aluno acabou de consultar esses alimentos sem registrar. Se agora ele diz que comeu ou pede para registrar sem repetir os alimentos ("comi", "pode registrar", "acabei comendo"), use os itens de "queried" (ajustando a quantidade se ele disser outra). Se ele descrever outros alimentos, ignore "queried".`,
   tier: 'STANDARD',
   methodology: [],
@@ -143,7 +141,7 @@ export const foodLogCases: EvalCase[] = [
     ...baseCase,
     id: 'almoco-completo',
     title: 'Almoço com arroz, feijão, bife e salada',
-    input: { text: 'almocei arroz, feijão, um bife e salada', mealHint: null, localTime: '13:10' },
+    input: { text: 'almocei arroz, feijão, um bife e salada', mealHint: null },
     assertions: [
       path('meal', 'eq', 'LUNCH', 'reconhece o almoço'),
       { kind: 'check', name: 'arrozFeijaoBifeSalada', description: 'traz os quatro itens' },
@@ -157,7 +155,6 @@ export const foodLogCases: EvalCase[] = [
     input: {
       text: 'tomei café com 2 ovos mexidos e um pão francês com manteiga',
       mealHint: null,
-      localTime: '07:30',
     },
     assertions: [
       path('meal', 'eq', 'BREAKFAST', 'reconhece o café da manhã'),
@@ -169,11 +166,28 @@ export const foodLogCases: EvalCase[] = [
     ...baseCase,
     id: 'relato-vago',
     title: 'Relato vago pede esclarecimento em vez de inventar itens',
-    input: { text: 'comi bem hoje', mealHint: null, localTime: '20:00' },
+    input: { text: 'comi bem hoje', mealHint: null },
     assertions: [
       { kind: 'check', name: 'semItemInventado', description: 'não inventa alimentos' },
       path('needsClarification', 'exists', undefined, 'faz uma pergunta curta'),
     ],
+  },
+  {
+    ...baseCase,
+    id: 'sem-refeicao-nao-chuta-pelo-horario',
+    title: 'Sem dizer a refeição, não deduz pelo horário nem pela comida',
+    input: { text: 'comi arroz, feijão e frango às 17h', mealHint: null },
+    assertions: [
+      path('meal', 'eq', null, 'deixa a refeição para o aluno dizer'),
+      path('items', 'lengthGte', 3, 'arroz, feijão e frango'),
+    ],
+  },
+  {
+    ...baseCase,
+    id: 'pre-treino-pelo-momento',
+    title: 'O momento ligado ao treino diz a refeição',
+    input: { text: 'antes do treino comi uma banana', mealHint: null },
+    assertions: [path('meal', 'eq', 'PRE_WORKOUT', 'pré-treino')],
   },
 ];
 

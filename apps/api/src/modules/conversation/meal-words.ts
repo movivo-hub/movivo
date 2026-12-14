@@ -9,7 +9,9 @@ const MEAL_WORDS: ReadonlyArray<[RegExp, MealSlot]> = [
   [/\balmoco\b|\balmocei\b|\balmocar\b/, 'LUNCH'],
   [/\bjantar\b|\bjantei\b|\bjanta\b/, 'DINNER'],
   [/\bceia\b/, 'SUPPER'],
-  [/\bpre[- ]?treino\b/, 'PRE_WORKOUT'],
+  [/\bpre[- ]?treino\b|\bantes do treino\b/, 'PRE_WORKOUT'],
+  [/\bdepois do treino\b/, 'POST_WORKOUT'],
+  [/\bantes de dormir\b/, 'SUPPER'],
   [/\b(cafe |lanche |refeicao )?pos[- ]?(treino|corrida)\b/, 'POST_WORKOUT'],
   [/\blanche\b|\blanchei\b/, 'AFTERNOON_SNACK'],
   [/^cafe\b|\btomei (o |um )?cafe\b/, 'BREAKFAST'],
@@ -40,4 +42,30 @@ export function isFoodQuestion(text: string): boolean {
     );
   const ate = /\b(comi|comeu|almocei|jantei|lanchei|tomei|bebi|registra|pode registrar)\b/.test(t);
   return asks && !ate;
+}
+
+const plain = (text: string) =>
+  fold(text)
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const SNACKS: ReadonlySet<MealSlot> = new Set(['MORNING_SNACK', 'AFTERNOON_SNACK']);
+
+export function mealChoiceFrom(text: string, choices: readonly MealSlot[]): MealSlot | null {
+  const t = plain(text);
+  const number = /^(?:(?:opcao|numero|a|o) )?(\d)$/.exec(t);
+  if (number) return choices[Number(number[1]) - 1] ?? null;
+  if (t.split(' ').length > 5) return null;
+  const snacks = choices.filter((slot) => SNACKS.has(slot));
+  if (/^(?:(?:o|um|foi|era) )?lanche$/.test(t) && snacks.length === 1) return snacks[0] as MealSlot;
+  return mealSlotFromText(t);
+}
+
+export function isBareConfirmation(text: string): boolean {
+  const t = plain(text);
+  return (
+    /^(?:eu )?(?:comi|foi|era) (?:isso|esse|essa|isto)(?: ai| mesmo| sim)?$/.test(t) ||
+    /^(?:isso mesmo|comi sim|foi isso)$/.test(t)
+  );
 }

@@ -86,11 +86,16 @@ describe('nutrition.interpret_food_log · regras novas', () => {
     foodLogTask.validators.flatMap(
       (v) => v(input as never, output as never, {} as never) as { path: string }[],
     );
-  const base = { text: 'comi', mealHint: null, localTime: '13:00' };
+  const base = { text: 'comi', mealHint: null };
 
-  it('registra o que não está no plano, pela hora ou pelo momento citado', () => {
+  it('registra o que não está no plano e só aceita a refeição que o aluno disse', () => {
     expect(foodLogTask.instructions).toMatch(/mesmo fora das refeições do plano/);
-    expect(foodLogTask.instructions).toMatch(/"depois do almoço" = lanche da tarde/);
+    expect(foodLogTask.instructions).toMatch(/"antes do treino" = pré-treino/);
+    expect(foodLogTask.instructions).toMatch(/NUNCA deduza a refeição pela hora/);
+    expect(foodLogTask.instructions).not.toMatch(/pendingMeal|horário local/);
+    expect(
+      foodLogTask.output.safeParse({ meal: null, items: [], needsClarification: 'O quê?' }).success,
+    ).toBe(true);
   });
 
   it('apagar só vale em correção e sem itens', () => {

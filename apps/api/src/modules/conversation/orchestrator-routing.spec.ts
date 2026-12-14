@@ -32,6 +32,7 @@ function build(options: {
   failAnswers?: boolean;
   schedule?: Record<string, unknown> | Record<string, unknown>[];
   verdict?: string;
+  mealAnswer?: { status: string; messages: string[] } | null;
 }) {
   const redis = fakeRedis();
   const calls: string[] = [];
@@ -98,7 +99,10 @@ function build(options: {
     links: { shortUrl: vi.fn(async () => 'https://movivo/hoje/x') },
     executions: { finish },
     executor: { decideAndRun },
-    foodChat: { answerPhotoCheck: vi.fn(async () => null) },
+    foodChat: {
+      answerPhotoCheck: vi.fn(async () => null),
+      answerMealQuestion: vi.fn(async () => options.mealAnswer ?? null),
+    },
     commands,
     schedule: {
       proposeWeek: vi.fn(async () => null),
@@ -134,8 +138,15 @@ function build(options: {
     });
   const situationOf = (taskId: string) =>
     inputs.filter((i) => i.id === taskId).map((i) => i.input.situation as Record<string, unknown>);
+  const answerFoodPhoto = (question: string, foods: string[]) =>
+    (
+      o as unknown as {
+        answerFoodPhoto: (u: string, q: string, f: string[], n: Date) => Promise<string>;
+      }
+    ).answerFoodPhoto.call(o, 'u1', question, foods, new Date('2026-11-25T23:00:00Z'));
   return {
     handle,
+    answerFoodPhoto,
     calls,
     openCase,
     finish,
@@ -736,5 +747,45 @@ describe('laços da bateria 2 (2026-11-26)', () => {
     const result = await handle('qual das duas você acha melhor?');
     expect(result.reply).not.toMatch(/^Posso trocar/);
     expect(situationOf('training.answer_question').at(-1)).toMatchObject({ kind: 'PENDING_SWAP' });
+  });
+});
+
+describe('refeição perguntada e foto com dúvida', () => {
+  it('a resposta à pergunta da refeição registra antes de qualquer classificação', async () => {
+    const { handle, calls } = build({
+      classify: { intent: 'GREETING' },
+      mealAnswer: { status: 'LOGGED', messages: ['Registrei seu almoço', 'Boa'] },
+    });
+    const result = await handle('almoço');
+    expect(result).toMatchObject({ status: 'INFORMED', intent: 'FOOD_LOG' });
+    expect(result.reply).toMatch(/^Registrei seu almoço[\s\S]+Boa$/);
+    expect(calls).not.toContain('conversation.classify_inbound');
+  });
+
+  it('com a próxima pergunta junto, fica como pergunta', async () => {
+    const { handle } = build({
+      classify: { intent: 'GREETING' },
+      mealAnswer: { status: 'ASKED', messages: ['Registrei', 'Qual refeição é essa?'] },
+    });
+    expect((await handle('1')).status).toBe('ASKED');
+  });
+
+  it('foto com dúvida vai para a nutricionista com os alimentos vistos', async () => {
+    const { answerFoodPhoto, inputs } = build({ classify: { intent: 'GREETING' } });
+    expect(await answerFoodPhoto('posso comer isso?', ['arroz (cerca de 150 g)'])).toBe(
+      'resposta de nutrition.answer_question',
+    );
+    expect(inputs.find((i) => i.id === 'nutrition.answer_question')?.input.message).toBe(
+      'posso comer isso?\n(Foto enviada pelo aluno. Alimentos vistos: arroz (cerca de 150 g).)',
+    );
+  });
+
+  it('foto sem legenda pergunta a opinião sobre a refeição; sem resposta, sai o texto de reserva', async () => {
+    const { answerFoodPhoto, inputs } = build({
+      classify: { intent: 'GREETING' },
+      failAnswers: true,
+    });
+    expect(await answerFoodPhoto('  ', ['arroz'])).toBe(msg.ESCALATED_MESSAGE);
+    expect(inputs.at(-1)?.input.message).toMatch(/^O que você acha dessa refeição\?/);
   });
 });

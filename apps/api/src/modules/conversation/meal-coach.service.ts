@@ -1,12 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { Redis } from 'ioredis';
+import { Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 
 import { MEAL_SLOT_LABELS, personaOf, type MealSlot } from '@movivo/shared';
 
 import type { AgentContextSources } from '../../core/agents/agent-context';
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
-import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 import { mealTarget } from '../planning/calc/menu';
@@ -20,7 +18,6 @@ import {
 } from '../nutrition/meal-adapt-task';
 import { trackedSlots } from '../nutrition/meal-routine';
 import { StudentStateReader } from '../student-state/student-state.reader';
-import { asMealSlot } from './food-chat.service';
 import { mealByClock } from './meal-clock';
 import * as msg from './messages';
 
@@ -50,8 +47,6 @@ export class MealCoachService {
     private readonly runner: AgentRunner,
     private readonly state: StudentStateReader,
     private readonly methodology: PublishedMethodologyReader,
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
-    @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(MealCoachService.name);
@@ -62,12 +57,8 @@ export class MealCoachService {
     const plan = await this.foods.activePlan(userId);
     if (!plan) return { status: 'INFORMED', reply: msg.NO_NUTRITION_PLAN_MESSAGE };
 
-    const pending = asMealSlot(
-      await this.redis.get(this.keys.forUser(userId, 'meal-log', 'pending')),
-    );
     const slot =
       request.slot ??
-      pending ??
       mealByClock(
         plan.meals.map((m) => m.slot),
         now,

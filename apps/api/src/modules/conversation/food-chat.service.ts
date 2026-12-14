@@ -4,7 +4,6 @@ import { PinoLogger } from 'nestjs-pino';
 
 import {
   MEAL_SLOT_LABELS,
-  mealSlotSchema,
   personaOf,
   type FoodDraftItem,
   type FoodLogItem,
@@ -19,32 +18,46 @@ import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../cor
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { foodLogAckTask, type FoodLogAckInput } from '../nutrition/food-chat-tasks';
 import {
+  alreadyLoggedMessage,
+  assumedMealNote,
   foodLogMessage,
   foodLogRemovedMessage,
   foodQueryMessage,
+  mealQuestionMessage,
   photoLooksImplausible,
   photoPortionCheckMessage,
+  queuedMealQuestionMessage,
   waterMessage,
 } from '../nutrition/food-chat';
-import { FoodLogService, type FoodReading, type PhotoInput } from '../nutrition/food-log.service';
-import { targetKcal, trackedSlots } from '../nutrition/meal-routine';
+import {
+  FoodLogService,
+  type ChatFoodDraft,
+  type FoodReading,
+  type PhotoInput,
+} from '../nutrition/food-log.service';
+import { mealChoices, targetKcal, trackedSlots } from '../nutrition/meal-routine';
+import type { FollowUpJob } from '../jobs/follow-up.contract';
+import { QUEUE } from '../jobs/jobs.config';
+import { QueueManager } from '../jobs/queue-manager.service';
 import { addDays } from '../planning/calc/week-planner';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { addWaterToDay } from '../training/daily-check-in';
 import * as msg from './messages';
-import { mealSlotFromText, mentionsYesterday } from './meal-words';
+import { MealQuestionStore } from './meal-question.store';
+import {
+  isBareConfirmation,
+  mealChoiceFrom,
+  mealSlotFromText,
+  mentionsYesterday,
+} from './meal-words';
 import { fold, healthRecords } from '../planning/tasks/common';
 
-export const PENDING_MEAL_TTL_SECONDS = 3 * 3_600;
+export const EXPECTING_LOG_TTL_SECONDS = 3 * 3_600;
+export const MEAL_ANSWER_TIMEOUT_MS = 2 * 3_600_000;
 const LAST_LOG_TTL_SECONDS = 2 * 3_600;
+const JUST_LOGGED_TTL_SECONDS = 45 * 60;
 const PHOTO_CHECK_TTL_SECONDS = 6 * 3_600;
 const QUERY_TTL_SECONDS = 30 * 60;
-
-export function asMealSlot(raw: string | null): MealSlot | null {
-  return (mealSlotSchema.options as readonly string[]).includes(raw ?? '')
-    ? (raw as MealSlot)
-    : null;
-}
 
 export interface FoodChatReply {
   status: 'LOGGED' | 'ASKED' | 'ANSWERED';
@@ -94,21 +107,34 @@ export class FoodChatService {
     private readonly db: TenantDatabase,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
+    private readonly questions: MealQuestionStore,
+    private readonly queues: QueueManager,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(FoodChatService.name);
   }
 
-  async markPending(userId: string, slot: MealSlot): Promise<void> {
-    await this.redis.set(this.pendingKey(userId), slot, 'EX', PENDING_MEAL_TTL_SECONDS);
+  async markExpecting(userId: string): Promise<void> {
+    await this.redis.set(this.expectingKey(userId), '1', 'EX', EXPECTING_LOG_TTL_SECONDS);
+  }
+
+  async isExpecting(userId: string): Promise<boolean> {
+    return (await this.redis.get(this.expectingKey(userId))) !== null;
+  }
+
+  async hasOpenQuestion(userId: string): Promise<boolean> {
+    return (await this.questions.open(userId)).length > 0;
   }
 
   async logText(userId: string, text: string, now: Date = new Date()): Promise<FoodChatReply> {
-    const [pendingMeal, plan, queried] = await Promise.all([
-      this.pendingMeal(userId),
+    const [plan, queried] = await Promise.all([
       this.foods.activePlan(userId),
       this.queried(userId),
     ]);
+    if (!queried && isBareConfirmation(text)) {
+      const confirmed = await this.confirmRecent(userId);
+      if (confirmed) return confirmed;
+    }
     const stated = mealSlotFromText(text);
     const yesterday = mentionsYesterday(text);
     const draft = await this.foods.draftFromText(
@@ -116,7 +142,6 @@ export class FoodChatService {
       { text, ...(stated ? { meal: stated } : {}) },
       now,
       {
-        ...(pendingMeal && !stated ? { pendingMeal } : {}),
         ...(queried ? { queried } : {}),
         ...(yesterday ? { yesterday: true } : {}),
         plan: planForPrompt(plan),
@@ -129,6 +154,7 @@ export class FoodChatService {
         messages: [draft.needsClarification ?? msg.FOOD_CLARIFICATION_FALLBACK],
       };
     }
+    if (!draft.mealStated) return this.askMeal(userId, draft, now);
     return this.finish(userId, draft.logId, draft.meal, asLogItems(draft.items), 'TEXT', now, {
       ...(yesterday
         ? { date: addDays((await this.foods.day(userId, undefined, now)).today, -1) }
@@ -142,7 +168,7 @@ export class FoodChatService {
     caption: string | null,
     now: Date = new Date(),
   ): Promise<FoodChatReply> {
-    const meal = mealSlotFromText(caption) ?? (await this.pendingMeal(userId));
+    const meal = mealSlotFromText(caption);
     const draft = await this.foods.draftFromPhoto(
       userId,
       photo,
@@ -153,26 +179,60 @@ export class FoodChatService {
       await this.foods.remove(userId, draft.logId);
       return { status: 'ASKED', messages: [msg.FOOD_CLARIFICATION_FALLBACK] };
     }
-    if (
-      photoLooksImplausible({
-        meal: draft.meal,
-        energyKcal: draft.totals.energyKcal,
-        plannedKcal: await this.plannedKcal(userId, draft.meal, now),
-      })
-    ) {
-      await this.redis.set(this.photoCheckKey(userId), draft.logId, 'EX', PHOTO_CHECK_TTL_SECONDS);
-      return {
-        status: 'ASKED',
-        messages: [
-          photoPortionCheckMessage({
-            meal: draft.meal,
-            items: draft.items,
-            energyKcal: draft.totals.energyKcal,
-          }),
-        ],
-      };
-    }
-    return this.finish(userId, draft.logId, draft.meal, asLogItems(draft.items), 'PHOTO', now);
+    if (!draft.mealStated) return this.askMeal(userId, draft, now);
+    return this.completePhoto(
+      userId,
+      draft.logId,
+      draft.meal,
+      asLogItems(draft.items),
+      draft.totals.energyKcal,
+      now,
+    );
+  }
+
+  async describePhoto(
+    userId: string,
+    photo: PhotoInput,
+    caption: string | null,
+    now: Date = new Date(),
+  ): Promise<string[]> {
+    const reading = await this.foods.readPhoto(userId, photo, caption ? { caption } : {}, now);
+    return (reading?.items ?? []).map((item) => `${item.label} (cerca de ${item.grams} g)`);
+  }
+
+  async answerMealQuestion(
+    userId: string,
+    text: string,
+    now: Date = new Date(),
+  ): Promise<FoodChatReply | null> {
+    const [head] = await this.questions.open(userId);
+    if (!head) return null;
+    const meal = mealChoiceFrom(text, head.choices);
+    if (!meal || !(await this.questions.take(userId, head.logId))) return null;
+    const draft = await this.foods.find(userId, head.logId);
+    const reply =
+      draft && !draft.confirmed
+        ? draft.source === 'PHOTO'
+          ? await this.completePhoto(userId, draft.id, meal, draft.items, draft.energyKcal, now)
+          : await this.finish(userId, draft.id, meal, draft.items, 'TEXT', now)
+        : null;
+    const next = await this.nextQuestion(userId);
+    if (!reply) return next ? { status: 'ASKED', messages: [next] } : null;
+    return next ? { status: 'ASKED', messages: [...reply.messages, next] } : reply;
+  }
+
+  async resolveUnanswered(
+    userId: string,
+    logId: string,
+    now: Date = new Date(),
+  ): Promise<string[]> {
+    const [head] = await this.questions.open(userId);
+    if (!(await this.questions.take(userId, logId))) return [];
+    const draft = await this.foods.find(userId, logId);
+    if (!draft || draft.confirmed) return [];
+    const reply = await this.finish(userId, draft.id, draft.meal, draft.items, draft.source, now);
+    const next = head?.logId === logId ? await this.nextQuestion(userId) : null;
+    return [assumedMealNote(draft.meal), ...reply.messages, ...(next ? [next] : [])];
   }
 
   async answerPhotoCheck(
@@ -287,7 +347,7 @@ export class FoodChatService {
       };
     }
     const items = asLogItems(reading.items);
-    const fixedMeal = target.meal ?? reading.meal;
+    const fixedMeal = target.meal ?? reading.meal ?? previous.meal;
     await this.foods.replaceItems(userId, previous.id, fixedMeal, items);
     await this.redis.set(this.lastKey(userId), previous.id, 'EX', LAST_LOG_TTL_SECONDS);
     return this.reply(userId, previous.id, fixedMeal, items, 'TEXT', now, {
@@ -329,6 +389,86 @@ export class FoodChatService {
     };
   }
 
+  private async askMeal(userId: string, draft: ChatFoodDraft, now: Date): Promise<FoodChatReply> {
+    const [day, plan] = await Promise.all([
+      this.foods.day(userId, undefined, now),
+      this.foods.activePlan(userId),
+    ]);
+    const choices = mealChoices(
+      plan?.meals.map((meal) => meal.slot) ?? [],
+      day.logs.filter((log) => log.confirmed).map((log) => log.meal),
+    );
+    const position = await this.questions.push(userId, { logId: draft.logId, choices });
+    const job: FollowUpJob = { kind: 'MEAL_ANSWER_TIMEOUT', userId, logId: draft.logId };
+    await this.queues.enqueue(QUEUE.studentFollowUp, 'meal-answer-timeout', job, {
+      jobId: `meal-answer-timeout_${draft.logId}`,
+      delay: MEAL_ANSWER_TIMEOUT_MS,
+    });
+    await this.redis.del(this.queryKey(userId));
+    const labels = draft.items.map((item) => item.label);
+    return {
+      status: 'ASKED',
+      messages: [
+        position === 1 ? mealQuestionMessage(labels, choices) : queuedMealQuestionMessage(labels),
+      ],
+    };
+  }
+
+  private async nextQuestion(userId: string): Promise<string | null> {
+    const [head] = await this.questions.open(userId);
+    const draft = head ? await this.foods.find(userId, head.logId) : null;
+    return head && draft
+      ? mealQuestionMessage(
+          draft.items.map((item) => item.label),
+          head.choices,
+        )
+      : null;
+  }
+
+  private async confirmRecent(userId: string): Promise<FoodChatReply | null> {
+    const [head] = await this.questions.open(userId);
+    const logId = head?.logId ?? (await this.redis.get(this.justLoggedKey(userId)));
+    const log = logId ? await this.foods.find(userId, logId) : null;
+    if (!log) return null;
+    if (head) {
+      return {
+        status: 'ASKED',
+        messages: [
+          mealQuestionMessage(
+            log.items.map((item) => item.label),
+            head.choices,
+          ),
+        ],
+      };
+    }
+    return { status: 'LOGGED', messages: [alreadyLoggedMessage(log.meal)] };
+  }
+
+  private async completePhoto(
+    userId: string,
+    logId: string,
+    meal: MealSlot,
+    items: FoodLogItem[],
+    energyKcal: number,
+    now: Date,
+  ): Promise<FoodChatReply> {
+    if (
+      photoLooksImplausible({
+        meal,
+        energyKcal,
+        plannedKcal: await this.plannedKcal(userId, meal, now),
+      })
+    ) {
+      await this.foods.replaceItems(userId, logId, meal, items);
+      await this.redis.set(this.photoCheckKey(userId), logId, 'EX', PHOTO_CHECK_TTL_SECONDS);
+      return {
+        status: 'ASKED',
+        messages: [photoPortionCheckMessage({ meal, items, energyKcal })],
+      };
+    }
+    return this.finish(userId, logId, meal, items, 'PHOTO', now);
+  }
+
   private async finish(
     userId: string,
     logId: string,
@@ -340,7 +480,8 @@ export class FoodChatService {
   ): Promise<FoodChatReply> {
     await this.foods.confirm(userId, logId, { meal, items });
     await this.redis.set(this.lastKey(userId), logId, 'EX', LAST_LOG_TTL_SECONDS);
-    await this.redis.del(this.pendingKey(userId), this.queryKey(userId));
+    await this.redis.set(this.justLoggedKey(userId), logId, 'EX', JUST_LOGGED_TTL_SECONDS);
+    await this.redis.del(this.expectingKey(userId), this.queryKey(userId));
     return this.reply(userId, logId, meal, items, source, now, { corrected: false, ...options });
   }
 
@@ -477,11 +618,6 @@ export class FoodChatService {
     };
   }
 
-  private async pendingMeal(userId: string): Promise<MealSlot | null> {
-    const raw = await this.redis.get(this.pendingKey(userId));
-    return asMealSlot(raw);
-  }
-
   private async queried(userId: string): Promise<{ label: string; grams: number }[] | null> {
     const raw = await this.redis.get(this.queryKey(userId));
     if (!raw) return null;
@@ -493,8 +629,12 @@ export class FoodChatService {
     }
   }
 
-  private pendingKey(userId: string) {
-    return this.keys.forUser(userId, 'meal-log', 'pending');
+  private expectingKey(userId: string) {
+    return this.keys.forUser(userId, 'meal-log', 'expecting');
+  }
+
+  private justLoggedKey(userId: string) {
+    return this.keys.forUser(userId, 'meal-log', 'just-logged');
   }
 
   private async plannedKcal(userId: string, meal: MealSlot, now: Date): Promise<number | null> {

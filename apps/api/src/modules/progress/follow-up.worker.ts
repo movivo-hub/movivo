@@ -7,10 +7,7 @@ import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
 import { ConversationStore } from '../conversation/conversation-store';
-import { MealTimingStore } from '../conversation/meal-timing.store';
-import { reminderDecision } from '../nutrition/meal-timing';
 import { FollowUpStartService } from '../student-state/follow-up-start.service';
-import { localParts } from '../training/eligibility';
 import { AgentMessenger } from './agent-messenger';
 import { followUpScopeOf } from './follow-up-scope';
 import { todayIn } from '../planning/plan-generation.service';
@@ -59,7 +56,6 @@ export class FollowUpWorker implements OnModuleInit {
     private readonly store: ConversationStore,
     private readonly messenger: AgentMessenger,
     private readonly followUpStart: FollowUpStartService,
-    private readonly mealTiming: MealTimingStore,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(FollowUpWorker.name);
@@ -148,7 +144,9 @@ export class FollowUpWorker implements OnModuleInit {
           replyAlways: data.replyAlways,
         });
       case 'MEAL_REMINDER':
-        return this.mealReminder(data, now);
+        return this.mealRoutine.reminder(data.userId, data.at, now);
+      case 'MEAL_ANSWER_TIMEOUT':
+        return this.mealRoutine.answerTimeout(data.userId, data.logId, now);
       case 'DAY_SUMMARY':
         return this.mealRoutine.daySummary(data.userId);
       case 'LOGGING_GAP':
@@ -168,33 +166,6 @@ export class FollowUpWorker implements OnModuleInit {
       case 'MEMORY_CURATE':
         return this.curator.handle(data.userId);
     }
-  }
-
-  private async mealReminder(
-    data: Extract<FollowUpJob, { kind: 'MEAL_REMINDER' }>,
-    now: Date,
-  ): Promise<{ status: string }> {
-    if (!data.postponed) {
-      const { timezone } = await this.store.loadUser(data.userId);
-      const local = localParts(now, timezone);
-      const decision = local
-        ? reminderDecision(
-            data.slot,
-            local.time,
-            await this.mealTiming.delaysOn(data.userId, local.date),
-          )
-        : { verdict: 'SEND' as const };
-      if (decision.verdict === 'SKIP') return { status: 'SKIPPED' };
-      if (decision.verdict === 'LATER') {
-        const job: FollowUpJob = { ...data, postponed: true };
-        await this.queues.enqueue(QUEUE.studentFollowUp, 'meal-reminder', job, {
-          jobId: `meal-reminder_${data.userId}_${local?.date}_${data.slot}_later`,
-          delay: decision.delayMs,
-        });
-        return { status: 'POSTPONED' };
-      }
-    }
-    return this.mealRoutine.reminder(data.userId, data.slot);
   }
 
   private async dailyCare(userId: string) {

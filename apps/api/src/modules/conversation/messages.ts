@@ -1,5 +1,3 @@
-import { MEAL_SLOT_LABELS, type MealSlot } from '@movivo/shared';
-
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 
 export const EMERGENCY_MESSAGE =
@@ -267,10 +265,4 @@ export function startDateMessage(day: string): string {
 
 export function slotPreferenceMessage(slot: string): string {
   return `Anotado: você prefere treinar ${slot}. O treino continua o mesmo e o link do dia chega no horário de sempre, então é só fazer no período que for melhor para você.`;
-}
-
-export function mealTimingMessage(slot: MealSlot, at: string): string {
-  const article = slot === 'SUPPER' ? 'a' : 'o';
-  const meal = MEAL_SLOT_LABELS[slot].toLowerCase();
-  return `Combinado, hoje ${article} ${meal} fica para as ${at}. Os lembretes esperam esse horário.`;
 }

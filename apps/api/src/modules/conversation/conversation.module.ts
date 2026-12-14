@@ -13,7 +13,7 @@ import { WhatsappModule } from '../whatsapp/whatsapp.module';
 import { ConversationStore } from './conversation-store';
 import { FoodChatService } from './food-chat.service';
 import { MealCoachService } from './meal-coach.service';
-import { MealTimingStore } from './meal-timing.store';
+import { MealQuestionStore } from './meal-question.store';
 import { MediaRouterService } from './media-router.service';
 import { ConversationWorker } from './conversation.worker';
 import { DomainCommands } from './domain-commands.service';
@@ -41,17 +41,11 @@ import { RecordUpdateService } from './record-update.service';
     ConversationWorker,
     FoodChatService,
     MealCoachService,
-    MealTimingStore,
+    MealQuestionStore,
     MediaRouterService,
     PhotoConsentRevocationService,
     RecordUpdateService,
   ],
-  exports: [
-    ConversationOrchestrator,
-    ConversationStore,
-    DomainCommands,
-    FoodChatService,
-    MealTimingStore,
-  ],
+  exports: [ConversationOrchestrator, ConversationStore, DomainCommands, FoodChatService],
 })
 export class ConversationModule {}

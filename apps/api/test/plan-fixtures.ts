@@ -400,7 +400,6 @@ export const fakeRunner = {
         ...base,
         output: {
           notFood: false,
-          mealSlotGuess: 'DINNER',
           items: [{ label: 'salmão grelhado', estimatedGrams: 130, confidence: 'MEDIUM' }],
           note: null,
         },
