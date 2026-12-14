@@ -317,28 +317,28 @@ export function MarketingDashboard() {
               label: 'Iniciaram o cadastro',
               value: period?.funnel.started.current.value ?? null,
               source: 'movivo',
-              missing: period ? 'menos de 10' : 'carregando',
+              missing: period ? 'sem dado' : 'carregando',
             },
             {
               key: 'submitted',
               label: 'Concluíram o cadastro',
               value: period?.funnel.submitted.current.value ?? null,
               source: 'movivo',
-              missing: period ? 'menos de 10' : 'carregando',
+              missing: period ? 'sem dado' : 'carregando',
             },
             {
               key: 'trial',
               label: 'Entraram em trial',
               value: period?.funnel.trialStarted.current.value ?? null,
               source: 'movivo',
-              missing: period ? 'menos de 10' : 'carregando',
+              missing: period ? 'sem dado' : 'carregando',
             },
             {
               key: 'paid',
               label: 'Pagaram a assinatura',
               value: period?.funnel.paid.current.value ?? null,
               source: 'movivo',
-              missing: period ? 'menos de 10' : 'carregando',
+              missing: period ? 'sem dado' : 'carregando',
             },
           ]}
         />

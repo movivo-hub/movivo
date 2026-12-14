@@ -43,8 +43,9 @@ describe('MarketingDashboard (Aquisição & Canais)', () => {
     expect(steps[0]).toHaveTextContent('PostHog');
     expect(steps[2]).toHaveTextContent('Iniciaram o cadastro');
     expect(steps[2]).toHaveTextContent('Banco MOVIVO');
-    expect(steps[5]).toHaveTextContent('menos de 10');
-    expect(steps[5]).not.toHaveTextContent(/^.*\b0\b.*do total/);
+    expect(steps[5]).toHaveTextContent('Pagaram a assinatura');
+    expect(steps[5]).toHaveTextContent('6');
+    expect(steps[5]).not.toHaveTextContent('menos de 10');
   });
 
   it('pede os dois blocos de período ao trocar a janela', async () => {
