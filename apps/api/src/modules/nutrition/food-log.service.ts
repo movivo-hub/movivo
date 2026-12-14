@@ -50,9 +50,15 @@ function shiftDay(iso: string, days: number): string {
 
 export type FoodTextContext = Partial<Pick<FoodLogInput, 'plan' | 'previous' | 'queried'>> & {
   yesterday?: boolean;
+  fallbackMeal?: MealSlot;
 };
 
 export type ChatFoodDraft = FoodLogDraft & { mealStated: boolean };
+
+export interface ChatFoodDrafts {
+  drafts: ChatFoodDraft[];
+  needsClarification: string | null;
+}
 
 export type InterpretedItem = Pick<FoodLogItem, 'label' | 'grams' | 'portionSource'>;
 
@@ -90,16 +96,41 @@ export class FoodLogService {
   ): Promise<ChatFoodDraft> {
     const { today, localTime, output } = await this.interpretText(userId, request, now, context);
     const loggedOn = context.yesterday ? shiftDay(today, -1) : today;
-    const stated = request.meal ?? output.meal;
+    const stated = request.meal ?? output.entries[0]?.meal ?? null;
     const draft = await this.saveDraft(
       userId,
       stated ?? (await this.closestPlannedMeal(userId, localTime)),
-      output.items,
+      output.entries.flatMap((entry) => entry.items),
       'TEXT',
       loggedOn,
       output.needsClarification,
     );
     return { ...draft, mealStated: stated !== null };
+  }
+
+  async draftsFromText(
+    userId: string,
+    request: InterpretFoodTextRequest,
+    now: Date = new Date(),
+    context: FoodTextContext = {},
+  ): Promise<ChatFoodDrafts> {
+    const { today, localTime, output } = await this.interpretText(userId, request, now, context);
+    const loggedOn = context.yesterday ? shiftDay(today, -1) : today;
+    const single = output.entries.length === 1;
+    const drafts: ChatFoodDraft[] = [];
+    for (const entry of output.entries.filter((e) => e.items.length > 0)) {
+      const stated = entry.meal ?? (single ? (request.meal ?? context.fallbackMeal ?? null) : null);
+      const draft = await this.saveDraft(
+        userId,
+        stated ?? (await this.closestPlannedMeal(userId, localTime)),
+        entry.items,
+        'TEXT',
+        loggedOn,
+        null,
+      );
+      drafts.push({ ...draft, mealStated: stated !== null });
+    }
+    return { drafts, needsClarification: output.needsClarification };
   }
 
   async readText(
@@ -109,9 +140,12 @@ export class FoodLogService {
     context: FoodTextContext = {},
   ): Promise<FoodReading> {
     const { output } = await this.interpretText(userId, request, now, context);
-    const items = await this.match(userId, output.items);
+    const items = await this.match(
+      userId,
+      output.entries.flatMap((entry) => entry.items),
+    );
     return {
-      meal: output.meal,
+      meal: output.entries[0]?.meal ?? null,
       items,
       totals: await this.foods.totals(items),
       needsClarification: output.needsClarification,
@@ -275,19 +309,15 @@ export class FoodLogService {
   }
 
   async estimate(
+    userId: string,
     items: readonly { label: string; grams: number }[],
   ): Promise<{ items: FoodLogItem[]; totals: NutrientTotals }> {
-    const matched: FoodLogItem[] = [];
-    for (const item of items) {
-      const [best] = await this.foods.search(item.label, 1);
-      matched.push({
-        foodItemId: best?.id ?? null,
-        label: item.label,
-        grams: item.grams,
-        portionSource: 'ESTIMATED',
-      });
-    }
-    return { items: matched, totals: await this.foods.totals(matched) };
+    const matched = await this.match(
+      userId,
+      items.map((item) => ({ ...item, portionSource: 'ESTIMATED' as const })),
+    );
+    const logItems: FoodLogItem[] = matched.map(({ matchedName: _name, ...rest }) => rest);
+    return { items: logItems, totals: await this.foods.totals(logItems) };
   }
 
   async match(userId: string, items: readonly InterpretedItem[]): Promise<FoodDraftItem[]> {

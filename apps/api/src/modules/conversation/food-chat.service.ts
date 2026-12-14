@@ -48,6 +48,7 @@ import {
   isBareConfirmation,
   mealChoiceFrom,
   mealSlotFromText,
+  mealSlotsInText,
   mentionsYesterday,
 } from './meal-words';
 import { fold, healthRecords } from '../planning/tasks/common';
@@ -135,31 +136,42 @@ export class FoodChatService {
       const confirmed = await this.confirmRecent(userId);
       if (confirmed) return confirmed;
     }
-    const stated = mealSlotFromText(text);
+    const mentioned = mealSlotsInText(text);
+    const stated = mentioned.length === 1 ? mentioned[0] : undefined;
     const yesterday = mentionsYesterday(text);
-    const draft = await this.foods.draftFromText(
-      userId,
-      { text, ...(stated ? { meal: stated } : {}) },
-      now,
-      {
-        ...(queried ? { queried } : {}),
-        ...(yesterday ? { yesterday: true } : {}),
-        plan: planForPrompt(plan),
-      },
-    );
-    if (draft.items.length === 0) {
-      await this.foods.remove(userId, draft.logId);
-      return {
-        status: 'ASKED',
-        messages: [draft.needsClarification ?? msg.FOOD_CLARIFICATION_FALLBACK],
-      };
-    }
-    if (!draft.mealStated) return this.askMeal(userId, draft, now);
-    return this.finish(userId, draft.logId, draft.meal, asLogItems(draft.items), 'TEXT', now, {
-      ...(yesterday
-        ? { date: addDays((await this.foods.day(userId, undefined, now)).today, -1) }
-        : {}),
+    const { drafts, needsClarification } = await this.foods.draftsFromText(userId, { text }, now, {
+      ...(stated ? { fallbackMeal: stated } : {}),
+      ...(queried ? { queried } : {}),
+      ...(yesterday ? { yesterday: true } : {}),
+      plan: planForPrompt(plan),
     });
+    if (drafts.length === 0) {
+      return { status: 'ASKED', messages: [needsClarification ?? msg.FOOD_CLARIFICATION_FALLBACK] };
+    }
+    const named = drafts.filter((draft) => draft.mealStated);
+    const logged =
+      named.length > 0
+        ? await this.finishAll(
+            userId,
+            named.map((draft) => ({
+              logId: draft.logId,
+              meal: draft.meal,
+              items: asLogItems(draft.items),
+            })),
+            'TEXT',
+            now,
+            yesterday
+              ? { date: addDays((await this.foods.day(userId, undefined, now)).today, -1) }
+              : {},
+          )
+        : { status: 'LOGGED' as const, messages: [] };
+    const questions: string[] = [];
+    for (const draft of drafts.filter((d) => !d.mealStated)) {
+      questions.push(...(await this.askMeal(userId, draft, now)).messages);
+    }
+    return questions.length > 0
+      ? { status: 'ASKED', messages: [...logged.messages, ...questions] }
+      : logged;
   }
 
   async logPhoto(
@@ -478,11 +490,35 @@ export class FoodChatService {
     now: Date,
     options: { date?: string } = {},
   ): Promise<FoodChatReply> {
-    await this.foods.confirm(userId, logId, { meal, items });
-    await this.redis.set(this.lastKey(userId), logId, 'EX', LAST_LOG_TTL_SECONDS);
-    await this.redis.set(this.justLoggedKey(userId), logId, 'EX', JUST_LOGGED_TTL_SECONDS);
+    return this.finishAll(userId, [{ logId, meal, items }], source, now, options);
+  }
+
+  private async finishAll(
+    userId: string,
+    logs: ReadonlyArray<{ logId: string; meal: MealSlot; items: FoodLogItem[] }>,
+    source: 'TEXT' | 'PHOTO',
+    now: Date,
+    options: { date?: string } = {},
+  ): Promise<FoodChatReply> {
+    for (const log of logs) {
+      await this.foods.confirm(userId, log.logId, { meal: log.meal, items: log.items });
+    }
+    const lastId = logs[logs.length - 1]?.logId;
+    if (lastId) {
+      await this.redis.set(this.lastKey(userId), lastId, 'EX', LAST_LOG_TTL_SECONDS);
+      await this.redis.set(this.justLoggedKey(userId), lastId, 'EX', JUST_LOGGED_TTL_SECONDS);
+    }
     await this.redis.del(this.expectingKey(userId), this.queryKey(userId));
-    return this.reply(userId, logId, meal, items, source, now, { corrected: false, ...options });
+    const messages: string[] = [];
+    for (const [index, log] of logs.entries()) {
+      const reply = await this.reply(userId, log.logId, log.meal, log.items, source, now, {
+        corrected: false,
+        brief: index < logs.length - 1,
+        ...options,
+      });
+      messages.push(...reply.messages);
+    }
+    return { status: 'LOGGED', messages };
   }
 
   private async reply(
@@ -492,7 +528,7 @@ export class FoodChatService {
     items: FoodLogItem[],
     source: 'TEXT' | 'PHOTO',
     now: Date,
-    options: { corrected: boolean; date?: string },
+    options: { corrected: boolean; brief?: boolean; date?: string },
   ): Promise<FoodChatReply> {
     const [day, plan] = await Promise.all([
       this.foods.day(userId, options.date, now),
@@ -515,35 +551,37 @@ export class FoodChatService {
     }
     const allergenHit = await this.allergenIn(userId, items, now);
 
-    const comment = await this.comment(userId, now, {
-      firstName: day.firstName,
-      mealLabel: MEAL_SLOT_LABELS[meal],
-      items: items.map((i) => ({ label: i.label, grams: i.grams })),
-      meal: {
-        energyKcal: Math.round(mealTotals.energyKcal),
-        proteinG: Math.round(mealTotals.proteinG),
-        carbsG: Math.round(mealTotals.carbsG),
-        fatG: Math.round(mealTotals.fatG),
-      },
-      planned:
-        plannedMeal && mid
-          ? {
-              energyKcal: Math.round(plannedMeal.energyShare * mid),
-              proteinG: plannedMeal.proteinG,
-            }
-          : null,
-      dayTotals: day.totals,
-      dayTargets: day.targets
-        ? {
-            energyMinKcal: day.targets.energyKcal.min,
-            energyMaxKcal: day.targets.energyKcal.max,
-            proteinG: day.targets.proteinG,
-          }
-        : null,
-      remainingMeals: remaining.map((slot) => MEAL_SLOT_LABELS[slot]),
-      unmatchedItems: outside.unmatchedLabels.length,
-      source,
-    });
+    const comment = options.brief
+      ? null
+      : await this.comment(userId, now, {
+          firstName: day.firstName,
+          mealLabel: MEAL_SLOT_LABELS[meal],
+          items: items.map((i) => ({ label: i.label, grams: i.grams })),
+          meal: {
+            energyKcal: Math.round(mealTotals.energyKcal),
+            proteinG: Math.round(mealTotals.proteinG),
+            carbsG: Math.round(mealTotals.carbsG),
+            fatG: Math.round(mealTotals.fatG),
+          },
+          planned:
+            plannedMeal && mid
+              ? {
+                  energyKcal: Math.round(plannedMeal.energyShare * mid),
+                  proteinG: plannedMeal.proteinG,
+                }
+              : null,
+          dayTotals: day.totals,
+          dayTargets: day.targets
+            ? {
+                energyMinKcal: day.targets.energyKcal.min,
+                energyMaxKcal: day.targets.energyKcal.max,
+                proteinG: day.targets.proteinG,
+              }
+            : null,
+          remainingMeals: remaining.map((slot) => MEAL_SLOT_LABELS[slot]),
+          unmatchedItems: outside.unmatchedLabels.length,
+          source,
+        });
     const text = foodLogMessage({
       meal,
       items,
@@ -562,6 +600,7 @@ export class FoodChatService {
       portionsEstimated: source === 'PHOTO',
       ...outside,
       otherDay,
+      withDay: options.brief !== true,
     });
     const logged = options.corrected ? `Corrigido! ${text}` : text;
     return {

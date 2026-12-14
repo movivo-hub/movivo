@@ -5,6 +5,7 @@ import {
   isFoodQuestion,
   mealChoiceFrom,
   mealSlotFromText,
+  mealSlotsInText,
   mentionsYesterday,
 } from './meal-words';
 
@@ -36,6 +37,25 @@ describe('refeição escrita pelo aluno', () => {
     );
     expect(mentionsYesterday('anteontem comi pizza')).toBe(false);
     expect(mentionsYesterday('comi pizza agora')).toBe(false);
+  });
+});
+
+describe('várias refeições no mesmo relato (achado de 2026-12-14)', () => {
+  it('lista as refeições na ordem em que o aluno contou', () => {
+    expect(
+      mealSlotsInText('De tarde comi dois pães com frango. O almoço foi asinha com arroz.'),
+    ).toEqual(['LUNCH']);
+    expect(mealSlotsInText('No café da manhã comi ovo e no almoço arroz e feijão')).toEqual([
+      'BREAKFAST',
+      'LUNCH',
+    ]);
+  });
+
+  it('um nome de refeição não conta duas vezes por ter palavras em comum', () => {
+    expect(mealSlotsInText('lanche da manhã: uma banana')).toEqual(['MORNING_SNACK']);
+    expect(mealSlotsInText('tomei café da manhã e almocei')).toEqual(['BREAKFAST', 'LUNCH']);
+    expect(mealSlotsInText('jantei arroz e no jantar de ontem também')).toEqual(['DINNER']);
+    expect(mealSlotsInText(undefined)).toEqual([]);
   });
 });
 

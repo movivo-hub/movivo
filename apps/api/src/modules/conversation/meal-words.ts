@@ -17,15 +17,22 @@ const MEAL_WORDS: ReadonlyArray<[RegExp, MealSlot]> = [
   [/^cafe\b|\btomei (o |um )?cafe\b/, 'BREAKFAST'],
 ];
 
-export function mealSlotFromText(text: string | null | undefined): MealSlot | null {
-  if (!text) return null;
+export function mealSlotsInText(text: string | null | undefined): MealSlot[] {
+  if (!text) return [];
   const t = fold(text).trim();
-  let best: { at: number; slot: MealSlot } | null = null;
+  const found: Array<{ at: number; end: number; slot: MealSlot }> = [];
   for (const [pattern, slot] of MEAL_WORDS) {
-    const match = pattern.exec(t);
-    if (match && (best === null || match.index < best.at)) best = { at: match.index, slot };
+    for (const match of t.matchAll(new RegExp(pattern.source, 'g'))) {
+      const at = match.index;
+      const end = at + match[0].length;
+      if (!found.some((seen) => at < seen.end && end > seen.at)) found.push({ at, end, slot });
+    }
   }
-  return best?.slot ?? null;
+  return [...new Set(found.sort((a, b) => a.at - b.at).map((seen) => seen.slot))];
+}
+
+export function mealSlotFromText(text: string | null | undefined): MealSlot | null {
+  return mealSlotsInText(text)[0] ?? null;
 }
 
 export function mentionsYesterday(text: string | null | undefined): boolean {

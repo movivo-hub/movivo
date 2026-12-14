@@ -70,12 +70,13 @@ export function foodLogMessage(input: {
   estimatedLabels?: readonly string[];
   unmatchedLabels?: readonly string[];
   otherDay?: boolean;
+  withDay?: boolean;
 }): string {
   const { meal, items, mealTotals, day, comment } = input;
   const blocks = [
     `Registrei ${mealWithArticle(meal)}:\n${listOf(items)}\n\nEssa refeição teve:\n${macroLines(mealTotals)}`,
   ];
-  if (!input.otherDay) blocks.push(todayLine(day));
+  if (!input.otherDay && input.withDay !== false) blocks.push(todayLine(day));
   if (comment) blocks.push(comment);
   const notes = tableNotes({
     estimatedLabels: input.estimatedLabels ?? [],

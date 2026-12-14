@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ValidationContext } from '../../core/agents/agent-task';
-import { mealAdaptValidators, type MealAdaptInput, type MealAdaptOutput } from './meal-adapt-task';
+import type { EvalCase } from '../../core/agents/eval-case';
+import {
+  mealAdaptCases,
+  mealAdaptChecks,
+  mealAdaptTask,
+  mealAdaptValidators,
+  type MealAdaptInput,
+  type MealAdaptOutput,
+} from './meal-adapt-task';
 
 const ctx: ValidationContext = { state: {}, methodology: {} };
 
@@ -89,5 +97,35 @@ describe('nutrition.adapt_meal', () => {
         reply: 'Esse café fecha 520 kcal certinho para você.',
       }),
     ).toContain('números fora dos dados');
+  });
+});
+
+describe('orientação com o que o aluno tem em casa (achado de 2026-12-14)', () => {
+  it('alimento pronto ou industrializado é usado e orientado, nunca recusado', () => {
+    expect(mealAdaptTask.instructions).toMatch(/Alimento pronto, congelado ou industrializado/);
+    expect(mealAdaptTask.instructions).toMatch(/Nunca recuse nem deixe o aluno sem orientação/);
+  });
+
+  it('o caso de regressão é válido e a checagem cobra os alimentos que ele tem', () => {
+    const [regression] = mealAdaptCases;
+    const CASE = regression as EvalCase;
+    expect(regression?.taskId).toBe(mealAdaptTask.id);
+    expect(mealAdaptTask.input.safeParse(regression?.input).success).toBe(true);
+    const check = mealAdaptChecks.usaOQueOAlunoTem;
+    const meal = (labels: string[]) => ({
+      action: 'SUGGEST',
+      reply: 'Dá para montar um bom jantar.',
+      meal: { items: labels.map((label) => ({ label, grams: 100 })) },
+    });
+    expect(
+      check?.(meal(['macarrão de trigo cozido', 'nuggets de frango empanado']), CASE).pass,
+    ).toBe(true);
+    expect(check?.(meal(['arroz branco cozido', 'peito de frango grelhado']), CASE).pass).toBe(
+      false,
+    );
+    expect(check?.({ action: 'ASK_PANTRY', reply: 'O que tem?', meal: null }, CASE)).toEqual({
+      pass: false,
+      detail: 'sem itens',
+    });
   });
 });

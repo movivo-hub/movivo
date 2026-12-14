@@ -37,6 +37,8 @@ export interface MealCoachReply {
   reply: string;
 }
 
+const ADAPT_ATTEMPTS = 2;
+
 const num = (n: number) => Math.round(n).toLocaleString('pt-BR');
 
 @Injectable()
@@ -119,7 +121,11 @@ export class MealCoachService {
     const sources = this.sources(userId, now);
     const persona = await this.persona(userId, now);
     let issue: string | null = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    let fallback: MealCoachReply = {
+      status: 'INFORMED',
+      reply: msg.MEAL_SUGGESTION_FAILED_MESSAGE,
+    };
+    for (let attempt = 0; attempt < ADAPT_ATTEMPTS; attempt += 1) {
       let output: MealAdaptOutput;
       try {
         output = (
@@ -135,20 +141,26 @@ export class MealCoachService {
           { userId, taskId: error.taskId },
           'orientação de refeição sem saída válida',
         );
-        return { status: 'INFORMED', reply: msg.MEAL_SUGGESTION_FAILED_MESSAGE };
+        return fallback;
       }
       if (output.action === 'ASK_PANTRY' || !output.meal) {
         return { status: 'ASKED', reply: output.reply };
       }
-      const estimate = await this.foods.estimate(output.meal.items);
+      const estimate = await this.foods.estimate(userId, output.meal.items);
       const kcal = estimate.totals.energyKcal;
       const off = Math.abs(kcal - input.meal.targetKcal) / input.meal.targetKcal;
+      const list = estimate.items.map((item) => `- ${item.grams} g de ${item.label}`).join('\n');
+      fallback = {
+        status: 'ANSWERED',
+        reply: [output.reply, list, msg.MEAL_SUGGESTION_UNCOUNTED_NOTE].join(
+          WHATSAPP_BUBBLE_SEPARATOR,
+        ),
+      };
       if (estimate.totals.unmatchedItems > 0) {
         issue = `${estimate.totals.unmatchedItems} item(ns) que a tabela de alimentos não reconheceu: use nomes de tabela (ex.: "pão francês", "queijo minas frescal")`;
       } else if (off > ADAPT_ENERGY_TOLERANCE && attempt === 0) {
         issue = `a refeição montada tem ${num(kcal)} kcal e a meta é ${num(input.meal.targetKcal)} kcal: ajuste as quantidades`;
       } else {
-        const list = estimate.items.map((item) => `- ${item.grams} g de ${item.label}`).join('\n');
         const totals = `≈ ${num(kcal)} kcal · ${num(estimate.totals.proteinG)} g de proteína · ${num(estimate.totals.carbsG)} g de carboidrato · ${num(estimate.totals.fatG)} g de gordura`;
         return {
           status: 'ANSWERED',
@@ -156,7 +168,8 @@ export class MealCoachService {
         };
       }
     }
-    return { status: 'INFORMED', reply: msg.MEAL_SUGGESTION_FAILED_MESSAGE };
+    this.logger.warn({ userId }, 'orientação de refeição entregue sem os totais');
+    return fallback;
   }
 
   private async persona(userId: string, now: Date) {
