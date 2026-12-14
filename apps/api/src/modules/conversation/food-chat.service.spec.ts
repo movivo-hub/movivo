@@ -55,13 +55,18 @@ function build(overrides: Record<string, unknown> = {}) {
       discard: false,
     }),
     readPhoto: vi.fn(),
-    draftFromText: vi.fn().mockResolvedValue({
-      logId: 'log-novo',
-      meal: 'AFTERNOON_SNACK',
-      items: [MANGO],
-      totals: TOTALS,
+    draftsFromText: vi.fn().mockResolvedValue({
+      drafts: [
+        {
+          logId: 'log-novo',
+          meal: 'AFTERNOON_SNACK',
+          items: [MANGO],
+          totals: TOTALS,
+          needsClarification: null,
+          mealStated: true,
+        },
+      ],
       needsClarification: null,
-      mealStated: true,
     }),
     draftFromPhoto: vi.fn(),
     confirm: vi.fn().mockResolvedValue(undefined),
@@ -98,7 +103,7 @@ function build(overrides: Record<string, unknown> = {}) {
     queues as never,
     { setContext: vi.fn(), warn: vi.fn() } as never,
   );
-  return { service, foods, redis, store, questions, queues, open };
+  return { service, foods, redis, store, questions, queues, open, runner };
 }
 
 describe('FoodChatService · consulta sem registro', () => {
@@ -108,7 +113,7 @@ describe('FoodChatService · consulta sem registro', () => {
     expect(reply.status).toBe('ANSWERED');
     expect(reply.messages[0]).toMatch(/Calorias: 128 kcal/);
     expect(reply.messages[0]).toMatch(/não registrei nada/);
-    expect(foods.draftFromText).not.toHaveBeenCalled();
+    expect(foods.draftsFromText).not.toHaveBeenCalled();
     expect(foods.confirm).not.toHaveBeenCalled();
     expect(JSON.parse(store.get('meal-log:query') as string)).toEqual([
       { label: 'manga', grams: 200 },
@@ -119,7 +124,7 @@ describe('FoodChatService · consulta sem registro', () => {
     const { service, foods, store } = build();
     await service.queryText(USER, 'quantas calorias tem uma manga?', NOW);
     const reply = await service.logText(USER, 'comi', NOW);
-    expect(foods.draftFromText.mock.calls[0]?.[3]).toMatchObject({
+    expect(foods.draftsFromText.mock.calls[0]?.[3]).toMatchObject({
       queried: [{ label: 'manga', grams: 200 }],
     });
     expect(foods.confirm).toHaveBeenCalledOnce();
@@ -390,18 +395,18 @@ describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', 
   });
 
   it('texto sem refeição também pergunta; o segundo espera a vez do primeiro', async () => {
-    const draftFromText = vi
+    const draftsFromText = vi
       .fn()
-      .mockResolvedValueOnce(unstated('log-1'))
-      .mockResolvedValueOnce(unstated('log-2'));
-    const { service, foods } = build({ draftFromText });
+      .mockResolvedValueOnce({ drafts: [unstated('log-1')], needsClarification: null })
+      .mockResolvedValueOnce({ drafts: [unstated('log-2')], needsClarification: null });
+    const { service, foods } = build({ draftsFromText });
     const first = await service.logText(USER, 'arroz com frango', NOW);
     expect(first.messages[0]).toMatch(/Qual refeição é essa\?\n1\. Lanche da manhã\n2\. Almoço/);
     const second = await service.logText(USER, 'um suco de laranja', NOW);
     expect(second.messages).toEqual([
       'Anotei também: arroz branco cozido. Assim que você me disser a refeição do registro anterior, eu pergunto a deste.',
     ]);
-    expect(foods.draftFromText.mock.calls[0]?.[3]).not.toHaveProperty('pendingMeal');
+    expect(foods.draftsFromText.mock.calls[0]?.[3]).not.toHaveProperty('pendingMeal');
   });
 
   it('a resposta registra na refeição escolhida e já pergunta a próxima', async () => {
@@ -525,7 +530,7 @@ describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', 
       status: 'LOGGED',
       messages: ['Isso já está registrado no almoço. Se faltou alguma coisa, é só me contar.'],
     });
-    expect(foods.draftFromText).not.toHaveBeenCalled();
+    expect(foods.draftsFromText).not.toHaveBeenCalled();
   });
 
   it('"comi isso" com pergunta aberta repete a pergunta', async () => {
@@ -536,10 +541,108 @@ describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', 
     expect(reply.messages[0]).toMatch(/Qual refeição é essa\?/);
   });
 
+  it('um relato com duas refeições registra a dita e pergunta só a outra (achado de 2026-12-14)', async () => {
+    const lunch = { ...unstated('log-almoco'), items: [RICE], mealStated: true };
+    const afternoon = { ...unstated('log-tarde'), items: [MANGO] };
+    const { service, foods, queues } = build({
+      activePlan: vi.fn().mockResolvedValue(PLAN),
+      draftsFromText: vi
+        .fn()
+        .mockResolvedValue({ drafts: [afternoon, lunch], needsClarification: null }),
+    });
+    const reply = await service.logText(
+      USER,
+      'comi dois pães com frango de tarde. O almoço foi asinha com arroz',
+      NOW,
+    );
+    expect(foods.draftsFromText.mock.calls[0]?.[1]).toEqual({
+      text: 'comi dois pães com frango de tarde. O almoço foi asinha com arroz',
+    });
+    expect(foods.draftsFromText.mock.calls[0]?.[3]).toMatchObject({ fallbackMeal: 'LUNCH' });
+    expect(foods.confirm).toHaveBeenCalledOnce();
+    expect(foods.confirm).toHaveBeenCalledWith(USER, 'log-almoco', {
+      meal: 'LUNCH',
+      items: [expect.objectContaining({ label: 'arroz branco cozido' })],
+    });
+    expect(reply.status).toBe('ASKED');
+    expect(reply.messages).toHaveLength(2);
+    expect(reply.messages[0]).toMatch(/Registrei seu almoço/);
+    expect(reply.messages[1]).toMatch(/Anotei: manga\.\nQual refeição é essa\?/);
+    expect(queues.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it('duas refeições ditas viram dois registros; só o último traz o dia e o comentário', async () => {
+    const lunch = { ...unstated('log-almoco'), items: [RICE], mealStated: true };
+    const snack = {
+      ...unstated('log-tarde'),
+      meal: 'AFTERNOON_SNACK',
+      items: [MANGO],
+      mealStated: true,
+    };
+    const { service, foods, store } = build({
+      draftsFromText: vi
+        .fn()
+        .mockResolvedValue({ drafts: [lunch, snack], needsClarification: null }),
+    });
+    const reply = await service.logText(
+      USER,
+      'no almoço comi arroz e no lanche da tarde uma manga',
+      NOW,
+    );
+    expect(foods.draftsFromText.mock.calls[0]?.[3]).not.toHaveProperty('fallbackMeal');
+    expect(foods.confirm).toHaveBeenCalledTimes(2);
+    expect(reply.status).toBe('LOGGED');
+    expect(reply.messages[0]).toMatch(/Registrei seu almoço/);
+    expect(reply.messages[0]).not.toMatch(/Hoje até agora|Boa escolha/);
+    expect(reply.messages[1]).toMatch(/Registrei seu lanche da tarde/);
+    expect(reply.messages[1]).toMatch(/Hoje até agora/);
+    expect(reply.messages[1]).toMatch(/Boa escolha\./);
+    expect(store.get('meal-log:last')).toBe('log-tarde');
+  });
+
+  it('relato sem nenhum alimento reconhecível devolve a pergunta do intérprete', async () => {
+    const { service, foods } = build({
+      draftsFromText: vi
+        .fn()
+        .mockResolvedValueOnce({ drafts: [], needsClarification: 'O que você comeu?' })
+        .mockResolvedValueOnce({ drafts: [], needsClarification: null }),
+    });
+    expect(await service.logText(USER, 'comi bem', NOW)).toEqual({
+      status: 'ASKED',
+      messages: ['O que você comeu?'],
+    });
+    const fallback = await service.logText(USER, 'hum', NOW);
+    expect(fallback.messages[0]).toBeTruthy();
+    expect(foods.confirm).not.toHaveBeenCalled();
+  });
+
+  it('registro de ontem vai para o dia anterior e compara com a meta do plano', async () => {
+    const targets = { energyKcal: { min: 1_700, max: 1_900 }, proteinG: 85, waterMl: 2_000 };
+    const day = vi.fn().mockResolvedValue({ ...DAY, targets });
+    const dinner = { ...unstated('log-ontem'), meal: 'DINNER', mealStated: true };
+    const { service, foods, runner } = build({
+      day,
+      activePlan: vi
+        .fn()
+        .mockResolvedValue({ meals: [{ slot: 'DINNER', energyShare: 0.3, proteinG: 30 }] }),
+      draftsFromText: vi.fn().mockResolvedValue({ drafts: [dinner], needsClarification: null }),
+    });
+    await service.logText(USER, 'ontem no jantar comi arroz', NOW);
+    expect(foods.draftsFromText.mock.calls[0]?.[3]).toMatchObject({
+      yesterday: true,
+      fallbackMeal: 'DINNER',
+    });
+    expect(day).toHaveBeenCalledWith(USER, '2026-11-10', NOW);
+    expect(runner.run.mock.calls[0]?.[1]).toMatchObject({
+      planned: { energyKcal: 540, proteinG: 30 },
+      dayTargets: { energyMinKcal: 1_700, energyMaxKcal: 1_900, proteinG: 85 },
+    });
+  });
+
   it('"comi isso" sem nada recente segue para o intérprete', async () => {
     const { service, foods } = build();
     await service.logText(USER, 'comi isso', NOW);
-    expect(foods.draftFromText).toHaveBeenCalled();
+    expect(foods.draftsFromText).toHaveBeenCalled();
   });
 
   it('lembrete marca que esperamos um registro; a pergunta aberta aparece para a rotina', async () => {

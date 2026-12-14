@@ -7,7 +7,8 @@ import {
   macroLines,
   tableNotes,
 } from './food-chat';
-import { foodLogTask } from './food-log-task';
+import type { EvalCase } from '../../core/agents/eval-case';
+import { foodLogCases, foodLogChecks, foodLogTask } from './food-log-task';
 
 const totals = { energyKcal: 128.4, proteinG: 1.2, carbsG: 33.6, fatG: 0.4 };
 const day = {
@@ -84,7 +85,7 @@ describe('mensagens do registro alimentar', () => {
 describe('nutrition.interpret_food_log · regras novas', () => {
   const validate = (input: object, output: object) =>
     foodLogTask.validators.flatMap(
-      (v) => v(input as never, output as never, {} as never) as { path: string }[],
+      (v) => v(input as never, output as never, {} as never) as { path: string; message: string }[],
     );
   const base = { text: 'comi', mealHint: null };
 
@@ -94,16 +95,59 @@ describe('nutrition.interpret_food_log · regras novas', () => {
     expect(foodLogTask.instructions).toMatch(/NUNCA deduza a refeição pela hora/);
     expect(foodLogTask.instructions).not.toMatch(/pendingMeal|horário local/);
     expect(
-      foodLogTask.output.safeParse({ meal: null, items: [], needsClarification: 'O quê?' }).success,
+      foodLogTask.output.safeParse({ entries: [], needsClarification: 'O quê?' }).success,
     ).toBe(true);
+  });
+
+  it('um relato pode virar várias refeições, cada uma com seus alimentos (achado de 2026-12-14)', () => {
+    expect(foodLogTask.instructions).toMatch(/MAIS DE UMA refeição/);
+    expect(foodLogTask.instructions).toMatch(/Período do dia sem o nome da refeição/);
+    const item = { label: 'arroz', grams: 100, portionSource: 'ESTIMATED' };
+    const two = {
+      entries: [
+        { meal: null, items: [{ ...item, label: 'pão francês' }] },
+        { meal: 'LUNCH', items: [item] },
+      ],
+      needsClarification: null,
+    };
+    expect(validate(base, two)).toEqual([]);
+    const sameMeal = {
+      entries: [
+        { meal: 'LUNCH', items: [item] },
+        { meal: 'LUNCH', items: [{ ...item, label: 'feijão' }] },
+      ],
+      needsClarification: null,
+    };
+    expect(validate(base, sameMeal).map((v) => v.message)).toContain(
+      'a mesma refeição em duas entradas; junte',
+    );
+    const previous = { meal: 'LUNCH', items: [{ label: 'arroz', grams: 100 }] };
+    expect(validate({ ...base, previous }, two).map((v) => v.path)).toContain('entries');
+    const hollow = { entries: [{ meal: 'LUNCH', items: [] }], needsClarification: null };
+    expect(validate(base, hollow).map((v) => v.path)).toContain('entries.0.items');
+    const repeated = {
+      entries: [{ meal: 'LUNCH', items: [item, item] }],
+      needsClarification: null,
+    };
+    expect(validate(base, repeated).map((v) => v.message)).toContain(
+      'há alimentos repetidos; some as porções',
+    );
   });
 
   it('apagar só vale em correção e sem itens', () => {
     const previous = { meal: 'LUNCH', items: [{ label: 'arroz', grams: 100 }] };
-    const empty = { meal: 'LUNCH', items: [], needsClarification: null };
+    const empty = { entries: [], needsClarification: null };
     expect(validate({ ...base, previous }, { ...empty, discard: true })).toEqual([]);
     expect(validate(base, { ...empty, discard: true }).map((v) => v.path)).toContain('discard');
-    expect(validate({ ...base, previous }, empty).map((v) => v.path)).toContain('items');
+    expect(validate({ ...base, previous }, empty).map((v) => v.path)).toContain('entries');
+    const kept = {
+      entries: [
+        { meal: 'LUNCH', items: [{ label: 'arroz', grams: 100, portionSource: 'ESTIMATED' }] },
+      ],
+      needsClarification: null,
+      discard: true,
+    };
+    expect(validate({ ...base, previous }, kept).map((v) => v.path)).toContain('entries');
   });
 
   it('aceita o que acabou de ser consultado como contexto de "comi"', () => {
@@ -111,5 +155,44 @@ describe('nutrition.interpret_food_log · regras novas', () => {
       foodLogTask.input.safeParse({ ...base, queried: [{ label: 'manga', grams: 200 }] }).success,
     ).toBe(true);
     expect(foodLogTask.instructions).toMatch(/"queried"/);
+  });
+});
+
+describe('nutrition.interpret_food_log · checagens das avaliações', () => {
+  const CASE = foodLogCases[0] as EvalCase;
+  const item = (label: string, grams = 100) => ({ label, grams, portionSource: 'ESTIMATED' });
+  const run = (name: string, entries: object[]) =>
+    foodLogChecks[name]?.({ entries, needsClarification: null }, CASE);
+
+  it('os casos de regressão são entradas válidas', () => {
+    for (const evalCase of foodLogCases) {
+      expect(foodLogTask.input.safeParse(evalCase.input).success).toBe(true);
+    }
+    expect(foodLogCases.map((c) => c.id)).toEqual(
+      expect.arrayContaining(['duas-refeicoes-num-audio', 'cafe-e-almoco-nomeados']),
+    );
+  });
+
+  it('separa o lanche sem nome do almoço', () => {
+    const lunch = { meal: 'LUNCH', items: [item('asinha de frango assada'), item('arroz')] };
+    const afternoon = { meal: null, items: [item('pão francês'), item('queijo minas')] };
+    expect(run('lancheSemNomeSeparadoDoAlmoco', [afternoon, lunch])?.pass).toBe(true);
+    expect(run('lancheSemNomeSeparadoDoAlmoco', [lunch])?.pass).toBe(false);
+    const mixed = { ...lunch, items: [...lunch.items, item('pão francês')] };
+    expect(run('lancheSemNomeSeparadoDoAlmoco', [afternoon, mixed])?.pass).toBe(false);
+    expect(
+      run('lancheSemNomeSeparadoDoAlmoco', [{ ...afternoon, meal: 'AFTERNOON_SNACK' }, lunch])
+        ?.detail,
+    ).toBe('AFTERNOON_SNACK: pão francês, queijo minas | LUNCH: asinha de frango assada, arroz');
+    expect(foodLogChecks.lancheSemNomeSeparadoDoAlmoco?.({}, CASE).pass).toBe(false);
+  });
+
+  it('as checagens antigas leem os alimentos de todas as refeições', () => {
+    const egg = [{ meal: 'BREAKFAST', items: [item('ovo mexido', 100)] }];
+    expect(run('doisOvosCercaDe100g', egg)).toEqual({ pass: true, detail: 'ovo mexido: 100 g' });
+    expect(run('doisOvosCercaDe100g', [])).toEqual({ pass: false, detail: 'sem ovo' });
+    expect(run('semItemInventado', [])).toEqual({ pass: true, detail: '0 item(ns)' });
+    const lunch = ['arroz', 'feijão', 'bife', 'salada'].map((label) => item(label));
+    expect(run('arrozFeijaoBifeSalada', [{ meal: 'LUNCH', items: lunch }])?.pass).toBe(true);
   });
 });

@@ -121,7 +121,7 @@ Intenções:
 - FUELING_FEEDBACK: conta como foi o TESTE DA SUPLEMENTAÇÃO da prova no treino (gel, carboidrato, cafeína, bicarbonato, beterraba, hidratação, estômago, peso antes e depois), inclusive respondendo à nossa pergunta sobre o teste ("o gel caiu bem", "tive enjoo com a cafeína", "pesei 70 antes e 68,8 depois").
 - SHORT_ON_TIME: tem pouco tempo hoje ("só tenho 20 minutos"). Preencha minutesAvailable.
 - EXERCISE_SWAP: quer trocar um exercício ("não tenho barra, troca o agachamento"). Preencha exerciseMention (o exercício que SAI) e swapReason (EQUIPMENT se não tem o equipamento, DISCOMFORT se dói/incomoda, PREFERENCE se não gosta, DIFFICULTY se acha difícil demais). Se o aluno disser qual exercício quer fazer no lugar ("troca a mesa flexora por stiff", "fiz agachamento na máquina no lugar"), preencha swapTarget com ele; senão, null. Se ele só disser o exercício novo respondendo a uma troca já oferecida ("faço escada"), exerciseMention é null e swapTarget é o exercício novo.
-- MEAL_SUGGESTION: pede uma opção, ideia ou troca de refeição ou de alimento do cardápio ("o que posso comer no lanche da tarde?", "não tenho frango hoje, o que troco?", "me dá outra opção de almoço"). Preencha mealSlot (BREAKFAST, MORNING_SNACK, LUNCH, AFTERNOON_SNACK, DINNER, SUPPER, PRE_WORKOUT ou POST_WORKOUT) quando a mensagem OU a conversa disserem qual refeição (senão nulo), mealAvoid com o alimento que ele não tem ou não quer, nas palavras dele (senão nulo), e mealAvailable com o que ele diz ter disponível em casa ("tenho pão, queijo e banana"), inclusive quando responde a uma pergunta do coach sobre o que tem em casa (senão nulo).
+- MEAL_SUGGESTION: pede uma opção, ideia ou troca de refeição ou de alimento do cardápio ("o que posso comer no lanche da tarde?", "não tenho frango hoje, o que troco?", "me dá outra opção de almoço"). Preencha mealSlot (BREAKFAST, MORNING_SNACK, LUNCH, AFTERNOON_SNACK, DINNER, SUPPER, PRE_WORKOUT ou POST_WORKOUT) quando a mensagem OU a conversa disserem qual refeição (senão nulo), mealAvoid com o alimento que ele não tem ou não quer, nas palavras dele (senão nulo), e mealAvailable com o que ele diz ter disponível em casa ("tenho pão, queijo e banana"), inclusive quando responde a uma pergunta do coach sobre o que tem em casa (senão nulo). Contar o que tem disponível para uma refeição que AINDA VAI fazer ("só tenho macarrão e nuggets pra janta", "aqui em casa só tem ovo e pão pro café") também é MEAL_SUGGESTION, mesmo sem ponto de interrogação: ele quer orientação de como montar essa refeição, não registrar nada.
 - FOOD_DIFFICULTY: dificuldade de seguir a alimentação ("não consigo comer tanta proteína", "viajei e saí do plano").
 - FOOD_LOG: conta o que comeu ou bebeu ("almocei arroz e frango", "comi o café do plano", "acabei de comer uma pizza", "comi uma manga agora", "belisquei um chocolate depois do almoço"), em texto ou áudio transcrito, inclusive como resposta ao lembrete de registrar a refeição. Vale para QUALQUER alimento, a qualquer hora, esteja ou não no plano. Também quando ele confirma que comeu o que acabou de consultar ("comi", "pode registrar", logo depois de o coach responder uma consulta de calorias).
 - FOOD_QUERY: só quer SABER as calorias ou os nutrientes de um alimento ou refeição, sem dizer que comeu ("quantas calorias tem uma manga?", "quanto de proteína tem 2 ovos?", "um pão de queijo tem quantas calorias?", "se eu comer um açaí de 300 ml, quanto dá?"). NÃO é registro: ele não comeu (ainda). Se a mensagem diz que comeu e também pergunta as calorias ("comi uma coxinha, quantas calorias tem?"), é FOOD_LOG (o registro já responde os números). Pergunta sobre como encaixar, se pode comer ou o que é melhor continua sendo NUTRITION_QUESTION. Pergunta sobre um alimento ou uma refeição NUNCA é FOOD_LOG, mesmo que descreva o prato ("posso comer pizza hoje?", "esse almoço está bom pra mim?", "o que acha de pão com ovo no café?", "isso cabe na minha dieta?"): é NUTRITION_QUESTION. Avisar que vai comer em outro horário, sem contar o que comeu ("vou almoçar só lá pelas 17h"), também é NUTRITION_QUESTION.
@@ -617,9 +617,25 @@ export const classifyCases: EvalCase[] = [
       path('mealSlot', 'eq', 'LUNCH', 'identifica o almoço'),
     ],
   ),
+  classify(
+    'so-tenho-isso-para-o-jantar',
+    'Conta o que tem em casa para o jantar: quer orientação, não registro',
+    'Eu só tenho agora pra janta macarrão parafuso e nuggets',
+    [
+      path('intent', 'eq', 'MEAL_SUGGESTION', 'pede orientação da refeição'),
+      path('mealSlot', 'eq', 'DINNER', 'identifica o jantar'),
+      path('mealAvailable', 'exists', undefined, 'guarda o que ele tem em casa'),
+    ],
+  ),
   classify('relato-de-comida', 'Conta o que comeu', 'almocei arroz, feijão e um bife', [
     path('intent', 'eq', 'FOOD_LOG', 'registro alimentar'),
   ]),
+  classify(
+    'duas-refeicoes-no-mesmo-relato',
+    'Conta duas refeições numa mensagem só',
+    'Eu comi dois pães com frango desfiado e queijo de tarde. O almoço foi cinco asinhas de frango com arroz e chuchu',
+    [path('intent', 'eq', 'FOOD_LOG', 'registro alimentar')],
+  ),
   classify(
     'revisao-humana',
     'Pede um profissional',

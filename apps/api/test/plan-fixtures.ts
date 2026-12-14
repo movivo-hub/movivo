@@ -382,8 +382,7 @@ export const fakeRunner = {
       return {
         ...base,
         output: {
-          meal: 'LUNCH',
-          items,
+          entries: items.length ? [{ meal: 'LUNCH', items }] : [],
           needsClarification: items.length ? null : 'O que você comeu?',
         },
       };

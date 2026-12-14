@@ -38,7 +38,7 @@ export const foodLogInputSchema = z.object({
 });
 export type FoodLogInput = z.infer<typeof foodLogInputSchema>;
 
-export const foodLogOutputSchema = z.object({
+const foodLogEntrySchema = z.object({
   meal: mealSlotSchema.nullable(),
   items: z
     .array(
@@ -49,6 +49,11 @@ export const foodLogOutputSchema = z.object({
       }),
     )
     .max(20),
+});
+export type FoodLogEntry = z.infer<typeof foodLogEntrySchema>;
+
+export const foodLogOutputSchema = z.object({
+  entries: z.array(foodLogEntrySchema).max(6),
   needsClarification: z.string().trim().max(160).nullable(),
   discard: z.boolean().nullish(),
 });
@@ -60,19 +65,37 @@ const validators: Validator<FoodLogInput, FoodLogOutput>[] = [
     if (output.discard && !input.previous) {
       violations.push({ path: 'discard', message: 'só se apaga um registro que já existe' });
     }
-    if (output.discard && output.items.length > 0) {
-      violations.push({ path: 'items', message: 'registro apagado não tem itens' });
+    if (output.discard && output.entries.length > 0) {
+      violations.push({ path: 'entries', message: 'registro apagado não tem itens' });
     }
-    if (output.items.length === 0 && !output.needsClarification && !output.discard) {
+    if (output.entries.length === 0 && !output.needsClarification && !output.discard) {
       violations.push({
-        path: 'items',
+        path: 'entries',
         message: 'sem itens, faça uma pergunta curta em needsClarification',
       });
     }
-    const labels = output.items.map((i) => i.label.toLowerCase());
-    if (new Set(labels).size !== labels.length) {
-      violations.push({ path: 'items', message: 'há alimentos repetidos; some as porções' });
+    if (input.previous && output.entries.length > 1) {
+      violations.push({
+        path: 'entries',
+        message: 'uma correção devolve só a refeição corrigida, numa entrada',
+      });
     }
+    const meals = output.entries.flatMap((entry) => (entry.meal ? [entry.meal] : []));
+    if (new Set(meals).size !== meals.length) {
+      violations.push({ path: 'entries', message: 'a mesma refeição em duas entradas; junte' });
+    }
+    output.entries.forEach((entry, index) => {
+      if (entry.items.length === 0) {
+        violations.push({ path: `entries.${index}.items`, message: 'entrada sem alimentos' });
+      }
+      const labels = entry.items.map((i) => i.label.toLowerCase());
+      if (new Set(labels).size !== labels.length) {
+        violations.push({
+          path: `entries.${index}.items`,
+          message: 'há alimentos repetidos; some as porções',
+        });
+      }
+    });
     return violations;
   },
   (_input, output) => outputLanguageViolations({ q: output.needsClarification }),
@@ -81,16 +104,17 @@ const validators: Validator<FoodLogInput, FoodLogOutput>[] = [
 export const foodLogTask = defineAgentTask<FoodLogInput, FoodLogOutput>({
   id: 'nutrition.interpret_food_log',
   role: 'Nutricionista de IA da MOVIVO. Você interpreta o que o aluno contou que comeu e transforma em itens com porção em gramas, sem julgar o prato.',
-  instructions: `Interprete o relato de refeição.
+  instructions: `Interprete o relato de refeição. Devolva em "entries" uma entrada por refeição relatada, cada uma com "meal" e "items".
 
 Regras:
+0. Um relato pode trazer MAIS DE UMA refeição ("de tarde comi dois pães com frango; o almoço foi arroz e asinha", "no café comi ovo e no almoço arroz"): uma entrada para cada refeição, com os alimentos dela. Nunca junte refeições diferentes numa entrada só e nunca deixe uma delas de fora. Uma refeição só = uma entrada só.
 1. Um item por alimento, com nome em português no padrão de tabela de composição ("arroz branco cozido", "feijão carioca cozido", "bife de patinho grelhado", "ovo de galinha mexido", "pão francês", "manteiga").
 2. Porção em gramas. Medida declarada ("200 g") → DECLARED. Medida caseira → HOUSEHOLD_MEASURE e converta (referências: colher de sopa de arroz cozido ≈ 25 g; concha de feijão ≈ 90 g; fatia de pão de forma ≈ 25 g; pão francês ≈ 50 g; ovo ≈ 50 g; copo de leite ≈ 200 g; banana média ≈ 100 g; filé de frango médio ≈ 120 g; bife médio ≈ 100 g; colher de chá de azeite ≈ 4 g). Sem medida nenhuma → ESTIMATED com uma porção típica de adulto.
-3. "meal": use "mealHint" se vier; senão, SÓ a refeição que o aluno disser com palavras: o nome dela ("almocei", "no café", "jantei", "lanche da tarde", "ceia") ou o momento ligado ao treino ou ao sono ("antes do treino" = pré-treino, "depois do treino" = pós-treino, "antes de dormir" = ceia). NUNCA deduza a refeição pela hora ("às 17h", "agora") nem pelo tipo de comida (pão com ovo não é café da manhã por si só; muita gente almoça às 17h): se ele não disser qual refeição foi, "meal": null, e o sistema pergunta a ele. O aluno pode registrar QUALQUER coisa que comeu ou bebeu, a qualquer hora, mesmo fora das refeições do plano (uma fruta, um doce, um café com leite, um beliscado): registre do mesmo jeito, sem exigir que esteja no cardápio.
-4. Se o relato for vago demais para qualquer item ("comi bem"), items vazio e uma pergunta curta em "needsClarification". Não invente alimentos.
+3. "meal" de cada entrada: use "mealHint" se vier (ele vale para relato de uma refeição só); senão, SÓ a refeição que o aluno disser com palavras: o nome dela ("almocei", "no café", "jantei", "lanche da tarde", "ceia") ou o momento ligado ao treino ou ao sono ("antes do treino" = pré-treino, "depois do treino" = pós-treino, "antes de dormir" = ceia). NUNCA deduza a refeição pela hora ("às 17h", "agora") nem pelo tipo de comida (pão com ovo não é café da manhã por si só; muita gente almoça às 17h): se ele não disser qual refeição foi, "meal": null, e o sistema pergunta a ele. Período do dia sem o nome da refeição ("de tarde", "à noite", "de manhã") também é null: o sistema pergunta. O aluno pode registrar QUALQUER coisa que comeu ou bebeu, a qualquer hora, mesmo fora das refeições do plano (uma fruta, um doce, um café com leite, um beliscado): registre do mesmo jeito, sem exigir que esteja no cardápio.
+4. Se o relato for vago demais para qualquer item ("comi bem"), "entries" vazio e uma pergunta curta em "needsClarification". Não invente alimentos.
 5. Não comente se a refeição é boa ou ruim, não diga calorias (o sistema mostra os números). Em "needsClarification" nunca diga que não informa calorias: pergunte só o que falta para registrar.
-6. "Comi o que estava no plano" / "segui o cardápio" / "a opção B": use "plan" na refeição que ele disser (passo 3) e copie os itens e gramas daquela opção (a primeira, se ele não disser qual opção). Se ele não disser de qual refeição do plano, "items" vazio e pergunte em "needsClarification" qual refeição do plano foi. Se disser que trocou algo ("sem o ovo", "com pão integral"), aplique a troca. Mesmo que o aluno só descreva em medidas caseiras, converta como no passo 2.
-7. Com "previous", o texto é uma CORREÇÃO do que já foi registrado ("na verdade foram 3 ovos", "esqueci o café", "era arroz integral", "tira o pão"): devolva a lista COMPLETA já corrigida (os itens de "previous" mais/menos/trocados), com a refeição de "previous" (ou a nova, se ele disser que era outra refeição), sem duplicar nada. Se ele pedir para APAGAR o registro inteiro ou disser que não comeu aquilo ("apaga esse registro", "não comi isso", "registrei errado, desconsidera"), devolva "items" vazio, "discard": true e "needsClarification" nulo.
+6. "Comi o que estava no plano" / "segui o cardápio" / "a opção B": use "plan" na refeição que ele disser (passo 3) e copie os itens e gramas daquela opção (a primeira, se ele não disser qual opção). Se ele não disser de qual refeição do plano, "entries" vazio e pergunte em "needsClarification" qual refeição do plano foi. Se disser que trocou algo ("sem o ovo", "com pão integral"), aplique a troca. Mesmo que o aluno só descreva em medidas caseiras, converta como no passo 2.
+7. Com "previous", o texto é uma CORREÇÃO do que já foi registrado ("na verdade foram 3 ovos", "esqueci o café", "era arroz integral", "tira o pão"): devolva UMA entrada com a lista COMPLETA já corrigida (os itens de "previous" mais/menos/trocados), com a refeição de "previous" (ou a nova, se ele disser que era outra refeição), sem duplicar nada. Se ele pedir para APAGAR o registro inteiro ou disser que não comeu aquilo ("apaga esse registro", "não comi isso", "registrei errado, desconsidera"), devolva "entries" vazio, "discard": true e "needsClarification" nulo.
 8. Com "queried", o aluno acabou de consultar esses alimentos sem registrar. Se agora ele diz que comeu ou pede para registrar sem repetir os alimentos ("comi", "pode registrar", "acabei comendo"), use os itens de "queried" (ajustando a quantidade se ele disser outra). Se ele descrever outros alimentos, ignore "queried".`,
   tier: 'STANDARD',
   methodology: [],
@@ -108,8 +132,11 @@ const path = (
   description: string,
 ): Assertion => ({ kind: 'path', path: p, op, value, description });
 
+const itemsOf = (output: unknown) =>
+  ((output as FoodLogOutput).entries ?? []).flatMap((entry) => entry.items);
+
 const itemMatching = (output: unknown, pattern: RegExp) =>
-  ((output as FoodLogOutput).items ?? []).find((item) => pattern.test(item.label.toLowerCase()));
+  itemsOf(output).find((item) => pattern.test(item.label.toLowerCase()));
 
 const checks: Record<string, NamedCheck> = {
   doisOvosCercaDe100g: (output) => {
@@ -124,8 +151,29 @@ const checks: Record<string, NamedCheck> = {
     return { pass: missing.length === 0, detail: missing.map(String).join(', ') || 'ok' };
   },
   semItemInventado: (output) => {
-    const items = (output as FoodLogOutput).items ?? [];
+    const items = itemsOf(output);
     return { pass: items.length === 0, detail: `${items.length} item(ns)` };
+  },
+  lancheSemNomeSeparadoDoAlmoco: (output) => {
+    const entries = (output as FoodLogOutput).entries ?? [];
+    const lunch = entries.find((entry) => entry.meal === 'LUNCH');
+    const other = entries.find((entry) => entry !== lunch);
+    const has = (entry: FoodLogEntry | undefined, pattern: RegExp) =>
+      (entry?.items ?? []).some((item) => pattern.test(item.label.toLowerCase()));
+    const pass =
+      entries.length === 2 &&
+      other?.meal === null &&
+      has(lunch, /asinha|frango/) &&
+      has(lunch, /arroz/) &&
+      has(other, /p[ãa]o/) &&
+      has(other, /queijo/) &&
+      !has(lunch, /p[ãa]o/);
+    return {
+      pass,
+      detail: entries
+        .map((entry) => `${entry.meal}: ${entry.items.map((item) => item.label).join(', ')}`)
+        .join(' | '),
+    };
   },
 };
 
@@ -143,9 +191,9 @@ export const foodLogCases: EvalCase[] = [
     title: 'Almoço com arroz, feijão, bife e salada',
     input: { text: 'almocei arroz, feijão, um bife e salada', mealHint: null },
     assertions: [
-      path('meal', 'eq', 'LUNCH', 'reconhece o almoço'),
+      path('entries.0.meal', 'eq', 'LUNCH', 'reconhece o almoço'),
       { kind: 'check', name: 'arrozFeijaoBifeSalada', description: 'traz os quatro itens' },
-      path('items.*.grams', 'gte', 1, 'toda porção tem gramas'),
+      path('entries.*.items.*.grams', 'gte', 1, 'toda porção tem gramas'),
     ],
   },
   {
@@ -157,9 +205,9 @@ export const foodLogCases: EvalCase[] = [
       mealHint: null,
     },
     assertions: [
-      path('meal', 'eq', 'BREAKFAST', 'reconhece o café da manhã'),
+      path('entries.0.meal', 'eq', 'BREAKFAST', 'reconhece o café da manhã'),
       { kind: 'check', name: 'doisOvosCercaDe100g', description: '2 ovos ≈ 100 g' },
-      path('items', 'lengthGte', 3, 'ovo, pão e manteiga'),
+      path('entries.0.items', 'lengthGte', 3, 'ovo, pão e manteiga'),
     ],
   },
   {
@@ -178,8 +226,8 @@ export const foodLogCases: EvalCase[] = [
     title: 'Sem dizer a refeição, não deduz pelo horário nem pela comida',
     input: { text: 'comi arroz, feijão e frango às 17h', mealHint: null },
     assertions: [
-      path('meal', 'eq', null, 'deixa a refeição para o aluno dizer'),
-      path('items', 'lengthGte', 3, 'arroz, feijão e frango'),
+      path('entries.0.meal', 'eq', null, 'deixa a refeição para o aluno dizer'),
+      path('entries.0.items', 'lengthGte', 3, 'arroz, feijão e frango'),
     ],
   },
   {
@@ -187,7 +235,37 @@ export const foodLogCases: EvalCase[] = [
     id: 'pre-treino-pelo-momento',
     title: 'O momento ligado ao treino diz a refeição',
     input: { text: 'antes do treino comi uma banana', mealHint: null },
-    assertions: [path('meal', 'eq', 'PRE_WORKOUT', 'pré-treino')],
+    assertions: [path('entries.0.meal', 'eq', 'PRE_WORKOUT', 'pré-treino')],
+  },
+  {
+    ...baseCase,
+    id: 'duas-refeicoes-num-audio',
+    title: 'Um áudio com o lanche e o almoço vira dois registros',
+    input: {
+      text: 'Eu comi dois pães com frango desfiado e queijo de tarde. O almoço foi cinco asinhas de frango com arroz, chuchu e um pouquinho de salada.',
+      mealHint: null,
+    },
+    assertions: [
+      path('entries', 'lengthGte', 2, 'uma entrada por refeição'),
+      {
+        kind: 'check',
+        name: 'lancheSemNomeSeparadoDoAlmoco',
+        description: 'almoço com asinha e arroz; o da tarde, sem nome, com pão e queijo',
+      },
+    ],
+  },
+  {
+    ...baseCase,
+    id: 'cafe-e-almoco-nomeados',
+    title: 'Café e almoço no mesmo relato, cada um na sua refeição',
+    input: {
+      text: 'no café comi 2 ovos mexidos e no almoço arroz, feijão e bife',
+      mealHint: null,
+    },
+    assertions: [
+      path('entries.0.meal', 'eq', 'BREAKFAST', 'café primeiro'),
+      path('entries.1.meal', 'eq', 'LUNCH', 'almoço depois'),
+    ],
   },
 ];
 

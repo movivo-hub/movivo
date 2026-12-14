@@ -254,6 +254,9 @@ export function askMealMessage(labels: readonly string[]): string {
 export const MEAL_SUGGESTION_FAILED_MESSAGE =
   'Não consegui fechar as quantidades dessa refeição agora. Me diga o alimento que você quer usar e mais ou menos quanto (ex.: "uma concha de lentilha") que eu calculo com você.';
 
+export const MEAL_SUGGESTION_UNCOUNTED_NOTE =
+  'Essas quantidades são uma referência: não consegui fechar as calorias exatas dessa combinação agora. Se comer, me conta que eu registro certinho.';
+
 export const ASK_WATER_AMOUNT_MESSAGE = 'Quanto de água foi? Pode dizer em ml, copos ou garrafas.';
 
 export const ASK_START_DAY_MESSAGE =
