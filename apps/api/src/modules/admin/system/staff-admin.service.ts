@@ -20,7 +20,7 @@ import { Redis } from 'ioredis';
 import type { z } from 'zod';
 
 import { AppConfigService } from '../../../core/config';
-import { authSessions, staff } from '../../../core/database/schema';
+import { auditLogs, authSessions, staff } from '../../../core/database/schema';
 import { TenantDatabase } from '../../../core/database/tenant-database.service';
 import { REDIS_CLIENT } from '../../../core/redis/redis.constants';
 import { REDIS_KEY_BUILDER, RedisKeyBuilder } from '../../../core/redis/redis-key.util';
@@ -180,25 +180,44 @@ export class StaffAdminService {
 
   async setActive(actor: AuthenticatedUser, id: string, active: boolean) {
     this.notSelf(actor, id);
+    let pendingInvite = false;
     await this.db.runAsSystem(async (tx) => {
       const member = await this.member(id);
       if (member.status === 'INVITED' && active) {
         throw new BadRequestException('O convite ainda não foi aceito. Reenvie o convite.');
       }
       if (!active && member.role === 'ADMIN') await this.assertAnotherAdmin(id);
+      if (active && !member.mfaEnabledAt) {
+        const [accepted] = await tx
+          .select({ id: auditLogs.id })
+          .from(auditLogs)
+          .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'staff.invite.accept')))
+          .limit(1);
+        pendingInvite = !accepted;
+      }
       await tx
         .update(staff)
-        .set({ status: active ? 'ACTIVE' : 'INACTIVE' })
+        .set({ status: active ? (pendingInvite ? 'INVITED' : 'ACTIVE') : 'INACTIVE' })
         .where(eq(staff.id, id));
       if (!active) await this.revoke(tx, id);
-      await this.log(tx, actor, active ? 'staff.activate' : 'staff.deactivate', id, {});
+      await this.log(
+        tx,
+        actor,
+        active ? 'staff.activate' : 'staff.deactivate',
+        id,
+        pendingInvite ? { status: 'INVITED' } : {},
+      );
     });
     if (!active) {
       const hash = await this.redis.get(this.keys.global('staff-invite-of', id));
       if (hash) await this.redis.del(this.keys.global('staff-invite', hash));
     }
     return this.envelope({
-      message: active ? 'Conta reativada.' : 'Conta desativada e sessões encerradas.',
+      message: !active
+        ? 'Conta desativada e sessões encerradas.'
+        : pendingInvite
+          ? 'Conta reativada. A pessoa ainda não criou a senha: use Reenviar convite.'
+          : 'Conta reativada.',
     });
   }
 
@@ -275,6 +294,7 @@ export class StaffAdminService {
           email: staff.email,
           role: staff.role,
           status: staff.status,
+          mfaEnabledAt: staff.mfaEnabledAt,
         })
         .from(staff)
         .where(eq(staff.id, id))
