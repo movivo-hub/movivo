@@ -77,7 +77,8 @@ export class MarketingInsightsService {
           `Período: cadastros novos abertos nos últimos ${days} dias, comparados com os ${days} dias anteriores.`,
           'Trial e pagamento mostram o que essas pessoas já fizeram até hoje; os cadastros mais recentes ainda estão no meio do caminho.',
           'Assinatura paga = primeiro pagamento que de fato entrou na conta, não só autorizado.',
-          `Números entre 1 e ${MINIMUM_SEGMENT_SIZE - 1} aparecem como "menos de ${MINIMUM_SEGMENT_SIZE}", inclusive nos dias do gráfico.`,
+          'Os totais do funil e os dias do gráfico mostram o número exato, mesmo quando pequeno.',
+          `Origem por site e mistura de planos escondem grupos com menos de ${MINIMUM_SEGMENT_SIZE} cadastros, para não identificar pessoas.`,
           'A origem por site guarda só o endereço do site, nunca a página exata.',
         ],
       },
@@ -233,8 +234,8 @@ export class MarketingInsightsService {
       const date = DAY_FORMATTER.format(new Date(today - (days - 1 - index) * DAY_MS));
       return {
         date,
-        started: suppressSmall(started.get(date) ?? 0),
-        submitted: suppressSmall(submitted.get(date) ?? 0),
+        started: started.get(date) ?? 0,
+        submitted: submitted.get(date) ?? 0,
       };
     });
   }
@@ -355,12 +356,6 @@ export class MarketingInsightsService {
   }
 
   private count(value: number, definition: string): ControlCenterMetric {
-    if (value > 0 && value < MINIMUM_SEGMENT_SIZE) {
-      return this.unavailable(
-        'COUNT',
-        `${definition} Menos de ${MINIMUM_SEGMENT_SIZE}, oculto por privacidade.`,
-      );
-    }
     return { value, unit: 'COUNT', status: 'AVAILABLE', definition };
   }
 

@@ -43,8 +43,17 @@ describe('MarketingDashboard (Aquisição & Canais)', () => {
     expect(steps[0]).toHaveTextContent('PostHog');
     expect(steps[2]).toHaveTextContent('Iniciaram o cadastro');
     expect(steps[2]).toHaveTextContent('Banco MOVIVO');
-    expect(steps[5]).toHaveTextContent('menos de 10');
-    expect(steps[5]).not.toHaveTextContent(/^.*\b0\b.*do total/);
+    expect(steps[5]).toHaveTextContent('Pagaram a assinatura');
+    expect(steps[5]).toHaveTextContent('6');
+    expect(steps[5]).not.toHaveTextContent('menos de 10');
+  });
+
+  it('enquanto o período carrega, as etapas do banco dizem carregando', async () => {
+    getMarketingInsights.mockReturnValue(new Promise(() => undefined));
+    render(<MarketingDashboard />);
+    const funnel = await screen.findByRole('region', { name: 'Funil completo do período' });
+    const steps = within(funnel).getAllByRole('listitem');
+    for (const step of steps.slice(2)) expect(step).toHaveTextContent('carregando');
   });
 
   it('pede os dois blocos de período ao trocar a janela', async () => {

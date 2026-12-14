@@ -30,7 +30,7 @@ describe('MarketingInsightsService', () => {
     expect([0, 1, 9, 10, 42].map(suppressSmall)).toEqual([0, null, null, 10, 42]);
   });
 
-  it('monta o funil da coorte com período anterior e suprime 1–9', async () => {
+  it('monta o funil da coorte com período anterior e mostra números pequenos exatos', async () => {
     const { service } = serviceWith(
       [
         {
@@ -66,11 +66,11 @@ describe('MarketingInsightsService', () => {
 
     expect(data.funnel.started.current).toMatchObject({ value: 120, status: 'AVAILABLE' });
     expect(data.funnel.started.previous).toMatchObject({ value: 80 });
-    expect(data.funnel.paid.current).toMatchObject({ value: null, status: 'UNAVAILABLE' });
+    expect(data.funnel.paid.current).toMatchObject({ value: 7, status: 'AVAILABLE' });
     expect(data.funnel.paid.previous).toMatchObject({ value: 12 });
 
     expect(data.pace).toHaveLength(30);
-    expect(data.pace.at(-1)).toEqual({ date: TODAY, started: 14, submitted: null });
+    expect(data.pace.at(-1)).toEqual({ date: TODAY, started: 14, submitted: 3 });
 
     expect(data.medianMinutesToSubmit).toMatchObject({ value: 18.4, status: 'AVAILABLE' });
     expect(data.medianDaysToPaid).toMatchObject({ value: null, status: 'UNAVAILABLE' });

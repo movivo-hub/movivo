@@ -581,10 +581,10 @@ export const marketingInsightsResponse: ControlCenterMarketingInsightsResponse =
       started: { current: countMetric(250), previous: countMetric(200) },
       submitted: { current: countMetric(140), previous: countMetric(120) },
       trialStarted: { current: countMetric(120), previous: countMetric(100) },
-      paid: { current: countMetric(null), previous: countMetric(30) },
+      paid: { current: countMetric(6), previous: countMetric(30) },
     },
     pace: [
-      { date: '2026-11-27', started: 12, submitted: null },
+      { date: '2026-11-27', started: 12, submitted: 4 },
       { date: '2026-11-28', started: 15, submitted: 10 },
     ],
     medianMinutesToSubmit: metric({ value: 18.5, unit: 'MINUTES' }),

@@ -120,8 +120,8 @@ const suppressibleCount = z
 
 export const acquisitionPacePointSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  started: suppressibleCount,
-  submitted: suppressibleCount,
+  started: z.number().int().nonnegative(),
+  submitted: z.number().int().nonnegative(),
 });
 export type AcquisitionPacePoint = z.infer<typeof acquisitionPacePointSchema>;
 
