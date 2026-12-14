@@ -15,6 +15,7 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { OutreachService } from '../student-state/outreach.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import {
+  earlierCoachTexts,
   overallOf,
   qualityChecks,
   shouldJudge,
@@ -51,10 +52,7 @@ export class MessageQualityService {
     const turns =
       (read.slices.conversation as { turns?: Array<{ from: string; text: string }> } | null)
         ?.turns ?? [];
-    const previous = turns
-      .filter((t) => t.from === 'coach' && t.text !== text)
-      .slice(-PREVIOUS_MESSAGES)
-      .map((t) => t.text);
+    const previous = earlierCoachTexts(turns, text, PREVIOUS_MESSAGES);
 
     const checks = qualityChecks({
       text: text.split(WHATSAPP_BUBBLE_SEPARATOR).join(' '),
