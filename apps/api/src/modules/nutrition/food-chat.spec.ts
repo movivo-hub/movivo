@@ -41,6 +41,9 @@ describe('mensagens do registro alimentar', () => {
 
   it('alimento estimado entra nos números sem aviso de tabela; só o que ficou sem número é avisado (achado de 2026-12-14)', () => {
     expect(unmatchedNotes([])).toEqual([]);
+    expect(unmatchedNotes(['farofa da vó', 'molho da casa'])[0]).toMatch(
+      /^Não consegui calcular farofa da vó e molho da casa: esses itens ficaram fora dos números/,
+    );
     const text = foodLogMessage({
       meal: 'DINNER',
       items: [
