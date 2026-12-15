@@ -302,6 +302,7 @@ export const AGENT_TASK_LABELS: Readonly<Record<string, string>> = {
   'wellbeing.read_daily_signals': 'Bem-estar: ler os sinais do dia',
   'nutrition.ack_food_log': 'Nutrição: confirmar o registro alimentar',
   'nutrition.adapt_meal': 'Nutrição: adaptar a refeição',
+  'nutrition.recipe': 'Nutrição: adaptar a receita ao plano',
   'nutrition.review_day': 'Nutrição: revisar o dia',
   'nutrition.read_tracking_gap': 'Nutrição: entender a falta de registros',
   'recovery.assess_pain': 'Recuperação: avaliar a dor relatada',

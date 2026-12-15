@@ -62,7 +62,10 @@ describe('conversation.answer_question · entrada com evidência', () => {
     expect(instructions).toMatch(/nutrition\.activePlan\.meals/);
     expect(instructions).toMatch(/identity\.lifeContext\.cookingCapacity/);
     expect(instructions).toMatch(/restrição ou alergia/);
-    expect(classifyTask.instructions).toMatch(/RECEITA ou de MODO DE PREPARO/);
+    expect(instructions).toMatch(/options\[\]\.totals/);
+    expect(instructions).toMatch(/nunca responda com a versão tradicional genérica/);
+    expect(classifyTask.instructions).toMatch(/RECIPE_REQUEST: pede a RECEITA/);
+    expect(classifyTask.instructions).toMatch(/MODO DE PREPARO da refeição do plano/);
     const reply = `${'a'.repeat(1_000)}`;
     const tooLong = {
       reply: 'a'.repeat(NUTRITION_ANSWER_MAX_CHARS + 50),

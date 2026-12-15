@@ -444,6 +444,12 @@ export class StudentStateReader {
               guidance: meal.guidance,
               options: (meal.options ?? []).map((option) => ({
                 title: option.title,
+                totals: {
+                  energyKcal: Math.round(option.totals.energyKcal),
+                  proteinG: Math.round(option.totals.proteinG),
+                  carbsG: Math.round(option.totals.carbsG),
+                  fatG: Math.round(option.totals.fatG),
+                },
                 items: option.items.map((item) => ({
                   name: item.name,
                   grams: item.grams,
