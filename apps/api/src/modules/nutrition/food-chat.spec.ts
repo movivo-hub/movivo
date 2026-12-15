@@ -5,7 +5,8 @@ import {
   foodLogRemovedMessage,
   foodQueryMessage,
   macroLines,
-  tableNotes,
+  mealQuestionMessage,
+  unmatchedNotes,
 } from './food-chat';
 import type { EvalCase } from '../../core/agents/eval-case';
 import { foodLogCases, foodLogChecks, foodLogTask } from './food-log-task';
@@ -38,8 +39,8 @@ describe('mensagens do registro alimentar', () => {
     expect(comment).toBe('Boa escolha para o lanche.');
   });
 
-  it('avisa o que entrou por estimativa e o que ficou sem número', () => {
-    expect(tableNotes({ estimatedLabels: [], unmatchedLabels: [] })).toEqual([]);
+  it('alimento estimado entra nos números sem aviso de tabela; só o que ficou sem número é avisado (achado de 2026-12-14)', () => {
+    expect(unmatchedNotes([])).toEqual([]);
     const text = foodLogMessage({
       meal: 'DINNER',
       items: [
@@ -50,13 +51,17 @@ describe('mensagens do registro alimentar', () => {
       day,
       comment: null,
       portionsEstimated: true,
-      estimatedLabels: ['pizza de calabresa'],
       unmatchedLabels: ['farofa da vó'],
     });
-    expect(text).toMatch(/Pizza de calabresa não está na tabela de referência/);
-    expect(text).toMatch(/usei uma estimativa/);
+    expect(text).not.toMatch(/tabela|estimativa da composição/i);
     expect(text).toMatch(/Não consegui calcular farofa da vó/);
     expect(text).toMatch(/estimadas pela foto/);
+  });
+
+  it('a pergunta da refeição lembra que dá para juntar a uma refeição já registrada', () => {
+    const text = mealQuestionMessage(['bolo de brigadeiro'], ['AFTERNOON_SNACK', 'DINNER']);
+    expect(text).toMatch(/1\. Lanche da tarde\n2\. Jantar/);
+    expect(text).toMatch(/sobremesa do almoço, é só me dizer qual/);
   });
 
   it('a consulta responde os números e deixa claro que nada foi registrado', () => {
@@ -64,7 +69,6 @@ describe('mensagens do registro alimentar', () => {
       items: [{ label: 'manga', grams: 200 }],
       totals,
       portionsEstimated: false,
-      estimatedLabels: [],
       unmatchedLabels: [],
     });
     expect(text).toMatch(/- 200 g de manga/);
@@ -185,6 +189,33 @@ describe('nutrition.interpret_food_log · checagens das avaliações', () => {
         ?.detail,
     ).toBe('AFTERNOON_SNACK: pão francês, queijo minas | LUNCH: asinha de frango assada, arroz');
     expect(foodLogChecks.lancheSemNomeSeparadoDoAlmoco?.({}, CASE).pass).toBe(false);
+  });
+
+  it('sobremesa no almoço, bisnaguinha por unidade e prato com peso total (achado de 2026-12-14)', () => {
+    expect(foodLogCases.map((c) => c.id)).toEqual(
+      expect.arrayContaining(['sobremesa-entra-no-almoco', 'correcao-com-refeicao-negada']),
+    );
+    const breakfast = { meal: 'BREAKFAST', items: [item('bisnaguinha', 40)] };
+    const lunch = {
+      meal: 'LUNCH',
+      items: [
+        item('macarrão cozido', 170),
+        item('carne moída', 60),
+        item('bolo de brigadeiro', 150),
+      ],
+    };
+    expect(run('sobremesaNoAlmoco', [breakfast, lunch])?.pass).toBe(true);
+    const apart = { meal: null, items: [item('bolo de brigadeiro', 150)] };
+    const lunchOnly = { ...lunch, items: lunch.items.slice(0, 2) };
+    expect(run('sobremesaNoAlmoco', [breakfast, lunchOnly, apart])?.pass).toBe(false);
+    expect(run('duasBisnaguinhasCercaDe40g', [breakfast])?.pass).toBe(true);
+    expect(
+      run('duasBisnaguinhasCercaDe40g', [{ meal: 'BREAKFAST', items: [item('bisnaguinha', 100)] }])
+        ?.pass,
+    ).toBe(false);
+    expect(run('pratoNaoPassaDoPesoDeclarado', [lunch])?.pass).toBe(true);
+    const inflated = { meal: 'LUNCH', items: [item('macarrão cozido', 230), item('carne', 100)] };
+    expect(run('pratoNaoPassaDoPesoDeclarado', [inflated])?.pass).toBe(false);
   });
 
   it('as checagens antigas leem os alimentos de todas as refeições', () => {

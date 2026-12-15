@@ -100,6 +100,30 @@ describe('resposta à pergunta da refeição', () => {
     expect(mealChoiceFrom('almocei arroz, feijão, bife e salada com suco', choices)).toBeNull();
     expect(mealChoiceFrom('beleza', choices)).toBeNull();
   });
+
+  it('sobremesa ou parte de uma refeição vai para ela, mesmo fora das opções (achado de 2026-12-14)', () => {
+    const open = ['AFTERNOON_SNACK', 'DINNER'] as const;
+    expect(mealChoiceFrom('O lanche da tarde foi sobremesa do almoço', open)).toBe('LUNCH');
+    expect(mealChoiceFrom('foi a sobremesa do jantar', open)).toBe('DINNER');
+    expect(mealChoiceFrom('comi junto com o almoço', open)).toBe('LUNCH');
+    expect(mealChoiceFrom('fez parte do café da manhã', open)).toBe('BREAKFAST');
+  });
+
+  it('refeição negada não é resposta', () => {
+    expect(mealChoiceFrom('não foi lanche', choices)).toBeNull();
+    expect(
+      mealChoiceFrom('Os bolos foram sobremesa. Não comi nada de lanche da tarde', choices),
+    ).toBeNull();
+  });
+
+  it('relato novo e longo citando sobremesa não fecha a pergunta pendente', () => {
+    expect(
+      mealChoiceFrom(
+        'Almoço: arroz, feijão e frango grelhado. Sobremesa do almoço: uma fatia de pudim de leite',
+        choices,
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('"comi isso" sem dizer o quê', () => {
