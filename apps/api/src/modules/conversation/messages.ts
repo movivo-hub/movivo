@@ -257,6 +257,12 @@ export const MEAL_SUGGESTION_FAILED_MESSAGE =
 export const MEAL_SUGGESTION_UNCOUNTED_NOTE =
   'Essas quantidades são uma referência: não consegui fechar as calorias exatas dessa combinação agora. Se comer, me conta que eu registro certinho.';
 
+export const RECIPE_FAILED_MESSAGE =
+  'Não consegui fechar as quantidades dessa receita agora. Me diga o prato e para qual refeição você quer, que eu monto com você na medida do seu plano.';
+
+export const RECIPE_CLOSE_ENOUGH_NOTE =
+  'Esse prato não fecha certinho a refeição, mas essa é a versão que chega mais perto. Se comer, me conta que eu registro e ajusto o resto do dia com você.';
+
 export const ASK_WATER_AMOUNT_MESSAGE = 'Quanto de água foi? Pode dizer em ml, copos ou garrafas.';
 
 export const ASK_START_DAY_MESSAGE =

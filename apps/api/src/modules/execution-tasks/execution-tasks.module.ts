@@ -59,6 +59,7 @@ import { screenshotCases } from '../vision/vision-cases';
 import { imageKindTask, mealPhotoTask, workoutScreenshotTask } from '../vision/vision-tasks';
 import { foodLogAckTask } from '../nutrition/food-chat-tasks';
 import { mealAdaptCases, mealAdaptChecks, mealAdaptTask } from '../nutrition/meal-adapt-task';
+import { recipeAdaptCases, recipeAdaptChecks, recipeTask } from '../nutrition/recipe-task';
 import {
   specialistTalkTask,
   trainingDailyTask,
@@ -80,6 +81,7 @@ export class ExecutionTasksModule implements OnModuleInit {
     this.registry.register(mealPhotoTask, []);
     this.registry.register(imageKindTask, []);
     this.registry.register(mealAdaptTask, mealAdaptCases, mealAdaptChecks);
+    this.registry.register(recipeTask, recipeAdaptCases, recipeAdaptChecks);
     this.registry.register(foodLogAckTask, []);
     this.registry.register(dayReviewTask, []);
     this.registry.register(trainingDailyTask, followUpCases[trainingDailyTask.id] ?? []);

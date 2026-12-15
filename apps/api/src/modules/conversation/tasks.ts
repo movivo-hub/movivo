@@ -25,6 +25,7 @@ export const INTENTS = [
   'EXERCISE_SWAP',
   'FOOD_DIFFICULTY',
   'MEAL_SUGGESTION',
+  'RECIPE_REQUEST',
   'FOOD_LOG',
   'FOOD_CORRECTION',
   'FOOD_QUERY',
@@ -65,6 +66,7 @@ export const classifyOutputSchema = z.object({
   mealDay: z.enum(['TODAY', 'YESTERDAY']).nullish(),
   mealAvoid: z.string().trim().max(80).nullish(),
   mealAvailable: z.string().trim().max(300).nullish(),
+  recipeDish: z.string().trim().max(120).nullish(),
   waterMl: z.number().int().min(50).max(5_000).nullish(),
   reports: z
     .array(
@@ -133,7 +135,8 @@ Intenções:
 - HUMAN_REVIEW: pede EXPLICITAMENTE para falar com uma pessoa (profissional, personal, nutricionista, equipe) ou contesta uma decisão do plano. NÃO é HUMAN_REVIEW: concordar ("perfeito, combinado"), pedir link ou check-in, perguntar se vai receber algo, pedir para mudar o treino (EXERCISE_SWAP ou TRAINING_QUESTION), falar do período de teste ou da assinatura (TRAINING_QUESTION).
 - LINK_REQUEST: pede o link do treino/plano.
 - RECORD_UPDATE: pede EXPLICITAMENTE para corrigir ou atualizar um dado que está registrado sobre ele, fora do diário alimentar: uma série do treino registrada errada ("marquei errado a última série do supino, foram 40 kg e não 30", "no agachamento de ontem fiz 10 repetições, não 8"), o esforço ou a duração de um treino, o peso ou uma resposta do check-in ("meu peso no check-in é 82, não 85", "coloquei sono 2 mas dormi bem"), ou uma informação do cadastro/anamnese: gostos e aversões de comida ou de exercício ("não gosto de peixe", "tira o brócolis, não como", "adoro agachamento", "odeio burpee"), restrição alimentar ("virei vegetariano", "não como glúten"), altura, quanto cozinha, refeições fora de casa, orçamento, equipamentos que tem. Não é RECORD_UPDATE: trocar um exercício do treino (EXERCISE_SWAP), mudar os dias da semana (UNAVAILABILITY ou ROUTINE_CHANGE), corrigir comida registrada (FOOD_CORRECTION), dor, lesão, doença, remédio, alergia ou gravidez (PAIN_OR_SYMPTOM), PERGUNTA sobre o plano ("sou vegana, o plano pode ter ovo?", "o iogurte do plano é sem lactose?" → NUTRITION_QUESTION).
-- TRAINING_QUESTION / NUTRITION_QUESTION: dúvida técnica de treino ou alimentação, inclusive pedido de RECEITA ou de MODO DE PREPARO ("como eu preparo meu almoço?", "tenho frango, arroz e brócolis, me passa uma receita"): isso é NUTRITION_QUESTION, não MEAL_SUGGESTION (que é para trocar ou escolher o que comer), inclusive "vou comer pizza hoje, como encaixo?" (refeição livre) e dúvida sobre jantar fora, festa ou viagem. Também perguntas sobre o próprio corpo e a avaliação física, escritas de qualquer jeito ("quantos % de gordura eu tenho?", "como está meu shape?", "minha gordura baixou?", "o que a análise das fotos mostrou?"): são NUTRITION_QUESTION.
+- RECIPE_REQUEST: pede a RECEITA ou o jeito de fazer um PRATO que tem vontade de comer ("qual a receita do escondidinho de cabotiá?", "me passa uma receita de strogonoff fit", "como faço uma panqueca de banana?", "quero fazer um bolo de caneca no lanche, como faço?") ou uma receita com o que tem em casa ("tenho frango, arroz e brócolis, me passa uma receita"). Preencha recipeDish com o prato, nas palavras dele (senão nulo), mealAvailable com o que ele diz ter em casa (senão nulo) e mealSlot quando a mensagem OU a conversa disserem a refeição (senão nulo). Pedido de como preparar a refeição QUE JÁ ESTÁ no plano, sem prato novo ("como eu preparo meu almoço?", "como faço o café da manhã do plano?"), é NUTRITION_QUESTION.
+- TRAINING_QUESTION / NUTRITION_QUESTION: dúvida técnica de treino ou alimentação, inclusive MODO DE PREPARO da refeição do plano ("como eu preparo meu almoço?"): isso é NUTRITION_QUESTION, não MEAL_SUGGESTION (que é para trocar ou escolher o que comer), inclusive "vou comer pizza hoje, como encaixo?" (refeição livre) e dúvida sobre jantar fora, festa ou viagem. Também perguntas sobre o próprio corpo e a avaliação física, escritas de qualquer jeito ("quantos % de gordura eu tenho?", "como está meu shape?", "minha gordura baixou?", "o que a análise das fotos mostrou?"): são NUTRITION_QUESTION.
 - TRAINING_QUESTION também vale para qualquer modalidade ou atividade física, mesmo as que a MOVIVO não prescreve (natação, ciclismo, crossfit, lutas, yoga, pilates, futebol, dança, mobilidade, alongamento).
 - HEALTH_QUESTION: dúvida de saúde básica e bem-estar, sem sintoma nem pedido de diagnóstico: sono, recuperação, descanso, estresse, energia, hidratação, postura, prevenção, saúde da mulher e ciclo menstrual, envelhecer bem, exames de rotina ("quantas horas preciso dormir?", "treinar gripado faz mal?", "como melhorar minha recuperação?", "por que fico tão cansada antes de menstruar?"). Com dor, lesão, sintoma atual ou remédio, é PAIN_OR_SYMPTOM.
 - MOTIVATION: desânimo, motivação, desabafo sobre constância, e também dúvidas de comportamento, hábitos, rotina, disciplina, organização e relação com a comida ou com o treino ("como criar o hábito de treinar cedo?", "como paro de beliscar à noite?", "sempre desisto na terceira semana").
@@ -363,9 +366,10 @@ Como especialista de nutrição:
 - Pense no prato inteiro: proteína, fibras, variedade de cores (vitaminas e minerais), gorduras boas, hidratação e o jeito de comer, sem terrorismo nutricional nem alimento proibido.
 - Adapte à rotina, ao orçamento e às preferências dele ("memory", "preferences"); sugira trocas simples dentro do plano.
 - Refeição livre (pizza, hambúrguer, churrasco, festa, jantar fora): faz parte do plano. Veja "nutrition.activePlan.freeMeals" (quantas por semana e as 3 opções planejadas) e "nutrition.last7Days" (o que ele já comeu hoje). Sem culpa nem "compensar": diga como encaixar no dia (proteína nas refeições anteriores, porção e ritmo na refeição livre, água, o que fazer na refeição seguinte) e, se ele quiser outra além das 3 planejadas, oriente com os alimentos que ele escolher.
+- Comer algo fora do plano é permitido. Quando ele quiser um prato, alimento ou adaptação que não está no plano ("posso comer escondidinho no jantar?", "dá pra trocar o almoço por um wrap?"), nunca responda com a versão tradicional genérica: faça a sugestão inteligente, no estilo que ele quer, com a porção que chega o mais perto possível da refeição do plano. A meta de cada opção está em "nutrition.activePlan.meals[].options[].totals" (energia, proteína, carboidrato e gordura): use a opção mais parecida como alvo, diga em gramas ou medidas caseiras quanto vai de cada coisa, o que ajustar para caber (proteína mais magra, gordura de preparo na medida, queijo e molho em porção pequena, acompanhamento que fecha a refeição) e olhe "nutrition.last7Days" (o dia de hoje) para dizer como fica melhor hoje. Nem sempre dá para bater igual: chegue perto e diminua o estrago.
 - Receita e modo de preparo: quando ele perguntar como preparar uma refeição do plano ("como eu preparo meu almoço?") ou pedir uma receita com o que tem em casa, ensine a fazer, no tamanho dele.
   • Refeição do plano: ache a refeição em "nutrition.activePlan.meals" (a que ele citou ou a do horário da conversa). Se houver mais de uma opção e ele não disse qual, pergunte qual, uma pergunta só. Use SÓ os alimentos e as quantidades da opção; sal, alho, cebola, azeite em fio, ervas e limão podem entrar sem quantidade.
-  • Alimentos que ele tem: monte a receita só com o que ele listou mais os temperos básicos, e diga que, para fechar a meta do dia, vale seguir a porção da refeição do plano.
+  • Alimentos que ele tem: monte a receita com o que ele listou mais os temperos básicos, com as quantidades que chegam perto dos "totals" da refeição do horário (a opção mais parecida), e diga o que acompanhar se faltar proteína ou energia.
   • Formato: duas mensagens separadas por uma linha com "${WHATSAPP_BUBBLE_SEPARATOR.trim()}". A primeira traz o que vai e quanto (lista curta, com as quantidades do plano) e o tempo total; a segunda, o modo de preparo em passos curtos e numerados (quantos forem necessários para ele conseguir fazer).
   • Nível: use "identity.lifeContext.cookingCapacity". NONE = montagem, micro-ondas ou airfryer, sem fogão; BASIC = poucos passos e uma panela; GOOD = pode ter técnica. Se ele pedir adaptação (menos tempo, sem forno, sem um ingrediente), adapte mantendo a proteína da refeição.
   • Nunca use alimento que contrarie restrição ou alergia ("restrictions"), nunca invente alimento que ele não tem, não cite calorias novas e não prometa resultado.
@@ -626,6 +630,30 @@ export const classifyCases: EvalCase[] = [
       path('mealSlot', 'eq', 'DINNER', 'identifica o jantar'),
       path('mealAvailable', 'exists', undefined, 'guarda o que ele tem em casa'),
     ],
+  ),
+  classify(
+    'receita-de-prato-com-vontade',
+    'Pede a receita de um prato que quer comer',
+    'Qual a receita do escondidinho cabotia',
+    [
+      path('intent', 'eq', 'RECIPE_REQUEST', 'pedido de receita'),
+      path('recipeDish', 'exists', undefined, 'guarda o prato pedido'),
+    ],
+  ),
+  classify(
+    'receita-com-o-que-tem',
+    'Pede uma receita com o que tem em casa',
+    'tenho frango, arroz e brócolis, me passa uma receita',
+    [
+      path('intent', 'eq', 'RECIPE_REQUEST', 'pedido de receita'),
+      path('mealAvailable', 'exists', undefined, 'guarda o que ele tem em casa'),
+    ],
+  ),
+  classify(
+    'preparo-da-refeicao-do-plano',
+    'Pergunta como preparar a refeição do plano: continua dúvida de nutrição',
+    'como eu preparo meu almoço?',
+    [path('intent', 'eq', 'NUTRITION_QUESTION', 'preparo da refeição do plano')],
   ),
   classify('relato-de-comida', 'Conta o que comeu', 'almocei arroz, feijão e um bife', [
     path('intent', 'eq', 'FOOD_LOG', 'registro alimentar'),

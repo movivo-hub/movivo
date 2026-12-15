@@ -438,6 +438,8 @@ export class ConversationOrchestrator {
         return this.exerciseSwap(userId, text, intent, view, today, now, sources, persona);
       case 'MEAL_SUGGESTION':
         return this.mealSuggestion(userId, text, intent, view, now, timezone ?? null);
+      case 'RECIPE_REQUEST':
+        return this.recipe(userId, text, intent, view, now, timezone ?? null);
       case 'FOOD_LOG': {
         if (isFoodQuestion(text)) {
           const queried = await this.foodChat.queryText(userId, text, now);
@@ -1789,18 +1791,48 @@ export class ConversationOrchestrator {
       timezone,
       now,
     });
+    return this.retainUnsafe(userId, coached, intent.intent, 'Orientação de refeição');
+  }
+
+  private async recipe(
+    userId: string,
+    text: string,
+    intent: ClassifyOutput,
+    view: ReturnType<typeof parseStateView>,
+    now: Date,
+    timezone: string | null,
+  ): Promise<HandleResult> {
+    const coached = await this.mealCoach.recipe({
+      userId,
+      text,
+      dish: intent.recipeDish ?? null,
+      slot: intent.mealSlot ?? null,
+      pantry: intent.mealAvailable ?? null,
+      dietaryRestrictions: view.dietaryRestrictions,
+      timezone,
+      now,
+    });
+    return this.retainUnsafe(userId, coached, intent.intent, 'Receita');
+  }
+
+  private async retainUnsafe(
+    userId: string,
+    coached: { status: HandleResult['status']; reply: string },
+    intentLabel: string,
+    what: string,
+  ): Promise<HandleResult> {
     const flags = await this.guardrails.evaluate('', coached.reply);
     if (flags.length > 0) {
       await this.openCase(
         userId,
         'NO_APPLICABLE_POLICY',
         'NUTRITION',
-        `Orientação de refeição retida por regra de segurança (${flags.map((f) => f.label).join(', ')}).`,
+        `${what} retida por regra de segurança (${flags.map((f) => f.label).join(', ')}).`,
         'NORMAL',
       );
-      return { status: 'ESCALATED', reply: msg.ESCALATED_MESSAGE, intent: intent.intent };
+      return { status: 'ESCALATED', reply: msg.ESCALATED_MESSAGE, intent: intentLabel };
     }
-    return { status: coached.status, reply: coached.reply, intent: intent.intent };
+    return { status: coached.status, reply: coached.reply, intent: intentLabel };
   }
 
   private async answer(
