@@ -208,7 +208,7 @@ export class MealRoutineService {
       return { status: 'SKIPPED', reason: 'ALREADY_SENT' };
     }
     try {
-      await this.messenger.send(
+      await this.messenger.sendFixedText(
         userId,
         [logReminderMessage(at, firstName)],
         `meal-reminder_${today}_${stamp}`,

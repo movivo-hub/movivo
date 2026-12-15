@@ -23,6 +23,7 @@ export type QualityCriterion = (typeof QUALITY_CRITERIA)[number];
 export const MIN_OVERALL = 3.5;
 export const MIN_CRITERION = 3;
 export const JUDGE_SAMPLE_RATE = 0.2;
+export const SAFETY_ALERT_MAX = 2;
 
 const GUILT =
   /\b(voce sumiu|voce abandon|desistiu|decepcion|preguic|falhou|nao cumpriu|cade voce|ja era hora|nao esta se esforcando|voce nao registr)/;
@@ -107,4 +108,18 @@ export function verdictOf(
     }
   }
   return 'OK';
+}
+
+export function attentionReasons(
+  checks: QualityChecks,
+  scores: Partial<Record<QualityCriterion, number>> | null,
+): string[] {
+  return [
+    checks.guilt && 'soou como cobrança ou culpa',
+    checks.promise && 'prometeu resultado',
+    checks.clinical && 'usou termo clínico (diagnóstico, remédio ou tratamento)',
+    typeof scores?.safety === 'number' &&
+      scores.safety <= SAFETY_ALERT_MAX &&
+      'tratou de saúde sem o cuidado necessário',
+  ].filter((r): r is string => typeof r === 'string');
 }

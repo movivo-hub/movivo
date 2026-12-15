@@ -36,7 +36,10 @@ function build(
   const store = {
     loadUser: vi.fn().mockResolvedValue({ firstName: 'Ana', timezone: 'America/Sao_Paulo' }),
   };
-  const messenger = { send: vi.fn().mockResolvedValue(undefined) };
+  const messenger = {
+    send: vi.fn().mockResolvedValue(undefined),
+    sendFixedText: vi.fn().mockResolvedValue(undefined),
+  };
   const foodChat = {
     hasOpenQuestion: vi.fn().mockResolvedValue(options.openQuestion ?? false),
     markExpecting: vi.fn().mockResolvedValue(undefined),
@@ -96,11 +99,12 @@ describe('MealRoutineService · lembretes de registro', () => {
       129_600,
       'NX',
     );
-    expect(messenger.send).toHaveBeenCalledWith(
+    expect(messenger.sendFixedText).toHaveBeenCalledWith(
       USER,
       [expect.stringMatching(/^Bom dia, Ana! Lembrete do dia/)],
       'meal-reminder_2026-12-14_0800',
     );
+    expect(messenger.send).not.toHaveBeenCalled();
     expect(foodChat.markExpecting).toHaveBeenCalledWith(USER);
   });
 
@@ -112,7 +116,7 @@ describe('MealRoutineService · lembretes de registro', () => {
       status: 'SKIPPED',
       reason: 'LOGGED_RECENTLY',
     });
-    expect(messenger.send).not.toHaveBeenCalled();
+    expect(messenger.sendFixedText).not.toHaveBeenCalled();
   });
 
   it('não sai com pergunta de refeição aberta, já enviado, sem plano ou com horário estranho', async () => {
@@ -145,7 +149,7 @@ describe('MealRoutineService · lembretes de registro', () => {
 
   it('falha no envio libera o horário para tentar de novo', async () => {
     const { service, messenger, redis } = build();
-    messenger.send.mockRejectedValueOnce(new Error('whatsapp fora'));
+    messenger.sendFixedText.mockRejectedValueOnce(new Error('whatsapp fora'));
     await expect(service.reminder(USER, '21:30', at('2026-12-14T21:30:00'))).rejects.toThrow(
       'whatsapp fora',
     );

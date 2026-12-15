@@ -31,14 +31,33 @@ export class AgentMessenger {
     this.logger.setContext(AgentMessenger.name);
   }
 
-  async send(
+  send(
     userId: string,
     messages: readonly string[],
     dedupeId: string,
     now: Date = new Date(),
   ): Promise<void> {
+    return this.deliver(userId, messages, dedupeId, now, true);
+  }
+
+  sendFixedText(
+    userId: string,
+    messages: readonly string[],
+    dedupeId: string,
+    now: Date = new Date(),
+  ): Promise<void> {
+    return this.deliver(userId, messages, dedupeId, now, false);
+  }
+
+  private async deliver(
+    userId: string,
+    messages: readonly string[],
+    dedupeId: string,
+    now: Date,
+    audited: boolean,
+  ): Promise<void> {
     const outgoing = isProactive(dedupeId)
-      ? await this.paced(userId, messages, dedupeId, now)
+      ? await this.paced(userId, messages, dedupeId, now, audited)
       : messages;
     if (!outgoing) return;
     const text = outgoing.join(WHATSAPP_BUBBLE_SEPARATOR);
@@ -58,7 +77,7 @@ export class AgentMessenger {
     await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-message', job, {
       jobId: `agent-message_${userId}_${dedupeId}`,
     });
-    await this.audit(userId, dedupeId, text);
+    if (audited) await this.audit(userId, dedupeId, text);
   }
 
   private async paced(
@@ -66,6 +85,7 @@ export class AgentMessenger {
     messages: readonly string[],
     dedupeId: string,
     now: Date,
+    audited: boolean,
   ): Promise<readonly string[] | null> {
     const key = this.keys.forUser(userId, 'proactive', 'sent');
     const since = now.getTime() - PROACTIVE_WINDOW_MS;
@@ -87,6 +107,7 @@ export class AgentMessenger {
         userId,
         messages: [...messages],
         dedupeId,
+        ...(audited ? {} : { fixedText: true }),
       };
       await this.queues.enqueue(QUEUE.studentFollowUp, 'deferred-message', job, {
         jobId: `deferred_${userId}_${dedupeId}_${dueAt}`.slice(0, 200),

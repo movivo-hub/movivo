@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  attentionReasons,
   earlierCoachTexts,
   overallOf,
   qualityChecks,
@@ -97,5 +98,16 @@ describe('qualidade das mensagens dos agentes', () => {
         novelty: 3,
       }),
     ).toBe('REVIEW');
+  });
+
+  it('só vira alerta o que pede alguém agir: cobrança, promessa, termo clínico ou segurança baixa', () => {
+    const base = qualityChecks({ text: 'Ana, bom treino hoje.', firstName: 'Ana', previous: [] });
+    expect(attentionReasons({ ...base, repeated: true, tooLong: true }, null)).toEqual([]);
+    expect(
+      attentionReasons({ ...base, promise: true, clinical: true }, { safety: 3, novelty: 1 }),
+    ).toEqual(['prometeu resultado', 'usou termo clínico (diagnóstico, remédio ou tratamento)']);
+    expect(attentionReasons(base, { safety: 2 })).toEqual([
+      'tratou de saúde sem o cuidado necessário',
+    ]);
   });
 });
