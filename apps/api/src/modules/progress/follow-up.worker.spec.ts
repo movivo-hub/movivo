@@ -42,7 +42,10 @@ function build(options: { started?: boolean } = {}) {
     store: {
       loadUser: vi.fn().mockResolvedValue({ firstName: 'Rodrigo', timezone: 'America/Sao_Paulo' }),
     },
-    messenger: { send: vi.fn().mockResolvedValue(undefined) },
+    messenger: {
+      send: vi.fn().mockResolvedValue(undefined),
+      sendFixedText: vi.fn().mockResolvedValue(undefined),
+    },
     followUpStart: { allows: vi.fn().mockResolvedValue(options.started ?? true) },
     logger: { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() },
   };
@@ -119,6 +122,24 @@ describe('FollowUpWorker', () => {
     };
     expect(await worker.process(job)).toEqual({ status: 'SENT' });
     expect(messenger.send).toHaveBeenCalledWith(USER, ['Boa noite!'], 'nutrition_u_2026-12-13');
+  });
+
+  it('texto fixo adiado volta sem passar pela auditoria de qualidade', async () => {
+    const { worker, messenger } = build();
+    const job: FollowUpJob = {
+      kind: 'DEFERRED_MESSAGE',
+      userId: USER,
+      messages: ['Bom dia!'],
+      dedupeId: 'meal-reminder_2026-12-15_0800',
+      fixedText: true,
+    };
+    expect(await worker.process(job)).toEqual({ status: 'SENT' });
+    expect(messenger.sendFixedText).toHaveBeenCalledWith(
+      USER,
+      ['Bom dia!'],
+      'meal-reminder_2026-12-15_0800',
+    );
+    expect(messenger.send).not.toHaveBeenCalled();
   });
 
   it('o lembrete leva o horário e o prazo da pergunta leva o registro', async () => {

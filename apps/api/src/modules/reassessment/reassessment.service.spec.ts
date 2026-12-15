@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { nutritionLastDay } from './cycle-end';
 import { ReassessmentService } from './reassessment.service';
 
 const USER = 'e3f9286c-7372-4f53-8b25-401b2d161c14';
@@ -76,5 +77,51 @@ describe('ReassessmentService.current', () => {
       [],
     ]);
     await expect(service.current(USER)).resolves.toMatchObject({ biologicalSex: null });
+  });
+});
+
+describe('ReassessmentService.openDue', () => {
+  it('o convite da reavaliação é texto fixo e não vai para a auditoria de qualidade', async () => {
+    const startsOn = '2026-11-01';
+    const lastDay = nutritionLastDay(startsOn);
+    const selects: unknown[][] = [[], [{ id: 'plan-1', startsOn }]];
+    const tx = {
+      select: vi.fn(() => {
+        const rows = selects.shift() ?? [];
+        const chain: Record<string, unknown> = {};
+        for (const step of ['from', 'where']) chain[step] = vi.fn(() => chain);
+        chain.then = (resolve: (value: unknown) => unknown) => resolve(rows);
+        return chain;
+      }),
+      insert: vi.fn(() => {
+        const chain: Record<string, unknown> = {};
+        for (const step of ['values', 'onConflictDoNothing']) chain[step] = vi.fn(() => chain);
+        chain.returning = vi.fn().mockResolvedValue([{ id: ID }]);
+        return chain;
+      }),
+    };
+    const messenger = { send: vi.fn(), sendFixedText: vi.fn().mockResolvedValue(undefined) };
+    const service = new ReassessmentService(
+      {
+        runAsUser: vi.fn((_u: string, _r: string, run: (t: unknown) => unknown) => run(tx)),
+      } as never,
+      {} as never,
+      { shortUrl: vi.fn().mockResolvedValue('https://movivo.com.br/r/x') } as never,
+      messenger as never,
+      { loadUser: vi.fn().mockResolvedValue({ firstName: 'Ana' }) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { setContext: vi.fn(), info: vi.fn() } as never,
+    );
+    const result = await service.openDue(USER, 'UTC', new Date(`${lastDay}T15:00:00Z`));
+    expect(result).toEqual({ status: 'OPENED', reassessmentId: ID, cycleEndedOn: lastDay });
+    expect(messenger.sendFixedText).toHaveBeenCalledWith(
+      USER,
+      [expect.stringMatching(/^Oi, Ana!/), expect.stringContaining('https://movivo.com.br/r/x')],
+      `cycle_reassessment_${ID}`,
+    );
+    expect(messenger.send).not.toHaveBeenCalled();
   });
 });

@@ -106,7 +106,7 @@ export class ReassessmentService {
 
     const { firstName } = await this.store.loadUser(userId);
     const link = await this.links.shortUrl(userId, { next: '/reavaliacao' });
-    await this.messenger.send(
+    await this.messenger.sendFixedText(
       userId,
       [
         `${firstName ? `Oi, ${firstName}! ` : 'Oi! '}Hoje fecha mais um ciclo do seu protocolo, e eu queria saber como foi essa fase pra você.`,

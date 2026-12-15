@@ -15,6 +15,7 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { OutreachService } from '../student-state/outreach.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import {
+  attentionReasons,
   earlierCoachTexts,
   overallOf,
   qualityChecks,
@@ -27,6 +28,31 @@ import { qualityReviewTask } from './message-quality-tasks';
 type QualityJob = Extract<FollowUpJob, { kind: 'QUALITY_REVIEW' }>;
 
 const PREVIOUS_MESSAGES = 6;
+const EXCERPT_CHARS = 400;
+const UNKNOWN_FLOW_LABEL = messageFlowName('');
+
+export function attentionSummary(input: {
+  firstName: string | null;
+  flow: string;
+  reasons: readonly string[];
+  issue: string | null;
+  text: string;
+}): string {
+  const who = input.firstName ?? 'O aluno';
+  const label = messageFlowName(input.flow);
+  const what = label === UNKNOWN_FLOW_LABEL ? `uma ${label}` : `uma mensagem de ${label}`;
+  const sent = input.text.split(WHATSAPP_BUBBLE_SEPARATOR).join(' ').replace(/\s+/g, ' ').trim();
+  const excerpt =
+    sent.length > EXCERPT_CHARS ? `${sent.slice(0, EXCERPT_CHARS).trimEnd()}...` : sent;
+  return [
+    `Auditoria de qualidade: ${who} recebeu ${what} que ${input.reasons.join(', ')}.`,
+    input.issue,
+    `Mensagem enviada: "${excerpt}"`,
+    'O que fazer: leia a conversa e, se a mensagem confundiu, preocupou ou pressionou o aluno, mande um esclarecimento. Se estiver tudo certo, encerre o alerta.',
+  ]
+    .filter((part): part is string => typeof part === 'string' && part.length > 0)
+    .join(' ');
+}
 
 @Injectable()
 export class MessageQualityService {
@@ -108,21 +134,14 @@ export class MessageQualityService {
         .onConflictDoNothing(),
     );
 
-    if (verdict === 'REVIEW') {
-      const reasons = [
-        checks.guilt && 'tom de cobrança',
-        checks.promise && 'promessa de resultado',
-        checks.clinical && 'termo clínico',
-        checks.repeated && 'mensagem repetida',
-        checks.tooLong && 'mensagem longa demais',
-        issue,
-      ].filter((r): r is string => typeof r === 'string');
+    const reasons = attentionReasons(checks, scores);
+    if (reasons.length > 0) {
       await this.db.runAsSystem((tx) =>
         this.pipeline.openCase(tx, {
           userId,
           kind: 'NO_APPLICABLE_POLICY',
           domain: 'GENERAL',
-          summary: `Auditoria de qualidade: mensagem de ${messageFlowName(flow)} merece revisão (${reasons.join('; ') || 'notas baixas'}).`,
+          summary: attentionSummary({ firstName, flow, reasons, issue, text }),
           subject: { source: 'MESSAGE_QUALITY', dedupeId, flow },
           priority: 'NORMAL',
         }),

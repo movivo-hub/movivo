@@ -127,4 +127,31 @@ describe('AgentMessenger', () => {
       expect.objectContaining({ content: 'Como está a dor agora?' }),
     );
   });
+
+  it('texto fixo escrito no código sai sem ir para a auditoria de qualidade', async () => {
+    const { messenger, queues } = makeMessenger();
+    await messenger.sendFixedText(ANA, ['Bom dia!'], 'cycle_reassessment_c1', NOW);
+    const names = queues.enqueue.mock.calls.map((call) => call[1]);
+    expect(names).toEqual(['agent-message']);
+  });
+
+  it('mensagem do agente sai e vai para a auditoria de qualidade', async () => {
+    const { messenger, queues } = makeMessenger();
+    await messenger.send(ANA, ['Bom dia!'], 'cycle_reassessment_c1', NOW);
+    const names = queues.enqueue.mock.calls.map((call) => call[1]);
+    expect(names).toEqual(['agent-message', 'quality-review']);
+  });
+
+  it('texto fixo adiado pelo limite guarda que não passa pela auditoria', async () => {
+    const { messenger, queues } = makeMessenger({
+      sends: [minutesAgo(170), minutesAgo(60), minutesAgo(10)],
+    });
+    await messenger.sendFixedText(ANA, ['Boa noite!'], 'meal-reminder_2026-12-13_1900', NOW);
+    expect(queues.enqueue).toHaveBeenCalledWith(
+      'student-follow-up',
+      'deferred-message',
+      expect.objectContaining({ kind: 'DEFERRED_MESSAGE', fixedText: true }),
+      expect.anything(),
+    );
+  });
 });

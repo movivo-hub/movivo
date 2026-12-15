@@ -119,7 +119,11 @@ export class FollowUpWorker implements OnModuleInit {
       case 'QUALITY_REVIEW':
         return this.quality.review(data);
       case 'DEFERRED_MESSAGE':
-        await this.messenger.send(data.userId, data.messages, data.dedupeId);
+        if (data.fixedText) {
+          await this.messenger.sendFixedText(data.userId, data.messages, data.dedupeId);
+        } else {
+          await this.messenger.send(data.userId, data.messages, data.dedupeId);
+        }
         return { status: 'SENT' };
     }
     const scope = followUpScopeOf(data);
