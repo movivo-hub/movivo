@@ -22,29 +22,17 @@ export function macroLines(totals: DayTotals): string {
   ].join('\n');
 }
 
-const capitalizeLabel = (text: string) => text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice(1);
-
 const namesOf = (labels: readonly string[]) =>
   labels.length <= 1
     ? (labels[0] ?? '')
     : `${labels.slice(0, -1).join(', ')} e ${labels.at(-1) as string}`;
 
-export function tableNotes(input: {
-  estimatedLabels: readonly string[];
-  unmatchedLabels: readonly string[];
-}): string[] {
-  const notes: string[] = [];
-  if (input.estimatedLabels.length > 0) {
-    notes.push(
-      `${capitalizeLabel(namesOf(input.estimatedLabels))} não ${input.estimatedLabels.length > 1 ? 'estão' : 'está'} na tabela de referência, então usei uma estimativa da composição média.`,
-    );
-  }
-  if (input.unmatchedLabels.length > 0) {
-    notes.push(
-      `Não consegui calcular ${namesOf(input.unmatchedLabels)}: ${input.unmatchedLabels.length > 1 ? 'esses itens ficaram' : 'esse item ficou'} fora dos números. Se puder, me diga de outro jeito (o tipo ou a marca) que eu acerto.`,
-    );
-  }
-  return notes;
+export function unmatchedNotes(unmatchedLabels: readonly string[]): string[] {
+  return unmatchedLabels.length > 0
+    ? [
+        `Não consegui calcular ${namesOf(unmatchedLabels)}: ${unmatchedLabels.length > 1 ? 'esses itens ficaram' : 'esse item ficou'} fora dos números. Se puder, me diga de outro jeito (o tipo ou a marca) que eu acerto.`,
+      ]
+    : [];
 }
 
 function todayLine(day: {
@@ -67,7 +55,6 @@ export function foodLogMessage(input: {
   day: { totals: DayTotals; targetKcal: number | null; targetProteinG: number | null };
   comment: string | null;
   portionsEstimated: boolean;
-  estimatedLabels?: readonly string[];
   unmatchedLabels?: readonly string[];
   otherDay?: boolean;
   withDay?: boolean;
@@ -78,10 +65,7 @@ export function foodLogMessage(input: {
   ];
   if (!input.otherDay && input.withDay !== false) blocks.push(todayLine(day));
   if (comment) blocks.push(comment);
-  const notes = tableNotes({
-    estimatedLabels: input.estimatedLabels ?? [],
-    unmatchedLabels: input.unmatchedLabels ?? [],
-  });
+  const notes = unmatchedNotes(input.unmatchedLabels ?? []);
   if (input.portionsEstimated) {
     notes.push('As porções são estimadas pela foto: se algo não bate, me diga que eu corrijo.');
   }
@@ -93,11 +77,10 @@ export function foodQueryMessage(input: {
   items: readonly ListedItem[];
   totals: DayTotals;
   portionsEstimated: boolean;
-  estimatedLabels: readonly string[];
   unmatchedLabels: readonly string[];
 }): string {
   const blocks = [`Pelos meus cálculos:\n${listOf(input.items)}\n\n${macroLines(input.totals)}`];
-  const notes = tableNotes(input);
+  const notes = unmatchedNotes(input.unmatchedLabels);
   if (input.portionsEstimated) notes.push('As porções são uma estimativa pela foto.');
   if (notes.length > 0) blocks.push(notes.join(' '));
   blocks.push(
@@ -168,7 +151,7 @@ export function mealQuestionMessage(
   const options = choices.map((slot, index) => `${index + 1}. ${MEAL_SLOT_LABELS[slot]}`);
   return [
     `Anotei: ${namesOf(labels)}.\nQual refeição é essa?\n${options.join('\n')}`,
-    'Me responde com o número ou o nome da refeição.',
+    'Me responde com o número ou o nome da refeição. Se foi junto de uma refeição que você já registrou, como a sobremesa do almoço, é só me dizer qual.',
   ].join(WHATSAPP_BUBBLE_SEPARATOR);
 }
 

@@ -59,11 +59,19 @@ const plain = (text: string) =>
 
 const SNACKS: ReadonlySet<MealSlot> = new Set(['MORNING_SNACK', 'AFTERNOON_SNACK']);
 
+function mealItBelongsTo(t: string): MealSlot | null {
+  const part = /\b(?:sobremesa|junto|parte) (?:d[oa]|com [oa]|n[oa]) (.+)$/.exec(t);
+  return part ? (mealSlotsInText(part[1]?.split(' ').slice(0, 4).join(' '))[0] ?? null) : null;
+}
+
 export function mealChoiceFrom(text: string, choices: readonly MealSlot[]): MealSlot | null {
   const t = plain(text);
   const number = /^(?:(?:opcao|numero|a|o) )?(\d)$/.exec(t);
   if (number) return choices[Number(number[1]) - 1] ?? null;
-  if (t.split(' ').length > 5) return null;
+  const words = t.split(' ').length;
+  const belongs = words <= 10 ? mealItBelongsTo(t) : null;
+  if (belongs) return belongs;
+  if (words > 5 || /\bnao\b/.test(t)) return null;
   const snacks = choices.filter((slot) => SNACKS.has(slot));
   if (/^(?:(?:o|um|foi|era) )?lanche$/.test(t) && snacks.length === 1) return snacks[0] as MealSlot;
   return mealSlotFromText(t);

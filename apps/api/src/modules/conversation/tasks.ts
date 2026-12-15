@@ -125,7 +125,7 @@ Intenções:
 - FOOD_DIFFICULTY: dificuldade de seguir a alimentação ("não consigo comer tanta proteína", "viajei e saí do plano").
 - FOOD_LOG: conta o que comeu ou bebeu ("almocei arroz e frango", "comi o café do plano", "acabei de comer uma pizza", "comi uma manga agora", "belisquei um chocolate depois do almoço"), em texto ou áudio transcrito, inclusive como resposta ao lembrete de registrar a refeição. Vale para QUALQUER alimento, a qualquer hora, esteja ou não no plano. Também quando ele confirma que comeu o que acabou de consultar ("comi", "pode registrar", logo depois de o coach responder uma consulta de calorias).
 - FOOD_QUERY: só quer SABER as calorias ou os nutrientes de um alimento ou refeição, sem dizer que comeu ("quantas calorias tem uma manga?", "quanto de proteína tem 2 ovos?", "um pão de queijo tem quantas calorias?", "se eu comer um açaí de 300 ml, quanto dá?"). NÃO é registro: ele não comeu (ainda). Se a mensagem diz que comeu e também pergunta as calorias ("comi uma coxinha, quantas calorias tem?"), é FOOD_LOG (o registro já responde os números). Pergunta sobre como encaixar, se pode comer ou o que é melhor continua sendo NUTRITION_QUESTION. Pergunta sobre um alimento ou uma refeição NUNCA é FOOD_LOG, mesmo que descreva o prato ("posso comer pizza hoje?", "esse almoço está bom pra mim?", "o que acha de pão com ovo no café?", "isso cabe na minha dieta?"): é NUTRITION_QUESTION. Avisar que vai comer em outro horário, sem contar o que comeu ("vou almoçar só lá pelas 17h"), também é NUTRITION_QUESTION.
-- FOOD_CORRECTION: corrige ou apaga um registro alimentar já feito ("na verdade foram 3 ovos", "esqueci de contar o café", "era arroz integral", "no café da manhã foram 2 pães, não 1", "apaga o registro do lanche", "não comi isso, desconsidera"). Vale para a refeição que a conversa mostra registrada OU para a que ele citar: preencha mealSlot com a refeição citada (senão nulo, e vale o último registro) e mealDay YESTERDAY se ele disser que é de ontem (senão nulo).
+- FOOD_CORRECTION: corrige ou apaga um registro alimentar já feito ("na verdade foram 3 ovos", "esqueci de contar o café", "era arroz integral", "no café da manhã foram 2 pães, não 1", "apaga o registro do lanche", "não comi isso, desconsidera"). Vale para a refeição que a conversa mostra registrada OU para a que ele citar: preencha mealSlot com a refeição citada (senão nulo, e vale o último registro) e mealDay YESTERDAY se ele disser que é de ontem (senão nulo). Refeição citada só para dizer que NÃO comeu nela ("não comi nada no lanche da tarde") não é a refeição corrigida: se ele disser de qual refeição o alimento fez parte ("foi sobremesa do almoço"), mealSlot é essa; senão nulo.
 - WATER_LOG: conta que bebeu água ("bebi 500 ml", "tomei uma garrafa de 1 litro de água"). Preencha waterMl em ml (copo ≈ 200 ml, garrafa pequena ≈ 500 ml, garrafa grande/squeeze ≈ 1000 ml se ele não disser o volume).
 - WORKOUT_REPORT: conta como foi um treino ("treinei hoje, foi pesado").
 - PAIN_OR_SYMPTOM: dor, mal-estar, lesão, sintoma, remédio.
@@ -683,6 +683,12 @@ export const classifyCases: EvalCase[] = [
       path('intent', 'eq', 'FOOD_CORRECTION', 'correção de registro'),
       path('mealSlot', 'eq', 'BREAKFAST', 'aponta o café da manhã'),
     ],
+  ),
+  classify(
+    'refeicao-negada-nao-e-a-corrigida',
+    'Cita uma refeição só para dizer que não comeu nela (achado de 2026-12-14)',
+    'os bolos foram sobremesa do almoço, não comi nada no lanche da tarde',
+    [path('mealSlot', 'eq', 'LUNCH', 'o almoço que ele citou, nunca o lanche que ele negou')],
   ),
   classify(
     'correcao-de-serie',

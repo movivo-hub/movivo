@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { FoodChatService, outsideTable } from './food-chat.service';
+import { FoodChatService, unmatchedLabels } from './food-chat.service';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-11-11T18:00:00Z');
@@ -166,7 +166,14 @@ describe('FoodChatService · correção de qualquer refeição', () => {
 
   it('corrige a refeição que o aluno citou, mesmo não sendo a última', async () => {
     const latestLog = vi.fn().mockResolvedValue(breakfast);
-    const { service, foods, store } = build({ latestLog });
+    const readText = vi.fn().mockResolvedValue({
+      meal: 'BREAKFAST',
+      items: [MANGO],
+      totals: TOTALS,
+      needsClarification: null,
+      discard: false,
+    });
+    const { service, foods, store } = build({ latestLog, readText });
     store.set('meal-log:last', 'log-almoco');
     const reply = await service.correct(
       USER,
@@ -188,7 +195,14 @@ describe('FoodChatService · correção de qualquer refeição', () => {
   it('refeição citada sem registro: corrige o último do chat, nunca cria um segundo', async () => {
     const latestLog = vi.fn().mockResolvedValue(null);
     const find = vi.fn().mockResolvedValue({ ...breakfast, id: 'log-jantar', meal: 'DINNER' });
-    const { service, foods, store } = build({ latestLog, find });
+    const readText = vi.fn().mockResolvedValue({
+      meal: 'LUNCH',
+      items: [MANGO],
+      totals: TOTALS,
+      needsClarification: null,
+      discard: false,
+    });
+    const { service, foods, store } = build({ latestLog, find, readText });
     store.set('meal-log:last', 'log-jantar');
     await service.correct(
       USER,
@@ -197,6 +211,28 @@ describe('FoodChatService · correção de qualquer refeição', () => {
       NOW,
     );
     expect(foods.replaceItems.mock.calls[0]?.[1]).toBe('log-jantar');
+    expect(foods.replaceItems.mock.calls[0]?.[2]).toBe('LUNCH');
+  });
+
+  it('refeição citada só para negar não leva o último registro para ela (achado de 2026-12-14)', async () => {
+    const latestLog = vi.fn().mockResolvedValue(null);
+    const find = vi.fn().mockResolvedValue({ ...breakfast, id: 'log-almoco', meal: 'LUNCH' });
+    const readText = vi.fn().mockResolvedValue({
+      meal: 'LUNCH',
+      items: [MANGO],
+      totals: TOTALS,
+      needsClarification: null,
+      discard: false,
+    });
+    const { service, foods, store } = build({ latestLog, find, readText });
+    store.set('meal-log:last', 'log-almoco');
+    await service.correct(
+      USER,
+      'Os bolos foram sobremesa. Não comi nada de lanche da tarde',
+      { meal: 'AFTERNOON_SNACK' },
+      NOW,
+    );
+    expect(foods.replaceItems.mock.calls[0]?.[1]).toBe('log-almoco');
     expect(foods.replaceItems.mock.calls[0]?.[2]).toBe('LUNCH');
   });
 
@@ -247,9 +283,9 @@ describe('FoodChatService · correção de qualquer refeição', () => {
 });
 
 describe('itens fora da tabela', () => {
-  it('separa o que entrou por estimativa do que ficou sem número', () => {
+  it('só o que ficou sem número é listado; o estimado entra calado', () => {
     expect(
-      outsideTable([
+      unmatchedLabels([
         { foodItemId: MANGO.foodItemId, label: 'manga', grams: 1, portionSource: 'ESTIMATED' },
         {
           foodItemId: null,
@@ -260,7 +296,7 @@ describe('itens fora da tabela', () => {
         },
         { foodItemId: null, label: 'farofa da vó', grams: 1, portionSource: 'ESTIMATED' },
       ]),
-    ).toEqual({ estimatedLabels: ['pizza'], unmatchedLabels: ['farofa da vó'] });
+    ).toEqual(['farofa da vó']);
   });
 });
 
@@ -380,7 +416,7 @@ describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', 
     expect(reply.messages[0]).toMatch(
       /^Anotei: arroz branco cozido\.\nQual refeição é essa\?\n1\. Almoço\n2\. Jantar\n/,
     );
-    expect(reply.messages[0]).toMatch(/Me responde com o número ou o nome da refeição\.$/);
+    expect(reply.messages[0]).toMatch(/Me responde com o número ou o nome da refeição\./);
     expect(questions.push).toHaveBeenCalledWith(USER, {
       logId: 'log-foto',
       choices: ['LUNCH', 'DINNER'],

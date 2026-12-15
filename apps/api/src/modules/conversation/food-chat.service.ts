@@ -86,16 +86,10 @@ const planForPrompt = (plan: NutritionPlanStructure | null) =>
 const asLogItems = (items: readonly FoodDraftItem[]): FoodLogItem[] =>
   items.map(({ matchedName: _matched, ...rest }) => rest);
 
-export function outsideTable(items: readonly FoodLogItem[]): {
-  estimatedLabels: string[];
-  unmatchedLabels: string[];
-} {
-  return {
-    estimatedLabels: items.filter((item) => item.estimatedPer100g).map((item) => item.label),
-    unmatchedLabels: items
-      .filter((item) => item.foodItemId === null && !item.estimatedPer100g)
-      .map((item) => item.label),
-  };
+export function unmatchedLabels(items: readonly FoodLogItem[]): string[] {
+  return items
+    .filter((item) => item.foodItemId === null && !item.estimatedPer100g)
+    .map((item) => item.label);
 }
 
 @Injectable()
@@ -359,7 +353,7 @@ export class FoodChatService {
       };
     }
     const items = asLogItems(reading.items);
-    const fixedMeal = target.meal ?? reading.meal ?? previous.meal;
+    const fixedMeal = reading.meal ?? previous.meal;
     await this.foods.replaceItems(userId, previous.id, fixedMeal, items);
     await this.redis.set(this.lastKey(userId), previous.id, 'EX', LAST_LOG_TTL_SECONDS);
     return this.reply(userId, previous.id, fixedMeal, items, 'TEXT', now, {
@@ -395,7 +389,7 @@ export class FoodChatService {
           items,
           totals: reading.totals,
           portionsEstimated: fromPhoto,
-          ...outsideTable(items),
+          unmatchedLabels: unmatchedLabels(items),
         }),
       ],
     };
@@ -543,12 +537,7 @@ export class FoodChatService {
     const loggedSlots = new Set(confirmed.map((log) => log.meal));
     const remaining =
       plan && !otherDay ? trackedSlots(plan).filter((slot) => !loggedSlots.has(slot)) : [];
-    const outside = outsideTable(items);
-    if (outside.estimatedLabels.length > 0) {
-      const noteKey = this.keys.forUser(userId, 'food', 'table-note', day.date);
-      const first = (await this.redis.set(noteKey, '1', 'EX', 36 * 3600, 'NX')) !== null;
-      if (!first) outside.estimatedLabels = [];
-    }
+    const unmatched = unmatchedLabels(items);
     const allergenHit = await this.allergenIn(userId, items, now);
 
     const comment = options.brief
@@ -579,7 +568,7 @@ export class FoodChatService {
               }
             : null,
           remainingMeals: remaining.map((slot) => MEAL_SLOT_LABELS[slot]),
-          unmatchedItems: outside.unmatchedLabels.length,
+          unmatchedItems: unmatched.length,
           source,
         });
     const text = foodLogMessage({
@@ -598,7 +587,7 @@ export class FoodChatService {
       },
       comment,
       portionsEstimated: source === 'PHOTO',
-      ...outside,
+      unmatchedLabels: unmatched,
       otherDay,
       withDay: options.brief !== true,
     });
