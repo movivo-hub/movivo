@@ -11,6 +11,7 @@ import {
 } from '../../../core/database/tenant-database.service';
 import { DomainEventRecorder } from '../../domain-events/domain-event-recorder';
 import { OutboxRelay } from '../../domain-events/outbox-relay';
+import { isMoreSevere } from './sentinel-rules';
 
 export type SignalSource = 'RULE' | 'DETECTOR' | 'STAFF';
 
@@ -72,13 +73,18 @@ export class SafetyService {
     source: SignalSource,
   ): Promise<string[]> {
     const active = await tx
-      .select({ kind: safetyEvents.kind })
+      .select({ kind: safetyEvents.kind, severity: safetyEvents.severity })
       .from(safetyEvents)
       .where(and(eq(safetyEvents.userId, userId), eq(safetyEvents.status, 'ACTIVE')));
-    const activeKinds = new Set(active.map((row) => row.kind));
+    const known = (signal: SafetySignal) =>
+      active.some(
+        (row) =>
+          row.kind === signal.kind &&
+          !isMoreSevere(signal.severity, row.severity as SafetySeverity),
+      );
     const created: string[] = [];
     for (const signal of signals) {
-      if (activeKinds.has(signal.kind)) continue;
+      if (known(signal)) continue;
       const [row] = await tx
         .insert(safetyEvents)
         .values({
@@ -92,7 +98,7 @@ export class SafetyService {
         .returning({ id: safetyEvents.id });
       if (!row) throw new Error('falha ao gravar sinal de segurança');
       created.push(row.id);
-      activeKinds.add(signal.kind);
+      active.push({ kind: signal.kind, severity: signal.severity });
       await this.events.record(tx, {
         userId,
         type: 'SafetySignalRaised',

@@ -54,6 +54,24 @@ describe('sentinela de segurança', () => {
     expect(ruleFor('PERSISTENT_PAIN', null).severity).toBe('ATTENTION');
   });
 
+  it('sinais alimentares e de sofrimento nunca ficam abaixo de urgente', () => {
+    const lowered = (scope: 'NUTRITION' | 'ALL') => ({ severity: 'ATTENTION' as const, scope });
+    const published = {
+      ...params,
+      bySignal: {
+        EATING_DISORDER_SIGNS: lowered('NUTRITION'),
+        MENTAL_DISTRESS: lowered('ALL'),
+        MEDICATION_CHANGE: lowered('ALL'),
+      },
+    };
+    expect(ruleFor('EATING_DISORDER_SIGNS', published)).toEqual({
+      severity: 'URGENT',
+      scope: 'NUTRITION',
+    });
+    expect(ruleFor('MENTAL_DISTRESS', published).severity).toBe('URGENT');
+    expect(ruleFor('MEDICATION_CHANGE', published).severity).toBe('ATTENTION');
+  });
+
   it('um sinal por tipo, ficando o mais grave', () => {
     const merged = dedupeByKind([
       { ...signalOf('OTHER', 'a', null), severity: 'ATTENTION' },
