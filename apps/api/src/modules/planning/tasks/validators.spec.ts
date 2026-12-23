@@ -2096,7 +2096,7 @@ describe('nutrition.build_plan', () => {
     ).join(' | ');
     expect(found).toContain('VEGETARIAN');
     expect(found).toContain('LACTOSE_FREE');
-    expect(found).toContain('alergia/intolerância');
+    expect(found).toContain('alergia ou intolerância registrada (amendoim)');
   });
 
   it('"leite vegetal" não conta como contrário à lactose', async () => {

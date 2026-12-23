@@ -13,6 +13,7 @@ import {
 } from '@movivo/shared';
 
 import { fold } from '../tasks/common';
+import { allergenInName } from './allergens';
 import { FORBIDDEN_FOODS, mentions } from './food-rules';
 import { fitPortions } from './portion-fit';
 
@@ -315,6 +316,7 @@ export function selectFoodCandidates(
   const disliked = tokensOf(filter.dislikedFoods);
   const liked = tokensOf(filter.likedFoods);
   const forbidden = filter.dietaryRestrictions.flatMap((r) => FORBIDDEN_FOODS[r] ?? []);
+  const hasAllergen = allergenInName(filter.allergenTerms);
   const scored: Array<{ food: FoodCandidate; score: number; category: string }> = [];
   for (const row of rows) {
     if (EXCLUDED_CATEGORIES.has(row.category)) continue;
@@ -328,7 +330,7 @@ export function selectFoodCandidates(
       continue;
     }
     if (RAW_TUBER.test(name)) continue;
-    if (filter.allergenTerms.some((term) => name.includes(term))) continue;
+    if (hasAllergen(row.name)) continue;
     if (forbidden.some((term) => mentions(row.name, term))) continue;
     if (disliked.some((token) => name.includes(token))) continue;
     if (row.per100g.energyKcal <= 0) continue;
