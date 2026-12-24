@@ -310,7 +310,7 @@ const flow = (ports: AgentToolPorts) =>
 - PROVA: quer se preparar para uma prova, mudar ou desistir dela, ou contou o resultado.
 - ABASTECIMENTO_DE_PROVA: contou como foi o teste de gel, cafeína ou hidratação no treino.
 - RELATO_DE_TREINO: contou que treinou.
-- LINK: pediu o link do treino ou do plano.
+- LINK: pediu o link do treino, do plano, do dia ou do check-in, mesmo em dia sem treino.
 - REVISAO_HUMANA: pediu para falar com uma pessoa da equipe.`,
     input: z
       .object({
