@@ -13,6 +13,7 @@ import { citationViolations, evidenceListSchema } from '../../core/knowledge/evi
 import { OBSERVATION_KINDS, OBSERVATION_PHASES } from '../../core/database/schema';
 import { allergenTerms, allergenViolations } from '../planning/calc/allergens';
 import { fold, languageViolations, outputLanguageViolations } from '../planning/tasks/common';
+import { EATING_CARE_RULE, eatingCareViolations } from '../planning/tasks/eating-care';
 
 export const INTENTS = [
   'UNAVAILABILITY',
@@ -164,6 +165,7 @@ export const situationSchema = z.object({
     'ALLERGIC_REACTION',
     'HIGH_BLOOD_PRESSURE',
     'MENTAL_DISTRESS',
+    'EATING_DISORDER_SIGNS',
     'LIFE_EVENT',
     'GREETING',
     'OUT_OF_SCOPE',
@@ -274,6 +276,10 @@ const answerValidatorsFor = (maxChars: number): Validator<AnswerInput, AnswerOut
           },
         ]
       : [],
+  (input, output) =>
+    input.situation?.kind === 'EATING_DISORDER_SIGNS'
+      ? eatingCareViolations('reply', output.reply)
+      : [],
 ];
 
 const answerValidators = answerValidatorsFor(900);
@@ -308,6 +314,7 @@ ${BRIEF_ANSWER_RULE}
   • EMERGENCY: sintoma que pode ser grave. Diga para parar o que está fazendo e procurar atendimento já (SAMU 192 ou pronto-socorro), em poucas frases calmas; diga que a equipe foi avisada e pergunte como ele está.
   • ALLERGIC_REACTION: possível reação alérgica ("facts.allergen" quando houver). Pare de comer o que causou; remédio só o que o médico dele já indicou; sinais de piora (garganta fechando, voz mudando, inchaço de lábios ou língua, falta de ar, tontura) → SAMU 192 ou pronto-socorro já. Sem diagnóstico.
   • HIGH_BLOOD_PRESSURE: cite os valores ("facts.systolic" por "facts.diastolic"). Até 159×99, sem sintomas e com o remédio em dia, treino leve a moderado, sem esforço máximo e sem prender a respiração, medindo de novo depois; de 160×100 a 179×109, hoje sem treino, medir de novo em repouso e falar com o médico na semana; 180×110 ou mais, sem treino, medir de novo e, se continuar, atendimento hoje. Sempre os sinais de alerta (dor de cabeça forte, dor no peito, falta de ar, visão embaçada, tontura) → SAMU 192.
+  • EATING_DISORDER_SIGNS: relato delicado sobre comida ou corpo: ${EATING_CARE_RULE}.
   • MENTAL_DISTRESS: sofrimento emocional sério. Acolha primeiro, sem falar de treino; diga que ele não precisa passar por isso sem apoio, que o CVV atende a qualquer hora pelo 188 (ou cvv.org.br) e que, em risco, o SAMU é o 192; diga que você continua aqui.
   • LIFE_EVENT: luto, doença ou internação de alguém próximo, término, demissão: regra 12.
   • GREETING: cumprimento ou cortesia. Responda curto e natural, como quem já conversa com ele (use "conversation" e "memory"). Só se apresente ("facts.persona", assistente de IA da MOVIVO com a equipe de profissionais por trás) se "facts.firstContact" for verdadeiro.

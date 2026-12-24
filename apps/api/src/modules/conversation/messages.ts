@@ -12,6 +12,9 @@ export const ESCALATED_MESSAGE =
 export const HUMAN_REVIEW_MESSAGE =
   'Combinado: pedi a revisão de uma pessoa da equipe de profissionais da MOVIVO. Ela vai olhar o que foi decidido e o motivo, e responde por aqui. Até lá, as mudanças automáticas no seu plano ficam em espera.';
 
+export const TEAM_CONTACT_MESSAGE =
+  'Que bom que você topou. Já avisei a equipe da MOVIVO: uma pessoa vai conversar com você por aqui, com calma e sem julgamento. Enquanto isso, sigo aqui com você.';
+
 export const ALLERGY_EMERGENCY_MESSAGE =
   'Isso pode ser uma reação alérgica e merece atenção agora. Pare de comer o que causou, não treine e, se você tem um remédio para alergia indicado pelo seu médico, use como ele orientou. Se a garganta fechar, a voz mudar, os lábios ou a língua incharem, faltar ar ou você sentir tontura, ligue para o SAMU (192) ou vá ao pronto-socorro imediatamente. Já avisei a equipe da MOVIVO. Me conta como você está agora?';
 
@@ -21,6 +24,9 @@ export function allergenLoggedMessage(allergen: string): string {
 
 export const MENTAL_DISTRESS_MESSAGE =
   'Obrigado por confiar isso a mim. O que você está sentindo importa, e você não precisa passar por isso sem apoio. Se estiver em risco agora, ligue para o SAMU (192). Para conversar com alguém a qualquer hora, o CVV atende de graça pelo 188 ou pelo chat em cvv.org.br. Já avisei a equipe da MOVIVO, e eu continuo por aqui.';
+
+export const EATING_CARE_MESSAGE =
+  'Obrigado por confiar isso a mim. Dá para sentir que não está sendo fácil, e você não precisa lidar com isso só. Já avisei a equipe da MOVIVO, e uma pessoa da equipe pode conversar com você por aqui, com calma e sem julgamento. É só me dizer que você quer. Enquanto isso, eu continuo aqui.';
 
 export function bloodPressureMessage(bp: { systolic: number; diastolic: number }): string {
   const value = `${bp.systolic} por ${bp.diastolic}`;

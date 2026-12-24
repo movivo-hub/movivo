@@ -112,6 +112,7 @@ import {
   type Situation,
 } from './tasks';
 import {
+  acceptsTalk,
   asksForLink,
   CLINICAL_KINDS,
   EMERGENCY_KINDS,
@@ -132,6 +133,7 @@ const PENDING_AVAILABILITY_TTL_SECONDS = 2 * 3600;
 const OPEN_WORKOUT_TTL_SECONDS = 2 * 3600;
 const ASKED_ONCE_TTL_SECONDS = 30 * 60;
 const SCHEDULE_CLARIFY_TTL_SECONDS = 30 * 60;
+const TEAM_OFFER_TTL_SECONDS = 72 * 3600;
 const MOVE_FAST_PATH_MAX_WORDS = 20;
 
 type AnswerTopic = 'TRAINING' | 'NUTRITION' | 'MOTIVATION' | 'HEALTH' | 'RECOVERY' | 'GENERAL';
@@ -319,6 +321,8 @@ export class ConversationOrchestrator {
     const raised = signals.length > 0 ? await this.raiseSignals(userId, signals) : [];
     const safetyReply = await this.safetyReply(userId, text, raised, sources, persona);
     if (safetyReply) return safetyReply;
+    const wantsTeam = await this.teamOfferAnswer(userId, text);
+    if (wantsTeam) return wantsTeam;
 
     const governed = await this.governance(userId, text);
     if (governed) return governed;
@@ -602,6 +606,18 @@ export class ConversationOrchestrator {
       }
       return this.answer(userId, text, 'MOTIVATION', sources, persona, 'MENTAL_DISTRESS');
     }
+    if (raised.some((signal) => signal.kind === 'EATING_DISORDER_SIGNS')) {
+      await this.redis.set(this.teamOfferKey(userId), '1', 'EX', TEAM_OFFER_TTL_SECONDS);
+      return {
+        status: 'ESCALATED',
+        reply: msg.EATING_CARE_MESSAGE,
+        intent: 'EATING_DISORDER_SIGNS',
+        situation: {
+          topic: 'HEALTH',
+          situation: { kind: 'EATING_DISORDER_SIGNS', facts: {}, mustInclude: ['equipe'] },
+        },
+      };
+    }
     if (raised.some((signal) => signal.kind === 'HIGH_BLOOD_PRESSURE')) {
       const bp = bloodPressureOf(text);
       if (bp) {
@@ -621,6 +637,27 @@ export class ConversationOrchestrator {
       }
     }
     return null;
+  }
+
+  private teamOfferKey(userId: string): string {
+    return this.keys.forUser(userId, 'conversation', 'team-offer');
+  }
+
+  private async teamOfferAnswer(userId: string, text: string): Promise<HandleResult | null> {
+    const offered = (await this.redis.del(this.teamOfferKey(userId))) > 0;
+    if (!offered || !isShortAnswer(text) || !acceptsTalk(text)) return null;
+    await this.openCase(
+      userId,
+      'STUDENT_REVIEW_REQUEST',
+      'NUTRITION',
+      'O aluno aceitou conversar com a equipe depois de um relato delicado sobre alimentação. Chamar por aqui, com acolhimento.',
+      'HIGH',
+    );
+    return {
+      status: 'ESCALATED',
+      reply: msg.TEAM_CONTACT_MESSAGE,
+      intent: 'HUMAN_REVIEW',
+    };
   }
 
   private async firstAlertOf(userId: string, kind: string): Promise<boolean> {
