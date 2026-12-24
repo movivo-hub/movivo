@@ -56,16 +56,22 @@ export type ScriptDefinition = CronScript | RoutineScript | TerminalScript | Hos
 export const CRON_SCRIPTS: readonly CronScript[] = [
   {
     id: 'training-daily-scan',
+    targetable: true,
     kind: 'CRON',
-    name: 'Fechar treinos vencidos',
+    name: 'Link do dia (check-in e treino)',
     description:
-      'Marca como perdidas as sessões que passaram do dia sem registro, para a adesão e a revisão semanal ficarem certas. Não manda mensagem ao aluno.',
+      'Envia por WhatsApp o link do dia a cada aluno com plano ativo: a página abre o check-in diário em etapas, o cartão do treino e o registro. Também marca como perdidas as sessões que ficaram para trás. A varredura roda a cada minuto e dispara às 04:00 do fuso de cada aluno.',
     queue: QUEUE.trainingDaily,
     schedulerId: 'daily-training-scan',
     cron: '* * * * * (UTC)',
-    schedule: 'A cada minuto',
-    runEffect: 'Fecha agora as sessões vencidas. Nenhum aluno recebe mensagem.',
-    resultLabels: { missed: 'sessões marcadas como perdidas' },
+    schedule: 'Todo dia às 04:00 (fuso de cada aluno)',
+    runEffect:
+      'Fecha agora as sessões vencidas e envia o link de hoje aos alunos elegíveis que ainda não o receberam. Quem já recebeu não recebe de novo.',
+    resultLabels: {
+      eligible: 'elegíveis',
+      sent: 'na fila de envio',
+      missed: 'sessões marcadas como perdidas',
+    },
   },
   {
     id: 'plan-rollover-scan',
