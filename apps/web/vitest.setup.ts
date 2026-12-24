@@ -42,7 +42,11 @@ for (const [property, size] of Object.entries(CHART_SIZE)) {
 globalThis.ResizeObserver ??= class {
   constructor(private readonly callback: ResizeObserverCallback) {}
   observe(target: Element) {
-    this.callback([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    const contentRect = target.getBoundingClientRect();
+    this.callback(
+      [{ target, contentRect } as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
   }
   unobserve() {}
   disconnect() {}
