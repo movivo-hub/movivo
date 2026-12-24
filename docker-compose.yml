@@ -74,7 +74,7 @@ services:
 
   pgbouncer:
     <<: *common
-    image: ${PGBOUNCER_IMAGE:-edoburu/pgbouncer:v1.24.1-p1}
+    image: ${PGBOUNCER_IMAGE:-edoburu/pgbouncer:v1.26.1-p1}
     container_name: movivo-pgbouncer
     depends_on:
       postgres:
