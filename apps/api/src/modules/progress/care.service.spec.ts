@@ -217,6 +217,27 @@ describe('CareService · contato depois de 3 dias sem registro', () => {
     expect(commitments.record).toHaveBeenCalled();
   });
 
+  it('no último degrau, o aviso à equipe tem prioridade alta e texto claro sem rótulo próprio', async () => {
+    const { service, pipeline } = build({
+      workout: at('2026-11-20T19:00'),
+      planStart: '2026-11-01',
+      strategy: 'ABORDAGEM_SEM_ROTULO',
+      outreaches: [
+        {
+          kind: 'SILENCE',
+          level: 3,
+          strategy: 'PERSONAL_TOUCH',
+          respondedAfterHours: null,
+          sentAt: at('2026-12-01T11:00').toISOString(),
+        },
+      ],
+    });
+    expect(await service.daily(USER, NOW)).toMatchObject({ level: 4 });
+    const alert = pipeline.openCase.mock.calls[0]?.[1];
+    expect(alert.priority).toBe('HIGH');
+    expect(alert.summary).toContain('Abordagem dos agentes: contato acolhedor.');
+  });
+
   it('sem texto válido dos agentes, libera o dia e não manda', async () => {
     const { service, runner, outreach, messenger } = build({ workout: at('2026-12-14T19:00') });
     runner.run.mockReset().mockRejectedValue(Object.create(AgentTaskError.prototype));
