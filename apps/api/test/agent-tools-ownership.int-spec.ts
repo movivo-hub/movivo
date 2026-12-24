@@ -144,8 +144,6 @@ beforeAll(async () => {
   app = moduleRef.createNestApplication({ logger: false });
   vi.spyOn(app.get(TrainingDailyScheduler), 'scan').mockResolvedValue({
     status: 'SCANNED',
-    eligible: 0,
-    sent: 0,
     missed: 0,
   });
   await app.init();

@@ -27,12 +27,12 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { CommitmentService } from '../student-state/commitment.service';
+import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { OutreachService } from '../student-state/outreach.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { AgentMessenger } from './agent-messenger';
 import { DayDigestService } from './day-digest.service';
 import {
-  commitmentNudgeTask,
   reengagementMessageTask,
   reengagementPlanTask,
   type ReengagementPlanInput,
@@ -51,7 +51,6 @@ type SignalKind = NonNullable<ReengagementPlanInput['lastSignal']>;
 export type CareResult =
   | { status: 'SKIPPED'; reason: string }
   | { status: 'SILENCE_SENT'; level: SilenceStep['level']; strategy: string }
-  | { status: 'NUDGE_SENT' }
   | { status: 'NOTHING_TO_DO' };
 
 @Injectable()
@@ -67,6 +66,7 @@ export class CareService {
     private readonly outbox: OutboxRelay,
     private readonly outreach: OutreachService,
     private readonly commitments: CommitmentService,
+    private readonly followUpStart: FollowUpStartService,
     private readonly digests: DayDigestService,
     private readonly specialistDaily: SpecialistDailyService,
     private readonly logger: PinoLogger,
@@ -77,8 +77,9 @@ export class CareService {
   async daily(userId: string, now: Date = new Date()): Promise<CareResult> {
     const { firstName, timezone } = await this.store.loadUser(userId);
     const today = todayIn(timezone, now);
+    const startsOn = await this.followUpStart.trainingStartsOn(userId);
     const facts = await this.db.runAsUser(userId, 'USER', (tx) =>
-      this.silenceFacts(tx, userId, today, timezone),
+      this.silenceFacts(tx, userId, today, timezone, startsOn),
     );
     if (!facts) return { status: 'SKIPPED', reason: 'NO_PLAN' };
 
@@ -93,9 +94,6 @@ export class CareService {
     });
     if (level !== null) {
       return this.sendSilence(userId, firstName, today, level, facts, recent, now);
-    }
-    if (facts.daysSilent < stepOf(1).minDays) {
-      return this.nudge(userId, firstName, today, now);
     }
     return { status: 'NOTHING_TO_DO' };
   }
@@ -128,6 +126,7 @@ export class CareService {
               level,
               daysSilent: Math.max(1, Math.min(365, facts.daysSilent)),
               allowedStrategies: [...step.strategies],
+              talkedRecently: facts.talkedRecently,
               lastSignal: facts.lastSignalKind,
               trainedLast14: facts.trainedLast14,
               plannedPerWeek: facts.plannedPerWeek,
@@ -157,7 +156,13 @@ export class CareService {
         messages = (
           await this.runner.run(
             reengagementMessageTask,
-            { firstName, level, daysSilent: facts.daysSilent, plan },
+            {
+              firstName,
+              level,
+              daysSilent: facts.daysSilent,
+              talkedRecently: facts.talkedRecently,
+              plan,
+            },
             { userId, sources, persona: personaOf(sex) },
           )
         ).output.messages;
@@ -184,7 +189,7 @@ export class CareService {
             userId,
             kind: 'NO_APPLICABLE_POLICY',
             domain: 'GENERAL',
-            summary: `Aluno sem nenhum sinal há ${facts.daysSilent} dias (degrau ${level} da escada de silêncio). Abordagem dos agentes: ${AGENT_APPROACH_LABELS[plan.strategy] ?? 'contato acolhedor'}. ${plan.rationale}`,
+            summary: `Aluno sem registrar treino nem refeição há ${facts.daysSilent} dias (degrau ${level} da escada de contato). Abordagem dos agentes: ${AGENT_APPROACH_LABELS[plan.strategy] ?? 'contato acolhedor'}. ${plan.rationale}`,
             subject: { source: 'SILENCE_LADDER', date: today, level: String(level) },
             priority: level >= 4 ? 'HIGH' : 'NORMAL',
           }),
@@ -209,57 +214,6 @@ export class CareService {
     }
   }
 
-  private async nudge(
-    userId: string,
-    firstName: string | null,
-    today: string,
-    now: Date,
-  ): Promise<CareResult> {
-    const [due] = await this.commitments.dueForNudge(userId, today);
-    if (!due) return { status: 'NOTHING_TO_DO' };
-    if (!(await this.outreach.tryAcquireToday(userId, today))) {
-      return { status: 'SKIPPED', reason: 'OTHER_CONTACT_TODAY' };
-    }
-    try {
-      const progress = await this.db.runAsUser(userId, 'USER', (tx) =>
-        this.progressSince(tx, userId, due.createdOn),
-      );
-      const read = await this.state.read(userId, ['identity'], now);
-      const sex = (read.slices.identity as { biologicalSex?: string | null } | undefined)
-        ?.biologicalSex;
-      let messages: string[];
-      try {
-        messages = (
-          await this.runner.run(
-            commitmentNudgeTask,
-            {
-              firstName,
-              commitment: {
-                source: due.source,
-                text: due.text,
-                daysOpen: daysBetween(due.createdOn, today),
-                daysLeft: daysBetween(today, due.dueOn),
-              },
-              progress,
-            },
-            { userId, sources: this.sources(userId, now), persona: personaOf(sex) },
-          )
-        ).output.messages;
-      } catch (error) {
-        if (!(error instanceof AgentTaskError)) throw error;
-        await this.outreach.release(userId, today);
-        return { status: 'SKIPPED', reason: 'NO_VALID_MESSAGE' };
-      }
-      await this.messenger.send(userId, messages, `nudge_${due.id}`);
-      await this.commitments.markNudged(userId, due.id);
-      await this.outreach.record(userId, 'COMMITMENT_NUDGE', { strategy: due.source });
-      return { status: 'NUDGE_SENT' };
-    } catch (error) {
-      await this.outreach.release(userId, today);
-      throw error;
-    }
-  }
-
   async nightly(userId: string, now: Date = new Date()) {
     return this.specialistDaily.handle(userId, { source: 'NIGHTLY' }, now);
   }
@@ -274,6 +228,7 @@ export class CareService {
     userId: string,
     today: string,
     timezone: string,
+    startsOn: string | null,
   ) {
     const [plan] = await tx
       .select({ startsOn: trainingPlans.startsOn, structure: trainingPlans.structure })
@@ -338,9 +293,18 @@ export class CareService {
       .filter((s): s is { kind: SignalKind; at: Date } => s.at !== null)
       .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
 
-    const planStart = new Date(`${plan.startsOn}T12:00:00Z`);
-    const reference = last && last.at > planStart ? last.at : planStart;
-    const referenceDay = todayIn(timezone, reference);
+    const lastRecord = stamps
+      .filter((s) => s.kind === 'MEAL' || s.kind === 'WORKOUT')
+      .reduce<Date | null>((a, { at }) => (at && (!a || at > a) ? at : a), null);
+    const lastMessage = stamps
+      .filter((s) => s.kind === 'MESSAGE')
+      .reduce<Date | null>((a, { at }) => (at && (!a || at > a) ? at : a), null);
+
+    const firstDay = startsOn && startsOn > plan.startsOn ? startsOn : plan.startsOn;
+    const dayAfterRecord = lastRecord ? addDays(todayIn(timezone, lastRecord), 1) : null;
+    const afterRecord = dayAfterRecord !== null && dayAfterRecord > firstDay;
+    const reference = afterRecord && lastRecord ? lastRecord : new Date(`${firstDay}T00:00:00Z`);
+    const firstEmptyDay = afterRecord ? dayAfterRecord : firstDay;
 
     const since = addDays(today, -14);
     const trained = await tx
@@ -372,7 +336,10 @@ export class CareService {
       .limit(1);
 
     return {
-      daysSilent: daysBetween(referenceDay, today),
+      daysSilent: daysBetween(firstEmptyDay, today),
+      talkedRecently:
+        lastMessage !== null &&
+        daysBetween(todayIn(timezone, lastMessage), today) <= stepOf(1).minDays,
       reference,
       lastSignalKind: last?.kind ?? null,
       trainedLast14: Math.min(30, trained.length),
@@ -383,38 +350,6 @@ export class CareService {
       hasNutritionPlan: nutritionDays.length > 0 || lastMeal !== undefined,
       daysWithoutMealLog: lastMeal ? daysBetween(lastMeal.day, today) : null,
       daysSinceWeight: lastWeight ? daysBetween(lastWeight.day, today) : null,
-    };
-  }
-
-  private async progressSince(tx: TenantTransaction, userId: string, since: string) {
-    const sessions = await tx
-      .select({ id: sessionExecutions.id })
-      .from(sessionExecutions)
-      .where(and(eq(sessionExecutions.userId, userId), gte(sessionExecutions.performedOn, since)));
-    const meals = await tx
-      .select({ day: foodLogs.loggedOn })
-      .from(foodLogs)
-      .where(
-        and(
-          eq(foodLogs.userId, userId),
-          eq(foodLogs.confirmed, true),
-          gte(foodLogs.loggedOn, since),
-        ),
-      );
-    const messages = await tx
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.userId, userId),
-          eq(conversations.direction, 'INBOUND'),
-          gte(conversations.createdAt, new Date(`${since}T00:00:00Z`)),
-        ),
-      );
-    return {
-      sessionsDone: Math.min(14, sessions.length),
-      mealDaysLogged: Math.min(14, new Set(meals.map((m) => m.day)).size),
-      studentMessages: Math.min(200, messages.length),
     };
   }
 

@@ -53,7 +53,6 @@ import {
 } from './meal-words';
 import { fold, healthRecords } from '../planning/tasks/common';
 
-export const EXPECTING_LOG_TTL_SECONDS = 3 * 3_600;
 export const MEAL_ANSWER_TIMEOUT_MS = 2 * 3_600_000;
 const LAST_LOG_TTL_SECONDS = 2 * 3_600;
 const JUST_LOGGED_TTL_SECONDS = 45 * 60;
@@ -112,14 +111,6 @@ export class FoodChatService {
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(FoodChatService.name);
-  }
-
-  async markExpecting(userId: string): Promise<void> {
-    await this.redis.set(this.expectingKey(userId), '1', 'EX', EXPECTING_LOG_TTL_SECONDS);
-  }
-
-  async isExpecting(userId: string): Promise<boolean> {
-    return (await this.redis.get(this.expectingKey(userId))) !== null;
   }
 
   async hasOpenQuestion(userId: string): Promise<boolean> {
@@ -517,7 +508,7 @@ export class FoodChatService {
       await this.redis.set(this.lastKey(userId), lastId, 'EX', LAST_LOG_TTL_SECONDS);
       await this.redis.set(this.justLoggedKey(userId), lastId, 'EX', JUST_LOGGED_TTL_SECONDS);
     }
-    await this.redis.del(this.expectingKey(userId), this.queryKey(userId));
+    await this.redis.del(this.queryKey(userId));
     const messages: string[] = [];
     const alerts: string[] = [];
     for (const [index, log] of logs.entries()) {
@@ -675,10 +666,6 @@ export class FoodChatService {
     } catch {
       return null;
     }
-  }
-
-  private expectingKey(userId: string) {
-    return this.keys.forUser(userId, 'meal-log', 'expecting');
   }
 
   private justLoggedKey(userId: string) {

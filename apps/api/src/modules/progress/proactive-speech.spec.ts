@@ -7,21 +7,16 @@ import {
 } from '../planning/tasks/speech-safety';
 import { cycleWrapUpTask } from '../reassessment/reassessment-tasks';
 import { specialistTalkTask } from './daily-specialists-tasks';
-import { loggingGapMessageTask } from './meal-routine-tasks';
-import { missedSessionMessageTask } from './missed-session-tasks';
 import { nutritionTalkTask } from './nutrition-follow-up-tasks';
 import { painGuidanceTask } from './pain-tasks';
-import { commitmentNudgeTask, reengagementMessageTask } from './reengagement-tasks';
+import { reengagementMessageTask } from './reengagement-tasks';
 import { trainingTalkTask } from './training-follow-up-tasks';
 import { NO_REPEAT_RULE, workoutFeedbackTask } from './workout-feedback-tasks';
 
 const PROACTIVE = [
   specialistTalkTask,
-  loggingGapMessageTask,
-  missedSessionMessageTask,
   nutritionTalkTask,
   painGuidanceTask,
-  commitmentNudgeTask,
   reengagementMessageTask,
   trainingTalkTask,
   workoutFeedbackTask,

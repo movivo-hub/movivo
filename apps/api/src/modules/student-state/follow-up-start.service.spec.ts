@@ -31,8 +31,6 @@ describe('FollowUpStartService', () => {
     ];
     const sunday = new Date('2026-12-13T15:00:00Z');
     expect(await build(rows()).allows(USER, 'DAILY', sunday)).toBe(true);
-    expect(await build(rows()).allows(USER, 'TRAINING_DAY', sunday)).toBe(true);
-    expect(await build(rows()).allows(USER, 'MISSED_SESSION', sunday)).toBe(false);
     expect(await build(rows()).allows(USER, 'WEEKLY', sunday)).toBe(false);
     expect(await build(rows()).trainingStartsOn(USER)).toBe('2026-12-13');
   });

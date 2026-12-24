@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, lt, lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 
 import { studentCommitments } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
@@ -11,12 +11,7 @@ import {
   type OpenCommitment,
 } from './commitments';
 
-export const NUDGE_AFTER_DAYS = 3;
 const MAX_OPEN = 3;
-
-export interface NudgeableCommitment extends OpenCommitment {
-  source: CommitmentSource;
-}
 
 @Injectable()
 export class CommitmentService {
@@ -100,41 +95,5 @@ export class CommitmentService {
       }
     });
     return review.length;
-  }
-
-  async dueForNudge(userId: string, today: string): Promise<NudgeableCommitment[]> {
-    const rows = await this.db.runAsUser(userId, 'USER', (tx) =>
-      tx
-        .select()
-        .from(studentCommitments)
-        .where(
-          and(
-            eq(studentCommitments.userId, userId),
-            eq(studentCommitments.status, 'OPEN'),
-            isNull(studentCommitments.nudgedAt),
-            lte(studentCommitments.createdOn, addDays(today, -NUDGE_AFTER_DAYS)),
-          ),
-        )
-        .orderBy(asc(studentCommitments.createdOn))
-        .limit(1),
-    );
-    return rows
-      .filter((r) => r.dueOn >= today)
-      .map((r) => ({
-        id: r.id,
-        source: r.source as CommitmentSource,
-        text: r.text,
-        createdOn: r.createdOn,
-        dueOn: r.dueOn,
-      }));
-  }
-
-  async markNudged(userId: string, id: string): Promise<void> {
-    await this.db.runAsUser(userId, 'USER', (tx) =>
-      tx
-        .update(studentCommitments)
-        .set({ nudgedAt: new Date() })
-        .where(and(eq(studentCommitments.id, id), eq(studentCommitments.userId, userId))),
-    );
   }
 }

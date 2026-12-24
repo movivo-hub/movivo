@@ -44,7 +44,7 @@ const outboundJobIds = (queues: { enqueue: ReturnType<typeof vi.fn> }) =>
 describe('AgentMessenger', () => {
   it('o mesmo fato do dia para dois alunos gera dois jobs distintos (nenhum é descartado como duplicado)', async () => {
     const { messenger, queues } = makeMessenger();
-    const dedupeId = 'meal-reminder_2026-11-11_LUNCH';
+    const dedupeId = 'silence_2026-11-11_LUNCH';
 
     await messenger.send(ANA, ['almoço da Ana'], dedupeId);
     await messenger.send(BRUNO, ['almoço do Bruno'], dedupeId);
@@ -112,7 +112,7 @@ describe('AgentMessenger', () => {
       { direction: 'OUTBOUND', text: 'Como foi o treino?', at: new Date(minutesAgo(5)) },
     ];
     const { messenger, store, queues } = makeMessenger({ turns });
-    await messenger.send(ANA, ['O que atrapalhou?'], 'missed_2026-12-13', NOW);
+    await messenger.send(ANA, ['O que atrapalhou?'], 'silence_1_2026-12-13', NOW);
     expect(store.persistTurn).not.toHaveBeenCalled();
     expect(queues.enqueue).not.toHaveBeenCalled();
   });
@@ -146,7 +146,7 @@ describe('AgentMessenger', () => {
     const { messenger, queues } = makeMessenger({
       sends: [minutesAgo(170), minutesAgo(60), minutesAgo(10)],
     });
-    await messenger.sendFixedText(ANA, ['Boa noite!'], 'meal-reminder_2026-12-13_1900', NOW);
+    await messenger.sendFixedText(ANA, ['Boa noite!'], 'silence_2026-12-13_1900', NOW);
     expect(queues.enqueue).toHaveBeenCalledWith(
       'student-follow-up',
       'deferred-message',

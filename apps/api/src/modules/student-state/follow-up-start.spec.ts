@@ -61,24 +61,20 @@ describe('início do acompanhamento', () => {
     const sunday = '2026-12-13';
     expect(followUpAllowed(delivered, 'DAILY', '2026-12-12')).toBe(false);
     expect(followUpAllowed(delivered, 'DAILY', sunday)).toBe(true);
-    expect(followUpAllowed(delivered, 'MISSED_SESSION', sunday)).toBe(false);
-    expect(followUpAllowed(delivered, 'MISSED_SESSION', '2026-12-14')).toBe(true);
     expect(followUpAllowed(delivered, 'WEEKLY', sunday)).toBe(false);
     expect(followUpAllowed(delivered, 'WEEKLY', '2026-12-20')).toBe(true);
   });
 
-  it('disse que começa na segunda: treino só a partir dela', () => {
+  it('disse que começa na segunda: a leitura semanal só vale a partir dela', () => {
     const facts = { ...delivered, declaredStart: '2026-12-14' };
     expect(followUpAllowed(facts, 'DAILY', '2026-12-13')).toBe(true);
-    expect(followUpAllowed(facts, 'TRAINING_DAY', '2026-12-13')).toBe(false);
-    expect(followUpAllowed(facts, 'TRAINING_DAY', '2026-12-14')).toBe(true);
-    expect(followUpAllowed(facts, 'MISSED_SESSION', '2026-12-14')).toBe(false);
-    expect(followUpAllowed(facts, 'MISSED_SESSION', '2026-12-15')).toBe(true);
+    expect(followUpAllowed(facts, 'WEEKLY', '2026-12-13')).toBe(false);
+    expect(followUpAllowed(facts, 'WEEKLY', '2026-12-20')).toBe(true);
   });
 
   it('sem protocolo entregue não há acompanhamento', () => {
     const none = { deliveredOn: null, declaredStart: null };
-    for (const scope of ['DAILY', 'TRAINING_DAY', 'MISSED_SESSION', 'WEEKLY'] as const) {
+    for (const scope of ['DAILY', 'WEEKLY'] as const) {
       expect(followUpAllowed(none, scope, '2026-12-20')).toBe(false);
     }
   });

@@ -7,7 +7,6 @@ import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import type { WhatsappOutboundJob } from '../jobs/whatsapp-outbound.contract';
 import { ShortLinkService } from '../short-link/short-link.service';
-import { dailyLinkMessage, greetingFor } from './messages';
 import { MAGIC_TTL_MS, TrainingAccessService } from './training-access.service';
 
 const RESEND_WINDOW_SECONDS = 600;
@@ -46,25 +45,6 @@ export class TrainingLinkService {
     const magic = await this.access.createMagicLink(userId, { ...options, path: entry.path });
     const code = await this.shortLinks.create(magic, new Date(Date.now() + MAGIC_TTL_MS));
     return `${this.config.whatsapp.publicSiteUrl}${entry.shortPrefix}/${code}`;
-  }
-
-  async sendDaily(input: {
-    userId: string;
-    firstName: string;
-    titles: readonly string[];
-    date: string;
-    localTime: string;
-  }): Promise<void> {
-    const link = await this.shortUrl(input.userId);
-    const outbound: WhatsappOutboundJob = {
-      userId: input.userId,
-      type: 'TRAINING_LINK',
-      dedupeId: `training-link-${input.date}`,
-      text: dailyLinkMessage(input.firstName, input.titles, link, greetingFor(input.localTime)),
-    };
-    await this.queues.enqueue(QUEUE.whatsappOutbound, 'training-daily-link', outbound, {
-      jobId: `wa-training-link-${input.userId}-${input.date}`,
-    });
   }
 
   async resend(rawToken: string): Promise<'SENT' | 'THROTTLED'> {

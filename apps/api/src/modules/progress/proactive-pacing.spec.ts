@@ -14,7 +14,7 @@ const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_00
 describe('ritmo das mensagens por iniciativa dos agentes', () => {
   it('só os acompanhamentos por iniciativa própria entram na conta', () => {
     expect(isProactive('training_u1_2026-12-13')).toBe(true);
-    expect(isProactive('meal-reminder_2026-12-13_LUNCH')).toBe(true);
+    expect(isProactive('silence_1_2026-12-13')).toBe(true);
     expect(isProactive('pain_exec-1')).toBe(false);
     expect(isProactive('workout_exec-1')).toBe(false);
   });

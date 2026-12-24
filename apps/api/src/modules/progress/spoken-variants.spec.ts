@@ -7,11 +7,9 @@ import { COMMENT_TEXT_OUTPUT, foodLogAckTask } from '../nutrition/food-chat-task
 import { PROPORTIONAL_TEXT_OUTPUT } from '../planning/tasks/speech-safety';
 import { cycleWrapUpTask } from '../reassessment/reassessment-tasks';
 import { specialistTalkTask } from './daily-specialists-tasks';
-import { loggingGapMessageTask } from './meal-routine-tasks';
-import { missedSessionMessageTask } from './missed-session-tasks';
 import { nutritionTalkTask } from './nutrition-follow-up-tasks';
 import { painGuidanceTask } from './pain-tasks';
-import { commitmentNudgeTask, reengagementMessageTask } from './reengagement-tasks';
+import { reengagementMessageTask } from './reengagement-tasks';
 import { trainingTalkTask } from './training-follow-up-tasks';
 import { workoutFeedbackTask } from './workout-feedback-tasks';
 
@@ -30,13 +28,10 @@ const FOOD_ACK_INPUT = {
 
 const bubbleTasks = [
   trainingTalkTask,
-  loggingGapMessageTask,
   nutritionTalkTask,
   workoutFeedbackTask,
   painGuidanceTask,
   reengagementMessageTask,
-  commitmentNudgeTask,
-  missedSessionMessageTask,
   specialistTalkTask,
   cycleWrapUpTask,
 ];

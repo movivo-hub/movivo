@@ -165,7 +165,6 @@ export const IMAGE_KINDS = ['MEAL', 'EXAM', 'WORKOUT_SCREEN', 'BODY', 'OTHER'] a
 
 export const imageKindInputSchema = z.object({
   caption: z.string().trim().max(200).nullable(),
-  expectingMeal: z.boolean(),
 });
 export type ImageKindInput = z.infer<typeof imageKindInputSchema>;
 
@@ -186,7 +185,7 @@ export const imageKindTask = defineAgentTask<ImageKindInput, ImageKindOutput>({
 - BODY: foto do corpo (avaliação física).
 - OTHER: qualquer outra coisa.
 
-"expectingMeal" indica que a MOVIVO acabou de lembrar o aluno de registrar uma refeição: em caso de dúvida entre MEAL e OTHER, prefira MEAL. A legenda ("caption") ajuda, mas o que vale é o que se vê. Não descreva a imagem nem faça análise: só o tipo e a confiança.
+A legenda ("caption") ajuda, mas o que vale é o que se vê. Não descreva a imagem nem faça análise: só o tipo e a confiança.
 
 Para MEAL, preencha "mealIntent" pela legenda ("caption"):
 - LOG: é registro do que comeu ou vai comer agora. Sem legenda, ou legenda que só diz a refeição ou que comeu ("meu almoço", "comi isso", "registra", "jantar de hoje", "comi isso, quantas calorias?").
