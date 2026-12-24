@@ -15,6 +15,7 @@ import {
 } from './answer-variants';
 import {
   answerTask,
+  MILD_PAIN_RULE,
   PRODUCT_CARD,
   SITUATION_GUIDANCE,
   specialistAnswerTasks,
@@ -54,6 +55,15 @@ describe('answerTasksFor', () => {
 
     expect(legacy.GENERAL).toBe(answerTask);
     expect(legacy.NUTRITION).toBe(specialistAnswerTasks.NUTRITION);
+  });
+
+  it('dor leve tem a mesma conduta completa nos dois modos', () => {
+    for (const orientation of ['menos carga ou amplitude', 'carga confortável', 'dia seguinte']) {
+      expect(MILD_PAIN_RULE).toContain(orientation);
+    }
+    for (const mode of ['legacy', 'v2'] as const) {
+      expect(answerTasksFor(mode).RECOVERY.instructions.split(MILD_PAIN_RULE)).toHaveLength(2);
+    }
   });
 
   it('v2 troca o limite de frases pela regra proporcional em todos os especialistas', () => {

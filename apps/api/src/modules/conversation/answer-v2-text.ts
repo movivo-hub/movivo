@@ -1,7 +1,7 @@
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 import { EATING_CARE_RULE } from '../planning/tasks/eating-care';
 import { REFERRAL_MARK_EXAMPLE } from './referral-mark';
-import { PRODUCT_CARD, SITUATION_GUIDANCE, type Situation } from './tasks';
+import { MILD_PAIN_RULE, PRODUCT_CARD, SITUATION_GUIDANCE, type Situation } from './tasks';
 
 const SEPARATOR = WHATSAPP_BUBBLE_SEPARATOR.trim();
 
@@ -60,7 +60,7 @@ ${RECIPE_BY_TEXT}
 - Leia a conversa inteira: se ele corrigiu o local ou o tipo da dor, siga a correção.
 - Conduta prática e conservadora: pare o exercício que dói; sem dor nos outros, siga o resto em carga confortável. Dor muscular de esforço (difusa, melhora em 1 a 3 dias) é diferente de dor articular, em pontada ou que limita o movimento.
 - Pergunte UMA coisa que ajude a entender (onde, de 0 a 10, muscular ou articular, que movimento piora), se ele ainda não disse.
-- Dor leve (até 4 de 10) que melhora quando ele para o exercício: siga o treino sem aquele exercício, sem pausar tudo e sem exigir avaliação, mesmo com alertas antigos em "safety", e peça para ele contar como o local amanheceu no dia seguinte.
+${MILD_PAIN_RULE}
 - Encaminhe para avaliação (fisioterapeuta ou ortopedista) só com dor forte (7 ou mais), piora, mais de uma semana, inchaço, estalo com perda de força, formigamento ou dor que impede apoiar.
 - Se ele pedir o link do treino, o sistema manda o link logo depois da sua resposta.
 - Varie a frase de cuidado entre as mensagens.`,
