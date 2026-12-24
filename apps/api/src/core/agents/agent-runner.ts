@@ -1,39 +1,40 @@
+import { randomUUID } from 'node:crypto';
+
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
-import { z } from 'zod';
 
 import type { PersonaKey } from '@movivo/shared';
 
-import type {
-  GatewayMessage,
-  GatewayRequest,
-  MessagePart,
-  ModelVendor,
-  ReasoningEffort,
-  TierRoute,
+import {
+  type GatewayMessage,
+  type GatewayRequest,
+  type MessagePart,
+  type ModelVendor,
+  type ReasoningEffort,
+  type TierRoute,
+  TierUnavailableError,
 } from '../ai/ai.types';
 import { ModelGateway } from '../ai/model-gateway';
-import type { ScrubUser } from '../ai/pii-scrubber';
-import { withReasoning } from '../ai/reasoning';
-import type { AgentContextSources, MethodologyContext } from './agent-context';
-import {
-  PublishedAgentProfiles,
-  promptVersionWith,
-  type AgentProfileText,
-} from './agent-profile.reader';
+import { scrubStructured } from '../ai/pii-scrubber';
+import { BehaviorFlagsReader } from '../behavior-flags/behavior-flags.reader';
+import { forCorrection, withReasoning } from '../ai/reasoning';
+import { willReason } from '../ai/reasoning-params';
+import type { AgentContextSources, MethodologyContext, StateContext } from './agent-context';
+import { PublishedAgentProfiles, type AgentProfileText } from './agent-profile.reader';
 import { isBlocking, type AgentTask, type Violation } from './agent-task';
-import { CONSTITUTION } from './constitution';
-import { fitLongTexts } from './fit-texts';
+import { TURNS_NOTE, TURNS_PROMPT_SUFFIX, turnsMessages, turnsSlices } from './conversation-turns';
+import { promptContextOf } from './prompt-context';
+import { readTaskOutput } from './task-output';
 
 export interface AgentRunOptions {
   userId: string | null;
-  scrubUser?: ScrubUser;
   sources: AgentContextSources;
   routeOverride?: TierRoute;
   pinnedModel?: PinnedModel;
   images?: readonly Extract<MessagePart, { type: 'image' | 'document' }>[];
   profileOverride?: AgentProfileText;
   persona?: PersonaKey;
+  routeReason?: string;
 }
 
 export interface AgentRunResult<O> {
@@ -57,8 +58,19 @@ export interface PinnedModel {
 
 type Routing = Pick<GatewayRequest, 'routeOverride' | 'routeOverrides'>;
 
-function taskRoute<I, O>(task: AgentTask<I, O>, route: TierRoute): TierRoute {
-  return task.reasoningEffort ? withReasoning(route, task.reasoningEffort) : route;
+export function taskRoute<I, O>(task: AgentTask<I, O>, route: TierRoute): TierRoute {
+  return task.reasoningEffort
+    ? withReasoning(route, task.reasoningEffort, task.reasoningLimits)
+    : route;
+}
+
+function correctionRouting<I, O>(task: AgentTask<I, O>, routing: Routing): Routing {
+  if (!task.reasoningLimits?.capsTimeout) return routing;
+  const { routeOverride, routeOverrides } = routing;
+  return {
+    ...(routeOverride ? { routeOverride: forCorrection(routeOverride) } : {}),
+    ...(routeOverrides ? { routeOverrides: routeOverrides.map(forCorrection) } : {}),
+  };
 }
 
 export class AgentTaskError extends Error {
@@ -73,53 +85,20 @@ export class AgentTaskError extends Error {
   }
 }
 
-export function extractJson(text: string): unknown {
-  const trimmed = text.trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed);
-  const body = fenced?.[1] ?? trimmed;
-  const start = body.search(/[[{]/);
-  if (start < 0) throw new SyntaxError('resposta sem JSON');
-  return JSON.parse(body.slice(start));
-}
-
-const jsonSchemas = new WeakMap<object, Parameters<typeof fitLongTexts>[1]>();
-
-function parseOutput<I, O>(task: AgentTask<I, O>, text: string): unknown {
-  let schema = jsonSchemas.get(task);
-  if (!schema) {
-    schema = z.toJSONSchema(task.output, { unrepresentable: 'any' }) as Parameters<
-      typeof fitLongTexts
-    >[1];
-    jsonSchemas.set(task, schema);
-  }
-  return fitLongTexts(extractJson(text), schema);
-}
-
-function zodViolations(error: z.ZodError): Violation[] {
-  return error.issues.map((issue) => ({
-    path: issue.path.join('.') || '(raiz)',
-    message: issue.message,
-  }));
-}
-
-export function composeSystem(
-  task: AgentTask<unknown, unknown>,
-  methodology: string,
-  profile: string | null = null,
-  persona: string | null = null,
-): string {
-  const schema = JSON.stringify(z.toJSONSchema(task.output, { unrepresentable: 'any' }));
-  return [
-    CONSTITUTION,
-    profile ? `# Ficha do agente\n${profile}` : '',
-    persona ? `# Persona (quem fala com o aluno)\n${persona}` : '',
-    `# Seu papel\n${task.role}`,
-    `# Tarefa\n${task.instructions}`,
-    methodology ? `# Metodologia MOVIVO (publicada)\n${methodology}` : '',
-    `# Schema da resposta (JSON Schema)\n${schema}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+function dataMessage(
+  state: StateContext,
+  input: unknown,
+  images: AgentRunOptions['images'],
+): GatewayMessage {
+  const data = scrubStructured(
+    { ...(state.now ? { agora: state.now } : {}), estadoDoAluno: state.slices, entrada: input },
+    state.identity ?? {},
+  );
+  const dataText = `<dados>\n${JSON.stringify(data)}\n</dados>`;
+  return {
+    role: 'user',
+    content: images?.length ? [{ type: 'text', text: dataText }, ...images] : dataText,
+  };
 }
 
 export function violationRule(violation: Violation): string {
@@ -131,9 +110,43 @@ export function violationRule(violation: Violation): string {
   return `${path}: ${message}`;
 }
 
-function correctionMessage(violations: Violation[]): string {
+const DRAFT_PROMPT_SUFFIX = 'draft';
+const DRAFT_TO_JSON =
+  'Agora converta o rascunho acima para o JSON do schema, completo. Mantenha as decisões, os ids e os números do rascunho. Se alguma regra ou alguma correção pedida depois contrariar o rascunho, a regra e a correção valem mais. Os textos para o aluno você escreve agora, seguindo as regras de texto da tarefa. Responda SOMENTE com o JSON.';
+
+function routingsInOrder(routes: readonly TierRoute[]): Routing[] {
+  const routings: Routing[] = [];
+  for (const route of routes) {
+    const reasoning = routings.at(-1)?.routeOverrides;
+    if (!willReason(route)) routings.push({ routeOverride: route });
+    else if (reasoning) reasoning.push(route);
+    else routings.push({ routeOverrides: [route] });
+  }
+  return routings;
+}
+
+const JSON_CORRECTION = 'Corrija TODOS e devolva o JSON completo outra vez, seguindo o schema.';
+const TEXT_CORRECTION = 'Corrija TODOS e escreva a resposta completa outra vez, no formato pedido.';
+
+function correctionMessage(violations: Violation[], text: boolean): string {
   const list = violations.map((v) => `- ${v.path}: ${v.message}`).join('\n');
-  return `Sua resposta anterior tem problemas que impedem o uso:\n${list}\n\nCorrija TODOS e devolva o JSON completo outra vez, seguindo o schema.`;
+  return `Sua resposta anterior tem problemas que impedem o uso:\n${list}\n\n${text ? TEXT_CORRECTION : JSON_CORRECTION}`;
+}
+
+async function firstAvailable<T>(
+  routings: readonly Routing[],
+  attempt: (routing: Routing) => Promise<T | null>,
+): Promise<{ routing: Routing; result: T | null }> {
+  let unavailable: unknown;
+  for (const routing of routings) {
+    try {
+      return { routing, result: await attempt(routing) };
+    } catch (error) {
+      if (!(error instanceof TierUnavailableError)) throw error;
+      unavailable = error;
+    }
+  }
+  throw unavailable;
 }
 
 @Injectable()
@@ -144,69 +157,92 @@ export class AgentRunner {
     @Inject(PublishedAgentProfiles)
     private readonly profiles: PublishedAgentProfiles | null = null,
     @Optional() @Inject(PinoLogger) private readonly logger: PinoLogger | null = null,
+    @Optional()
+    @Inject(BehaviorFlagsReader)
+    private readonly flags: BehaviorFlagsReader | null = null,
   ) {
     this.logger?.setContext(AgentRunner.name);
   }
 
   async run<I, O>(
-    task: AgentTask<I, O>,
+    requested: AgentTask<I, O>,
     rawInput: I,
     options: AgentRunOptions,
   ): Promise<AgentRunResult<O>> {
+    const task = await this.variantOf(requested);
+    const turns = await this.usesTurns(task);
     const input = task.input.parse(rawInput);
-    const [methodology, state, profile, persona] = await Promise.all([
-      options.sources.methodology(task.methodology),
-      options.sources.state(task.state),
-      options.profileOverride ?? this.profiles?.forTask(task.id) ?? null,
-      options.persona ? (this.profiles?.persona(options.persona) ?? null) : null,
-    ]);
-    const promptVersion = promptVersionWith(task.promptVersion, profile, persona);
-    const system = composeSystem(
-      task as AgentTask<unknown, unknown>,
-      methodology.text,
-      profile?.content ?? null,
-      persona?.content ?? null,
+    const { state, methodology, draftSystem, ...prompt } = await promptContextOf(
+      { ...options, task, slices: turns ? turnsSlices(task.state) : task.state },
+      this.profiles,
     );
-    const dataText = `<dados>\n${JSON.stringify({ estadoDoAluno: state.slices, entrada: input })}\n</dados>`;
-    const messages: GatewayMessage[] = [
-      {
-        role: 'user',
-        content: options.images?.length
-          ? [{ type: 'text', text: dataText }, ...options.images]
-          : dataText,
-      },
-    ];
+    const promptVersion = turns
+      ? `${prompt.promptVersion}.${TURNS_PROMPT_SUFFIX}`
+      : prompt.promptVersion;
+    const system = turns ? `${prompt.system}\n\n${TURNS_NOTE}` : prompt.system;
+    const messages = turns
+      ? turnsMessages(state, input, options.images)
+      : [dataMessage(state, input, options.images)];
 
+    const executionId = randomUUID();
     const modelRunIds: string[] = [];
     let costBrl = 0;
     let violations: Violation[] = [];
     let rejectedOutput: string | null = null;
 
+    const drafting = draftSystem !== null && (await this.draftsFirst());
+    const draftOf = async (routing: Routing): Promise<string | null> => {
+      const route = routing.routeOverride;
+      if (!drafting || !route || willReason(route)) return null;
+      const draft = await this.gateway.complete({
+        tier: task.tier,
+        taskId: task.id,
+        promptVersion: `${promptVersion}.${DRAFT_PROMPT_SUFFIX}`,
+        userId: options.userId,
+        system: draftSystem,
+        messages,
+        json: false,
+        executionId,
+        routeReason: 'rascunho',
+        ...routing,
+      });
+      if (draft.modelRunId) modelRunIds.push(draft.modelRunId);
+      costBrl += draft.costBrl;
+      return draft.truncated ? null : draft.text.trim() || null;
+    };
+
     const attempt = async (routing: Routing): Promise<AgentRunResult<O> | null> => {
-      const conversation = [...messages];
+      const draft = await draftOf(routing);
+      const conversation: GatewayMessage[] = draft
+        ? [
+            ...messages,
+            { role: 'assistant', content: draft },
+            { role: 'user', content: DRAFT_TO_JSON },
+          ]
+        : [...messages];
+      const attemptVersion = draft ? `${promptVersion}.${DRAFT_PROMPT_SUFFIX}` : promptVersion;
+      const routeReason = draft ? 'formato' : options.routeReason;
       let previous: string | null = null;
       for (let round = 0; round <= task.maxCorrectionRounds; round += 1) {
         const result = await this.gateway.complete({
           tier: task.tier,
           taskId: task.id,
-          promptVersion,
+          promptVersion: attemptVersion,
           userId: options.userId,
-          scrubUser: options.scrubUser,
           system,
           messages: conversation,
-          json: true,
-          ...routing,
+          json: !task.textOutput,
+          executionId,
+          ...(routeReason ? { routeReason } : {}),
+          ...(round > 0 ? { correction: true, ...correctionRouting(task, routing) } : routing),
         });
-        modelRunIds.push(result.modelRunId);
+        if (result.modelRunId) modelRunIds.push(result.modelRunId);
         costBrl += result.costBrl;
 
-        const { output, found } = await this.validate(
-          task,
-          input,
-          result.text,
-          state.slices,
-          methodology.parameters ?? {},
-        );
+        const { output, found } = await readTaskOutput(task, input, result.text, {
+          state: state.slices,
+          methodology: methodology.parameters ?? {},
+        });
         violations = found.filter(isBlocking);
         const advisories = found.filter((violation) => !isBlocking(violation));
         if (violations.length > 0) {
@@ -245,14 +281,17 @@ export class AgentRunner {
             stateVersion: state.version,
             methodologyVersions: methodology.versions,
             costBrl,
-            promptVersion,
+            promptVersion: attemptVersion,
             advisories,
           };
         }
         if (result.text === previous) return null;
         previous = result.text;
         conversation.push({ role: 'assistant', content: result.text });
-        conversation.push({ role: 'user', content: correctionMessage(violations) });
+        conversation.push({
+          role: 'user',
+          content: correctionMessage(violations, Boolean(task.textOutput)),
+        });
       }
       return null;
     };
@@ -260,14 +299,19 @@ export class AgentRunner {
     const fixedRoute =
       options.routeOverride ??
       (options.pinnedModel ? await this.pinnedRoute(task.tier, options.pinnedModel) : undefined);
-    const first = await attempt(
-      fixedRoute ? { routeOverride: fixedRoute } : await this.primaryRouting(task),
-    );
-    if (first) return first;
+    const primary: Routing[] = fixedRoute
+      ? [{ routeOverride: fixedRoute }]
+      : await this.primaryRouting(task, drafting);
+    const answered = await firstAvailable(primary, attempt);
+    if (answered.result) return answered.result;
     if (!fixedRoute) {
       const routes = await this.gateway.routesFor(task.tier);
-      const primary = routes[0]?.vendor;
-      for (const fallback of routes.slice(1).filter((route) => route.vendor !== primary)) {
+      const failed = answered.routing.routeOverride;
+      const fallbacks = routes
+        .slice(1)
+        .filter((route) => route.vendor !== routes[0]?.vendor)
+        .filter((route) => route.vendor !== failed?.vendor || route.model !== failed.model);
+      for (const fallback of fallbacks) {
         const next = await attempt({ routeOverride: taskRoute(task, fallback) }).catch(() => null);
         if (next) return next;
       }
@@ -275,10 +319,27 @@ export class AgentRunner {
     throw new AgentTaskError(task.id, violations, modelRunIds, rejectedOutput);
   }
 
-  private async primaryRouting<I, O>(task: AgentTask<I, O>): Promise<Routing> {
-    if (!task.reasoningEffort) return {};
-    const routes = await this.gateway.routesFor(task.tier);
-    return { routeOverrides: routes.map((route) => taskRoute(task, route)) };
+  private async usesTurns<I, O>(task: AgentTask<I, O>): Promise<boolean> {
+    if (task.conversationMode !== 'turns' || !task.state.includes('conversation') || !this.flags) {
+      return false;
+    }
+    return (await this.flags.current()).conversationContext === 'turns';
+  }
+
+  private async variantOf<I, O>(task: AgentTask<I, O>): Promise<AgentTask<I, O>> {
+    if (!task.conversationV2 || !this.flags) return task;
+    const { conversationQuality } = await this.flags.current();
+    return conversationQuality === 'v2' ? task.conversationV2 : task;
+  }
+
+  private async draftsFirst(): Promise<boolean> {
+    return (await this.flags?.current())?.conversationEngine === 'agent';
+  }
+
+  private async primaryRouting<I, O>(task: AgentTask<I, O>, drafting: boolean): Promise<Routing[]> {
+    if (!task.reasoningEffort) return [{}];
+    const routes = (await this.gateway.routesFor(task.tier)).map((route) => taskRoute(task, route));
+    return drafting && routes.length > 0 ? routingsInOrder(routes) : [{ routeOverrides: routes }];
   }
 
   private async pinnedRoute(
@@ -301,29 +362,5 @@ export class AgentRunner {
     throw new Error(
       `modelo fixado ${pinned.vendor}/${pinned.model} não está habilitado no tier ${tier} nem no REASONING`,
     );
-  }
-
-  private async validate<I, O>(
-    task: AgentTask<I, O>,
-    input: I,
-    text: string,
-    state: Record<string, unknown>,
-    methodology: NonNullable<MethodologyContext['parameters']>,
-  ): Promise<{ output?: O; found: Violation[] }> {
-    let raw: unknown;
-    try {
-      raw = parseOutput(task, text);
-    } catch {
-      return { found: [{ path: '(raiz)', message: 'a resposta não é um JSON válido' }] };
-    }
-    const parsed = task.output.safeParse(raw);
-    if (!parsed.success) return { found: zodViolations(parsed.error) };
-    const context = { state, methodology };
-    const output = task.repair ? task.repair(input, parsed.data, context) : parsed.data;
-    const found: Violation[] = [];
-    for (const validator of task.validators) {
-      found.push(...(await validator(input, output, context)));
-    }
-    return { output, found };
   }
 }

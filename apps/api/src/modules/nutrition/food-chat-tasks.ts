@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-import { defineAgentTask, type Validator } from '../../core/agents/agent-task';
+import {
+  advisoryValidator,
+  defineAgentTask,
+  type TextOutput,
+  type Validator,
+} from '../../core/agents/agent-task';
+import { spokenAsText, withConversationV2 } from '../../core/agents/text-output';
+import { chatSafetyViolations } from '../planning/tasks/speech-safety';
 import { languageViolations } from '../planning/tasks/common';
 import { toneViolations } from '../progress/tasks';
 import { numbersIn, unknownNumbers } from './meal-routine';
@@ -58,10 +65,16 @@ export const foodLogAckValidators: Validator<FoodLogAckInput, FoodLogAckOutput>[
     ),
 ];
 
-export const foodLogAckTask = defineAgentTask<FoodLogAckInput, FoodLogAckOutput>({
-  id: 'nutrition.ack_food_log',
-  role: 'Nutricionista da MOVIVO acompanhando o aluno pelo WhatsApp (a persona). Quando ele registra uma refeição você responde como quem está do lado: curto, humano e útil.',
-  instructions: `O aluno acabou de registrar uma refeição e o sistema já mostra a lista e os números. Escreva só a observação que fecha a mensagem.
+export const COMMENT_TEXT_OUTPUT: TextOutput = {
+  format: 'Escreva só a observação para o aluno, em texto corrido, sem JSON e sem nomes de campo.',
+  decode: (text) => ({ comment: text.trim() }),
+};
+
+export const foodLogAckTask = withConversationV2(
+  defineAgentTask<FoodLogAckInput, FoodLogAckOutput>({
+    id: 'nutrition.ack_food_log',
+    role: 'Nutricionista da MOVIVO acompanhando o aluno pelo WhatsApp (a persona). Quando ele registra uma refeição você responde como quem está do lado: curto, humano e útil.',
+    instructions: `O aluno acabou de registrar uma refeição e o sistema já mostra a lista e os números. Escreva só a observação que fecha a mensagem.
 
 Regras:
 1. No máximo 2 frases curtas. Reconheça algo concreto do prato (proteína, fibra, variedade, boa escolha) e, se fizer sentido, UMA orientação prática para o resto do dia, olhando "dayTotals" contra "dayTargets" e "remainingMeals" (ex.: "ainda faltam uns 40 g de proteína; o jantar com frango fecha").
@@ -70,11 +83,17 @@ Regras:
 4. Se foi por foto ("source" PHOTO), lembre que as porções são estimativas e que ele pode corrigir, só se couber naturalmente.
 5. Sem diagnóstico, sem suplemento, sem promessa. Estratégia de restrição energética: nunca estimule pular refeição.
 6. Toda sugestão de alimento respeita "restrictions" (vegano, vegetariano, sem lactose, sem glúten…) e as alergias de "safety": nunca sugira carne, frango, peixe, ovo ou laticínio a quem não come, nem o alimento a que ele é alérgico (achado: aluna vegana ouviu "frango ou ovos no almoço").`,
-  tier: 'FAST',
-  methodology: ['NUTRITION', 'COMMUNICATION'],
-  state: ['memory', 'conversation', 'restrictions', 'safety'],
-  input: foodLogAckInputSchema,
-  output: foodLogAckOutputSchema,
-  validators: foodLogAckValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'FAST',
+    methodology: ['NUTRITION', 'COMMUNICATION'],
+    state: ['memory', 'conversation', 'restrictions', 'safety'],
+    input: foodLogAckInputSchema,
+    output: foodLogAckOutputSchema,
+    validators: foodLogAckValidators,
+    maxCorrectionRounds: 2,
+  }),
+  (task) =>
+    spokenAsText(task, COMMENT_TEXT_OUTPUT, [
+      (_input, output) => chatSafetyViolations(output.comment, 'comment'),
+      ...task.validators.map(advisoryValidator),
+    ]),
+);

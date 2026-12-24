@@ -7,6 +7,7 @@ import {
   PERSONAS,
   personaOf,
   type CoachingProposal,
+  type FixedChatReply,
   type PersonaKey,
   type SafetySignal,
   type SafetySignalKind,
@@ -17,6 +18,7 @@ import {
 import type { AgentContextSources } from '../../core/agents/agent-context';
 import type { StateSlice } from '../../core/agents/agent-task';
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
+import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
 import {
   planSessions,
   scheduledSessions,
@@ -50,7 +52,7 @@ import { SafetyService } from '../coaching/safety/safety.service';
 import { signalOf } from '../coaching/safety/sentinel-rules';
 import { OutboxRelay } from '../domain-events/outbox-relay';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
-import { FoodChatService } from './food-chat.service';
+import { FoodChatService, type FoodChatReply } from './food-chat.service';
 import { MealCoachService } from './meal-coach.service';
 import { RecordUpdateService } from './record-update.service';
 import type { FollowUpJob } from '../jobs/follow-up.contract';
@@ -61,7 +63,14 @@ import { addDays, mondayOf } from '../planning/calc/week-planner';
 import { isIntense } from '../planning/calc/load';
 import { availabilityFromRoutine } from '../reassessment/routine-availability';
 import {
+  askedBefore,
+  proposalAnswerOf,
+  proposalQuestion,
+  type ScheduleProposal,
+} from './schedule-proposal';
+import {
   scheduleRequestTask,
+  scheduleRequestValidators,
   type ScheduleRequestInput,
   type ScheduleRequestOutput,
 } from './schedule-request-task';
@@ -81,6 +90,31 @@ import { ScheduleService } from '../training/schedule.service';
 import { shortenFactor } from '../training/session-adjustment';
 import { TrainingLinkService } from '../training/training-link.service';
 import { windowsFor, DomainCommands } from './domain-commands.service';
+import {
+  ANSWER_HOLD_EVENT,
+  guardrailSummary,
+  holdDomainOf,
+  NEEDS_PROFESSIONAL_SUMMARY,
+  safeReplySummary,
+  technicalSummary,
+  type AnswerHoldCause,
+  type AnswerHoldDomain,
+} from './answer-hold';
+import {
+  SAFE_ANSWER_CONCERN_MAX_CHARS,
+  SAFE_ANSWER_MAX_CONCERNS,
+  safeAnswerTask,
+} from './safe-answer-task';
+import {
+  AGENT_INTENT,
+  agentStatusOf,
+  canRetryWithRoutes,
+  heldSignals,
+  withoutQuestions,
+} from './agent/agent-outcome';
+import { agentTopicsOf, questionsOf } from './agent/agent-topics';
+import { ConversationAgentService } from './agent/conversation-agent.service';
+import { answerTaskFor } from './answer-variants';
 import * as msg from './messages';
 import { bloodPressureOf, emergencySymptomConfirmed, textSignals } from './safety-text-rules';
 import { isFoodQuestion } from './meal-words';
@@ -88,27 +122,43 @@ import {
   asksForSwap,
   declinesSwap,
   reportsDoneSwap,
+  statedScopeOf,
   swapScopeOf,
   type SwapScope,
 } from './swap-scope';
+import { questionTopicOf, type QuestionTopic } from './question-domains';
+import { modelPolicyFor, withPolicy, type Difficulty } from './model-policy';
+import { PENDING_FLOW } from './pending-flows';
 import { withReplyTo } from './reply-context';
 import { isSlotOnlyChange, slotLabel } from './routine-change';
-import { dayLabel, resolveDay, resolveSession, type WeekSession } from './session-move';
+import {
+  dayLabel,
+  nearestFreeDay,
+  resolveDay,
+  resolveSession,
+  saysCannotTrain,
+  type WeekSession,
+} from './session-move';
 import {
   isShortAnswer,
   matchPlanExercise,
+  namedTarget,
   resolveRequestedTarget,
   type PlanExercise,
   type PlanMatch,
 } from './swap-resolution';
-import { KnowledgeRetrievalService } from '../../core/knowledge/knowledge-retrieval.service';
 import {
-  answerTask,
+  KnowledgeRetrievalService,
+  type EvidenceChunk,
+} from '../../core/knowledge/knowledge-retrieval.service';
+import {
   classifyTask,
   riskTask,
-  specialistAnswerTasks,
+  SITUATION_GUIDANCE,
+  situationViolations,
   substituteTask,
   type ClassifyOutput,
+  type LegacySituationKind,
   type Situation,
 } from './tasks';
 import {
@@ -122,8 +172,27 @@ import {
   mentionsUnfinishedWorkout,
   minutesOf,
   PAIN_KINDS,
+  yesOrNo,
 } from './conversation-guards';
 import { ExecutionService } from '../training/execution.service';
+import {
+  FAILED,
+  joinBubbles,
+  multiTopicFacts,
+  needsVoice,
+  planRoute,
+  strongestStatus,
+  substantiveItems,
+  withAskingRecord,
+  type ItemOutcome,
+} from './inbound-route';
+import {
+  classificationOf,
+  primaryItem,
+  routeInboundTask,
+  type RouteItem,
+  type RouteOutput,
+} from './route-task';
 
 const PROCESSED_TTL_SECONDS = 86_400;
 const ALERT_REPEAT_WINDOW_SECONDS = 30 * 60;
@@ -133,17 +202,9 @@ const PENDING_AVAILABILITY_TTL_SECONDS = 2 * 3600;
 const OPEN_WORKOUT_TTL_SECONDS = 2 * 3600;
 const ASKED_ONCE_TTL_SECONDS = 30 * 60;
 const SCHEDULE_CLARIFY_TTL_SECONDS = 30 * 60;
+const SCHEDULE_PROPOSAL_TTL_SECONDS = 30 * 60;
 const TEAM_OFFER_TTL_SECONDS = 72 * 3600;
 const MOVE_FAST_PATH_MAX_WORDS = 20;
-
-type AnswerTopic = 'TRAINING' | 'NUTRITION' | 'MOTIVATION' | 'HEALTH' | 'RECOVERY' | 'GENERAL';
-
-function topicOf(intent: string): AnswerTopic {
-  if (intent === 'TRAINING_QUESTION') return 'TRAINING';
-  if (intent === 'NUTRITION_QUESTION' || intent === 'FOOD_DIFFICULTY') return 'NUTRITION';
-  if (intent === 'HEALTH_QUESTION') return 'HEALTH';
-  return 'MOTIVATION';
-}
 
 export { mealByClock } from './meal-clock';
 const PENDING_SWAP_TTL_SECONDS = 3 * 3600;
@@ -182,12 +243,37 @@ const ALL_SLICES: readonly StateSlice[] = [
   'safety',
 ];
 
+type ScheduleAgenda = Awaited<ReturnType<ConversationOrchestrator['scheduleAgenda']>>;
+
+const MULTI_TOPIC = 'MULTI_TOPIC';
+
+interface Speaker {
+  sources: AgentContextSources;
+  persona: PersonaKey;
+  factsOnly?: boolean;
+  difficulty?: Difficulty;
+  message?: string;
+}
+
+interface RouteContext {
+  userId: string;
+  speaker: Speaker;
+  view: ReturnType<typeof parseStateView>;
+  today: string;
+  weekday: Weekday;
+  now: Date;
+  timezone: string | null;
+  raised: readonly SafetySignal[];
+  searchQueries?: readonly string[];
+}
+
 export interface HandleInput {
   userId: string;
   text: string;
   messageIds: readonly string[];
   correlationId: string;
   replyTo?: string;
+  receivedAt?: number;
   now?: Date;
 }
 
@@ -195,7 +281,13 @@ export interface HandleResult {
   status: 'DUPLICATE' | 'EMERGENCY' | 'EXECUTED' | 'ASKED' | 'ESCALATED' | 'ANSWERED' | 'INFORMED';
   reply: string | null;
   intent?: string;
-  situation?: { topic: AnswerTopic; situation: Situation };
+  situation?: { topic: QuestionTopic; situation: Situation; difficulty?: Difficulty };
+  guarded?: boolean;
+  facts?: Situation['facts'];
+  alert?: string;
+  proposal?: boolean;
+  forwarded?: boolean;
+  source?: FixedChatReply;
 }
 
 function proposalOf(
@@ -213,6 +305,31 @@ function proposalOf(
     expectedOutcome,
   };
 }
+
+function factsOf(intent: string, situation?: Situation): HandleResult {
+  const facts = situation
+    ? { ...situation.facts, situacao: SITUATION_GUIDANCE[situation.kind as LegacySituationKind] }
+    : {};
+  return { status: 'ANSWERED', reply: null, intent, facts };
+}
+
+function foodResult(food: FoodChatReply, intent: string, { factsOnly }: Speaker): HandleResult {
+  const alerts = factsOnly && food.status === 'LOGGED' ? (food.alerts ?? []) : [];
+  const alert = joinBubbles(alerts);
+  return {
+    status: food.status === 'LOGGED' ? 'INFORMED' : 'ASKED',
+    reply: food.messages
+      .filter((message) => !alerts.includes(message))
+      .join(WHATSAPP_BUBBLE_SEPARATOR),
+    intent,
+    ...(alert ? { alert } : {}),
+  };
+}
+
+const FIXED_BY_HOLD: Partial<Record<AnswerHoldCause, FixedChatReply>> = {
+  TECHNICAL: 'FIXED_TECHNICAL',
+  GUARDRAIL: 'FIXED_ESCALATED',
+};
 
 @Injectable()
 export class ConversationOrchestrator {
@@ -241,6 +358,8 @@ export class ConversationOrchestrator {
     private readonly faq: FaqService,
     private readonly forbiddenTopics: ForbiddenTopicsService,
     private readonly guardrails: L1GuardrailService,
+    private readonly flags: BehaviorFlagsReader,
+    private readonly agent: ConversationAgentService,
     private readonly logger: PinoLogger,
     @Optional()
     @Inject(KnowledgeRetrievalService)
@@ -263,12 +382,20 @@ export class ConversationOrchestrator {
       input.userId,
       input.text,
       situation.topic,
-      withReplyTo(this.sources(input.userId, now), input.replyTo),
-      personaOf(identity?.biologicalSex),
+      {
+        sources: withReplyTo(this.sources(input.userId, now), input.replyTo),
+        persona: personaOf(identity?.biologicalSex),
+        difficulty: situation.difficulty,
+      },
       rest.intent ?? situation.situation.kind,
       { fallback: rest.reply ?? undefined, situation: situation.situation },
     );
-    return { ...written, status: rest.status, intent: rest.intent ?? written.intent };
+    return {
+      ...written,
+      status: rest.status,
+      intent: rest.intent ?? written.intent,
+      ...(rest.guarded ? { guarded: true } : {}),
+    };
   }
 
   async answerFoodPhoto(
@@ -284,8 +411,7 @@ export class ConversationOrchestrator {
       userId,
       text,
       'NUTRITION',
-      this.sources(userId, now),
-      personaOf(identity?.biologicalSex),
+      { sources: this.sources(userId, now), persona: personaOf(identity?.biologicalSex) },
       'NUTRITION_QUESTION',
     );
     return answered.reply ?? msg.FALLBACK_MESSAGE;
@@ -303,6 +429,7 @@ export class ConversationOrchestrator {
     }
     if (input.messageIds.length > 0 && fresh.length === 0)
       return { status: 'DUPLICATE', reply: null };
+    const proposal = await this.takeScheduleProposal(userId, input.receivedAt);
 
     const sources = withReplyTo(this.sources(userId, now), input.replyTo);
     const stateRead = await this.state.read(userId, ALL_SLICES, now);
@@ -311,6 +438,7 @@ export class ConversationOrchestrator {
       { timezone?: string | null; biologicalSex?: string | null } | undefined;
     const timezone = identity?.timezone;
     const persona = personaOf(identity?.biologicalSex);
+    const speaker: Speaker = { sources, persona };
     const today = todayIn(timezone ?? null, now);
     const weekday = WEEKDAYS[new Date(`${today}T00:00:00Z`).getUTCDay()] ?? 'MON';
 
@@ -319,15 +447,19 @@ export class ConversationOrchestrator {
       .map((record) => record.summary.replace(/\s*\(.*\)\s*$/, '').trim());
     const signals = await this.detectSignals(userId, text, sources, allergens);
     const raised = signals.length > 0 ? await this.raiseSignals(userId, signals) : [];
-    const safetyReply = await this.safetyReply(userId, text, raised, sources, persona);
-    if (safetyReply) return safetyReply;
+    const safetyReply = await this.safetyReply(userId, text, raised, speaker);
+    if (safetyReply) return { ...safetyReply, guarded: true };
     const wantsTeam = await this.teamOfferAnswer(userId, text);
     if (wantsTeam) return wantsTeam;
 
     const governed = await this.governance(userId, text);
     if (governed) return governed;
 
-    const answered = await this.swapScopeAnswer(userId, text, today, sources, persona);
+    const decided =
+      proposal && (await this.scheduleProposalAnswer(userId, text, proposal, view, today, speaker));
+    if (decided) return decided;
+
+    const answered = await this.swapScopeAnswer(userId, text, today, speaker);
     if (answered) return answered;
 
     const confirmedWeek = await this.availabilityAnswer(userId, text, view, today, now);
@@ -336,15 +468,7 @@ export class ConversationOrchestrator {
     const closed = await this.openWorkoutAnswer(userId, text, now);
     if (closed) return closed;
 
-    const clarified = await this.scheduleClarifyAnswer(
-      userId,
-      text,
-      view,
-      today,
-      weekday,
-      sources,
-      persona,
-    );
+    const clarified = await this.scheduleClarifyAnswer(userId, text, view, today, speaker);
     if (clarified) return clarified;
 
     const photoChecked = await this.foodChat.answerPhotoCheck(userId, text, now);
@@ -368,6 +492,17 @@ export class ConversationOrchestrator {
     const racePending = await this.raceRoute(userId, text, 'PENDING', persona, now);
     if (racePending) return racePending;
 
+    const ctx: RouteContext = {
+      userId,
+      speaker,
+      view,
+      today,
+      weekday,
+      now,
+      timezone: timezone ?? null,
+      raised,
+    };
+    if (await this.routesTopics()) return this.routed(ctx, text, input.correlationId);
     const classified = await this.runner.run(
       classifyTask,
       { message: text, todayWeekday: weekday },
@@ -379,37 +514,334 @@ export class ConversationOrchestrator {
       'mensagem classificada',
     );
     await this.captureReports(userId, intent, today, input.correlationId);
+    return this.afterClassification(ctx, intent, text);
+  }
 
-    if (intent.intent === 'LIFE_EVENT' || isLifeEvent(text)) {
-      return this.answer(userId, text, 'MOTIVATION', sources, persona, 'LIFE_EVENT', {
-        situation: { kind: 'LIFE_EVENT', facts: {}, mustInclude: [] },
+  private async routesTopics(): Promise<boolean> {
+    const flags = await this.flags.current();
+    const routes = flags.conversationContext === 'turns' && flags.conversationQuality === 'v2';
+    if (!routes && flags.conversationEngine === 'agent') {
+      this.logger.warn(
+        { event: 'conversation_engine_downgraded' },
+        'motor do agente pede qualidade nova e conversa em turnos: seguem as rotas',
+      );
+    }
+    return routes;
+  }
+
+  private async usesAgent(): Promise<boolean> {
+    return (await this.flags.current()).conversationEngine === 'agent';
+  }
+
+  private async routed(
+    ctx: RouteContext,
+    text: string,
+    correlationId: string,
+  ): Promise<HandleResult> {
+    const routed = (
+      await this.runner.run(
+        routeInboundTask,
+        { message: text, todayWeekday: ctx.weekday },
+        { userId: ctx.userId, sources: ctx.speaker.sources },
+      )
+    ).output;
+    const usesAgent = await this.usesAgent();
+    if (!usesAgent) return this.routedReply(ctx, text, routed, correlationId, false);
+    const difficulty = routed.reasoning;
+    const speaker: Speaker = { ...ctx.speaker, difficulty };
+    const result = await this.routedReply({ ...ctx, speaker }, text, routed, correlationId, true);
+    const { situation } = result;
+    return situation ? { ...result, situation: { ...situation, difficulty } } : result;
+  }
+
+  private async routedReply(
+    ctx: RouteContext,
+    text: string,
+    routed: RouteOutput,
+    correlationId: string,
+    usesAgent: boolean,
+  ): Promise<HandleResult> {
+    const lead = primaryItem(routed);
+    const primary = classificationOf(lead, routed);
+    this.logger.info(
+      {
+        userId: ctx.userId,
+        intents: routed.items.map((item) => item.intent),
+        effort: routed.reasoning,
+        event: 'conversation_routed',
+      },
+      'mensagem separada por assunto',
+    );
+    await this.captureReports(ctx.userId, primary, ctx.today, correlationId);
+    const substantive = substantiveItems(routed.items);
+    if (substantive.length > 0 && usesAgent) {
+      const swapAlone = substantive.length === 1 && substantive[0]?.intent === 'EXERCISE_SWAP';
+      const handled =
+        (await this.careFor(
+          ctx,
+          text,
+          routed.items.map((item) => item.intent),
+          primary.intent,
+          swapAlone,
+        )) ?? (await this.agentTurn(ctx, text, routed, correlationId));
+      if (handled) return handled;
+    }
+    if (substantive.length <= 1) {
+      const single = substantive[0] ?? lead;
+      const searchQueries = single.question ? [single.question] : undefined;
+      return this.afterClassification(
+        { ...ctx, searchQueries },
+        single === lead ? primary : classificationOf(single, routed),
+        text,
+      );
+    }
+    const intents = routed.items.map((item) => item.intent);
+    const care = await this.careFor(ctx, text, intents, primary.intent, false);
+    if (care) {
+      this.logger.info(
+        { userId: ctx.userId, intents, event: 'conversation_topics_dropped_for_care' },
+        'assuntos da mensagem deixados para o cuidado',
+      );
+      return care;
+    }
+    return this.multiTopic(ctx, text, routed);
+  }
+
+  private async agentTurn(
+    ctx: RouteContext,
+    text: string,
+    routed: RouteOutput,
+    correlationId: string,
+  ): Promise<HandleResult | null> {
+    const { userId, speaker } = ctx;
+    const startedAt = Date.now();
+    const cited = (await this.guardrails.evaluate(text, '')).map((flag) => flag.label);
+    const signals = heldSignals(routed.items, cited);
+    const factsCtx: RouteContext = {
+      ...ctx,
+      speaker: { ...speaker, factsOnly: true, message: text },
+    };
+    const outcome = await this.agent.reply({
+      ...ctx,
+      ...speaker,
+      text,
+      correlationId,
+      items: routed.items,
+      signals,
+      sensitive: cited.length > 0 || ctx.raised.length > 0,
+      difficulty: routed.reasoning,
+      ports: {
+        flow: (intent, excerpt) =>
+          this.dispatch(factsCtx, classificationOf({ ...intent, text: excerpt }, routed), excerpt),
+        moveSession: (from, to) => this.moveByDate(userId, from, to, ctx.today, text),
+        recordWeight: (kg) => this.records.recordWeight(userId, kg, ctx.now),
+        openCase: async (summary) => {
+          const domain = holdDomainOf(agentTopicsOf(routed.items).topic);
+          await this.openCase(userId, 'NO_APPLICABLE_POLICY', domain, summary, 'NORMAL');
+          return { status: 'ESCALATED', reply: null };
+        },
+        evidence: async (questions) =>
+          (await this.retrieval?.evidenceForQuestions([...questions])) ?? [],
+      },
+    });
+    const { topic, effects } = outcome;
+    const oneTopic = substantiveItems(routed.items).length === 1;
+    await this.stampProposal(userId, effects.literals);
+    const hold = { userId, topic, domain: holdDomainOf(topic), intent: AGENT_INTENT };
+    if (outcome.kind === 'FAILED') {
+      const delivered = joinBubbles([...effects.confirmations, ...effects.literals]);
+      const retry = canRetryWithRoutes(effects, Date.now() - startedAt);
+      this.logger.warn(
+        { userId, event: 'conversation_agent_failed', retry, err: outcome.error },
+        'agente do chat sem resposta',
+      );
+      if (retry) return null;
+      if (delivered && (oneTopic || questionsOf(routed.items).length === 0)) {
+        return { status: 'EXECUTED', reply: delivered, intent: AGENT_INTENT };
+      }
+      return this.holdAnswer({
+        ...hold,
+        cause: 'TECHNICAL',
+        summary: technicalSummary(outcome.error),
+        reply: joinBubbles([
+          ...effects.confirmations,
+          msg.TECHNICAL_HOLD_MESSAGE,
+          ...effects.literals,
+        ]) as string,
+        error: outcome.error,
       });
     }
+    if (outcome.kind === 'UNSAFE') {
+      const safe = await this.safeReply({
+        ...hold,
+        text,
+        speaker,
+        concerns: outcome.concerns,
+      });
+      const reply = joinBubbles([...effects.confirmations, safe.reply, ...effects.literals]);
+      return { ...safe, reply };
+    }
+    const spoken = effects.asked ? withoutQuestions(outcome.reply) : outcome.reply;
+    const opening = (effects.answered || effects.asked) && oneTopic ? null : spoken;
+    const reply = joinBubbles([opening, ...effects.literals]) as string;
+    if ((outcome.needsProfessional && !effects.forwarded) || signals.length > 0) {
+      return this.holdAnswer({
+        ...hold,
+        cause: 'NEEDS_PROFESSIONAL',
+        summary: signals.length > 0 ? guardrailSummary(signals) : NEEDS_PROFESSIONAL_SUMMARY,
+        reply,
+      });
+    }
+    return { status: agentStatusOf(effects), reply, intent: AGENT_INTENT };
+  }
+
+  private async afterClassification(
+    ctx: RouteContext,
+    intent: ClassifyOutput,
+    text: string,
+  ): Promise<HandleResult> {
+    const care = await this.careFor(
+      ctx,
+      text,
+      [intent.intent],
+      intent.intent,
+      intent.intent === 'EXERCISE_SWAP',
+    );
+    return care ?? this.dispatch(ctx, intent, text);
+  }
+
+  private async careFor(
+    ctx: RouteContext,
+    text: string,
+    intents: readonly string[],
+    label: string,
+    swapAlone: boolean,
+  ): Promise<HandleResult | null> {
+    const { userId, speaker, raised } = ctx;
+    if (intents.includes('LIFE_EVENT') || isLifeEvent(text)) return this.lifeEvent(ctx, text);
     const pain =
-      intent.intent === 'PAIN_OR_SYMPTOM' || raised.some((signal) => PAIN_KINDS.has(signal.kind));
-    if (pain && intent.intent !== 'EXERCISE_SWAP') {
-      return this.painAnswer(userId, text, sources, persona, intent.intent);
+      intents.includes('PAIN_OR_SYMPTOM') || raised.some((signal) => PAIN_KINDS.has(signal.kind));
+    if (pain && !swapAlone) return this.painAnswer(userId, text, speaker, label);
+    if (raised.some((signal) => CLINICAL_KINDS.has(signal.kind)) && !swapAlone) {
+      return this.answer(userId, text, 'HEALTH', speaker, label, {
+        searchQueries: ctx.searchQueries,
+      });
     }
-    if (
-      raised.some((signal) => CLINICAL_KINDS.has(signal.kind)) &&
-      intent.intent !== 'EXERCISE_SWAP'
-    ) {
-      return this.answer(userId, text, 'HEALTH', sources, persona, intent.intent);
+    return null;
+  }
+
+  private lifeEvent(ctx: RouteContext, text: string): Promise<HandleResult> {
+    return this.answer(ctx.userId, text, 'MOTIVATION', ctx.speaker, 'LIFE_EVENT', {
+      situation: { kind: 'LIFE_EVENT', facts: {}, mustInclude: [] },
+    });
+  }
+
+  private async multiTopic(
+    ctx: RouteContext,
+    text: string,
+    routed: RouteOutput,
+  ): Promise<HandleResult> {
+    const plan = planRoute(routed.items);
+    if (plan.dropped.length > 0 || plan.deferred.length > 0) {
+      this.logger.info(
+        {
+          userId: ctx.userId,
+          dropped: plan.dropped,
+          deferred: plan.deferred.map((item) => item.intent),
+          event: 'conversation_topics_set_aside',
+        },
+        'assuntos da mensagem deixados de lado',
+      );
     }
+    const records: ItemOutcome[] = [];
+    const setAside: RouteItem[] = [];
+    let asking: ItemOutcome | null = null;
+    for (const item of plan.records) {
+      if (asking) setAside.push(item);
+      else {
+        const outcome = await this.outcomeOf(ctx, item, routed);
+        if (outcome.status === 'ASKED') asking = outcome;
+        else records.push(outcome);
+      }
+    }
+    const settled = asking ? withAskingRecord(plan, setAside) : plan;
+    const flow = asking ?? (settled.flow ? await this.outcomeOf(ctx, settled.flow, routed) : null);
+    const link = plan.link ? msg.linkMessage(await this.links.shortUrl(ctx.userId)) : null;
+    const executed = [...records, ...(flow ? [flow] : [])].map((outcome) => outcome.status);
+    const literal = records.map((outcome) => outcome.reply);
+    if (!needsVoice(settled, records)) {
+      return {
+        status: strongestStatus([...executed, ...(link ? ['INFORMED'] : [])]),
+        reply: joinBubbles([...literal, asking?.reply, link]),
+        intent: MULTI_TOPIC,
+      };
+    }
+    const [first, second] = plan.questions;
+    const voice = await this.answer(
+      ctx.userId,
+      text,
+      first ? questionTopicOf(first.intent) : 'GENERAL',
+      ctx.speaker,
+      MULTI_TOPIC,
+      {
+        fallback: joinBubbles(literal) ?? undefined,
+        situation: {
+          kind: MULTI_TOPIC,
+          facts: multiTopicFacts(settled, records, flow),
+          mustInclude: [],
+        },
+        ...(second ? { alsoTopic: questionTopicOf(second.intent) } : {}),
+        searchQueries: plan.questions.map((question) => question.question ?? question.text),
+      },
+    );
+    return {
+      status: strongestStatus([...executed, voice.status]),
+      reply: joinBubbles([voice.reply, flow?.status === FAILED ? null : flow?.reply, link]),
+      intent: MULTI_TOPIC,
+      ...(voice.source ? { source: voice.source } : {}),
+    };
+  }
+
+  private async outcomeOf(
+    ctx: RouteContext,
+    item: RouteItem,
+    routed: RouteOutput,
+  ): Promise<ItemOutcome> {
+    try {
+      const result = await this.dispatch(ctx, classificationOf(item, routed), item.text);
+      return { item, reply: result.reply, status: result.status };
+    } catch (error) {
+      this.logger.warn(
+        { userId: ctx.userId, intent: item.intent, err: error, event: 'conversation_topic_failed' },
+        'assunto da mensagem sem execução',
+      );
+      return { item, reply: null, status: FAILED };
+    }
+  }
+
+  private async dispatch(
+    ctx: RouteContext,
+    intent: ClassifyOutput,
+    text: string,
+  ): Promise<HandleResult> {
+    const { userId, speaker, view, today, now, timezone } = ctx;
+    const asked = { searchQueries: ctx.searchQueries };
     if (
       (intent.intent === 'RECORD_UPDATE' || intent.intent === 'WORKOUT_REPORT') &&
       mentionsUnfinishedWorkout(text)
     ) {
-      return this.workoutReport(userId, text, sources, persona, today, now, intent.intent);
+      return this.workoutReport(userId, text, speaker, today, now, intent.intent);
     }
 
     switch (intent.intent) {
+      case 'LIFE_EVENT':
+        return this.lifeEvent(ctx, text);
       case 'PAIN_OR_SYMPTOM':
-        return this.painAnswer(userId, text, sources, persona, intent.intent);
+        return this.painAnswer(userId, text, speaker, intent.intent);
       case 'UNAVAILABILITY':
         return this.unavailability(userId, intent, view, today, now);
       case 'SESSION_MOVE':
-        return this.moveSession(userId, intent, today, text, view, weekday, sources, persona);
+        return this.moveSession(userId, intent, today, text, view, speaker);
       case 'SESSION_ADD':
       case 'ROUTINE_CHANGE':
         return this.scheduleRequest(
@@ -419,9 +851,7 @@ export class ConversationOrchestrator {
           intent.intent === 'SESSION_ADD' ? 'EXTRA_THIS_WEEK' : 'ROUTINE_CHANGE',
           view,
           today,
-          weekday,
-          sources,
-          persona,
+          speaker,
         );
       case 'RACE_PLANNING':
       case 'FUELING_FEEDBACK': {
@@ -429,21 +859,21 @@ export class ConversationOrchestrator {
           userId,
           text,
           intent.intent === 'RACE_PLANNING' ? 'INTAKE' : 'FEEDBACK',
-          persona,
+          speaker.persona,
           now,
         );
-        return raced ?? this.answer(userId, text, 'TRAINING', sources, persona, intent.intent);
+        return raced ?? this.answer(userId, text, 'TRAINING', speaker, intent.intent, asked);
       }
       case 'SHORT_ON_TIME':
         return this.shortOnTime(userId, intent, today);
       case 'START_DATE':
         return this.startDate(userId, text, intent, today);
       case 'EXERCISE_SWAP':
-        return this.exerciseSwap(userId, text, intent, view, today, now, sources, persona);
+        return this.exerciseSwap(userId, text, intent, view, today, now, speaker);
       case 'MEAL_SUGGESTION':
-        return this.mealSuggestion(userId, text, intent, view, now, timezone ?? null);
+        return this.mealSuggestion(userId, text, intent, view, now, timezone);
       case 'RECIPE_REQUEST':
-        return this.recipe(userId, text, intent, view, now, timezone ?? null);
+        return this.recipe(userId, text, intent, view, now, timezone);
       case 'FOOD_LOG': {
         if (isFoodQuestion(text)) {
           const queried = await this.foodChat.queryText(userId, text, now);
@@ -453,12 +883,10 @@ export class ConversationOrchestrator {
             intent: 'FOOD_QUERY',
           };
         }
-        const logged = await this.foodChat.logText(userId, text, now);
-        return {
-          status: logged.status === 'LOGGED' ? 'INFORMED' : 'ASKED',
-          reply: logged.messages.join(WHATSAPP_BUBBLE_SEPARATOR),
-          intent: intent.intent,
-        };
+        const logged = await this.foodChat.logText(userId, text, now, {
+          factsOnly: speaker.factsOnly,
+        });
+        return foodResult(logged, intent.intent, speaker);
       }
       case 'FOOD_QUERY': {
         const queried = await this.foodChat.queryText(userId, text, now);
@@ -475,12 +903,9 @@ export class ConversationOrchestrator {
             text,
             { meal: intent.mealSlot ?? null, yesterday: intent.mealDay === 'YESTERDAY' },
             now,
-          )) ?? (await this.foodChat.logText(userId, text, now));
-        return {
-          status: corrected.status === 'LOGGED' ? 'INFORMED' : 'ASKED',
-          reply: corrected.messages.join(WHATSAPP_BUBBLE_SEPARATOR),
-          intent: intent.intent,
-        };
+            { factsOnly: speaker.factsOnly },
+          )) ?? (await this.foodChat.logText(userId, text, now, { factsOnly: speaker.factsOnly }));
+        return foodResult(corrected, intent.intent, speaker);
       }
       case 'WATER_LOG': {
         if (!intent.waterMl) {
@@ -494,7 +919,7 @@ export class ConversationOrchestrator {
         };
       }
       case 'WORKOUT_REPORT':
-        return this.workoutReport(userId, text, sources, persona, today, now, intent.intent);
+        return this.workoutReport(userId, text, speaker, today, now, intent.intent);
       case 'LINK_REQUEST':
         return {
           status: 'INFORMED',
@@ -503,7 +928,7 @@ export class ConversationOrchestrator {
         };
       case 'HUMAN_REVIEW':
         if (!isExplicitHumanRequest(text)) {
-          return this.answer(userId, text, 'GENERAL', sources, persona, intent.intent);
+          return this.answer(userId, text, 'GENERAL', speaker, intent.intent, asked);
         }
         await this.openCase(
           userId,
@@ -529,13 +954,15 @@ export class ConversationOrchestrator {
           (await this.redis.set(introKey, '1', 'EX', GREETING_INTRO_TTL_SECONDS, 'NX')) !== null;
         return {
           status: 'INFORMED',
-          reply: firstContact ? msg.greetingMessage(PERSONAS[persona]) : msg.SHORT_GREETING_MESSAGE,
+          reply: firstContact
+            ? msg.greetingMessage(PERSONAS[speaker.persona])
+            : msg.SHORT_GREETING_MESSAGE,
           intent: intent.intent,
           situation: {
             topic: 'GENERAL',
             situation: {
               kind: 'GREETING',
-              facts: { persona: PERSONAS[persona].name, firstContact },
+              facts: { persona: PERSONAS[speaker.persona].name, firstContact },
               mustInclude: [],
             },
           },
@@ -558,7 +985,14 @@ export class ConversationOrchestrator {
       case 'HEALTH_QUESTION':
       case 'FOOD_DIFFICULTY':
       case 'MOTIVATION':
-        return this.answer(userId, text, topicOf(intent.intent), sources, persona, intent.intent);
+        return this.answer(
+          userId,
+          text,
+          questionTopicOf(intent.intent),
+          speaker,
+          intent.intent,
+          asked,
+        );
     }
   }
 
@@ -566,8 +1000,7 @@ export class ConversationOrchestrator {
     userId: string,
     text: string,
     raised: readonly SafetySignal[],
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
   ): Promise<HandleResult | null> {
     const emergency = raised.find((signal) => signal.severity === 'EMERGENCY');
     if (emergency) {
@@ -586,7 +1019,7 @@ export class ConversationOrchestrator {
           },
         };
       }
-      return this.answer(userId, text, 'HEALTH', sources, persona, 'EMERGENCY_FOLLOW_UP');
+      return this.answer(userId, text, 'HEALTH', speaker, 'EMERGENCY_FOLLOW_UP');
     }
     const distressByRule = textSignals(text).some((signal) => signal.kind === 'MENTAL_DISTRESS');
     if (
@@ -604,7 +1037,7 @@ export class ConversationOrchestrator {
           },
         };
       }
-      return this.answer(userId, text, 'MOTIVATION', sources, persona, 'MENTAL_DISTRESS');
+      return this.answer(userId, text, 'MOTIVATION', speaker, 'MENTAL_DISTRESS');
     }
     if (raised.some((signal) => signal.kind === 'EATING_DISORDER_SIGNS')) {
       await this.redis.set(this.teamOfferKey(userId), '1', 'EX', TEAM_OFFER_TTL_SECONDS);
@@ -657,6 +1090,7 @@ export class ConversationOrchestrator {
       status: 'ESCALATED',
       reply: msg.TEAM_CONTACT_MESSAGE,
       intent: 'HUMAN_REVIEW',
+      guarded: true,
     };
   }
 
@@ -668,11 +1102,10 @@ export class ConversationOrchestrator {
   private async painAnswer(
     userId: string,
     text: string,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
     intentLabel: string,
   ): Promise<HandleResult> {
-    const result = await this.answer(userId, text, 'RECOVERY', sources, persona, intentLabel, {
+    const result = await this.answer(userId, text, 'RECOVERY', speaker, intentLabel, {
       fallback: msg.PAIN_MESSAGE,
     });
     if (!asksForLink(text) || !result.reply) return result;
@@ -705,8 +1138,7 @@ export class ConversationOrchestrator {
   private async workoutReport(
     userId: string,
     text: string,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
     today: string,
     now: Date,
     intentLabel: string,
@@ -724,7 +1156,7 @@ export class ConversationOrchestrator {
         OPEN_WORKOUT_TTL_SECONDS,
       );
       if (await this.askedBefore(userId, 'open-workout', open.id)) {
-        return this.answer(userId, text, 'TRAINING', sources, persona, intentLabel, {
+        return this.answer(userId, text, 'TRAINING', speaker, intentLabel, {
           situation: {
             kind: 'OPEN_WORKOUT',
             facts: { title: open.title ?? 'treino de hoje' },
@@ -750,11 +1182,11 @@ export class ConversationOrchestrator {
         intent: intentLabel,
       };
     }
-    return this.answer(userId, text, 'TRAINING', sources, persona, intentLabel);
+    return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
   }
 
   private openWorkoutKey(userId: string): string {
-    return this.keys.forUser(userId, 'conversation', 'open-workout');
+    return this.keys.forUser(userId, 'conversation', PENDING_FLOW.openWorkout);
   }
 
   private async openWorkoutAnswer(
@@ -963,7 +1395,7 @@ export class ConversationOrchestrator {
   }
 
   private pendingAvailabilityKey(userId: string): string {
-    return this.keys.forUser(userId, 'conversation', 'availability-pending');
+    return this.keys.forUser(userId, 'conversation', PENDING_FLOW.availability);
   }
 
   private async availabilityAnswer(
@@ -975,17 +1407,12 @@ export class ConversationOrchestrator {
   ): Promise<HandleResult | null> {
     const raw = await this.redis.get(this.pendingAvailabilityKey(userId));
     if (!raw || !isShortAnswer(text)) return null;
-    const t = fold(text).trim();
-    if (/^(nao|n|deixa|esquece|cancela|melhor nao)\b/.test(t)) {
+    const answer = yesOrNo(text);
+    if (answer === 'NO') {
       await this.redis.del(this.pendingAvailabilityKey(userId));
       return { status: 'INFORMED', reply: msg.AVAILABILITY_KEPT_MESSAGE, intent: 'UNAVAILABILITY' };
     }
-    if (
-      !/^(sim|s|pode|pode sim|isso|isso mesmo|confirmo|confirma|exato|pode reorganizar|bora)\b/.test(
-        t,
-      )
-    )
-      return null;
+    if (!answer) return null;
     await this.redis.del(this.pendingAvailabilityKey(userId));
     const pending = JSON.parse(raw) as { availableWeekdays: ClassifyOutput['availableWeekdays'] };
     return this.unavailability(
@@ -1039,9 +1466,7 @@ export class ConversationOrchestrator {
     today: string,
     text: string,
     view: ReturnType<typeof parseStateView>,
-    weekday: Weekday,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
   ): Promise<HandleResult> {
     const intent = {
       ...classified,
@@ -1049,17 +1474,7 @@ export class ConversationOrchestrator {
       moveTo: classified.moveTo ?? (resolveDay(text, today) ? text : null),
     };
     const toAgent = () =>
-      this.scheduleRequest(
-        userId,
-        text,
-        intent.intent,
-        'MOVE',
-        view,
-        today,
-        weekday,
-        sources,
-        persona,
-      );
+      this.scheduleRequest(userId, text, intent.intent, 'MOVE', view, today, speaker);
     const week = await this.weekSessions(userId, today);
     const match = resolveSession(intent.moveSession ?? null, week, today);
     const target = resolveDay(intent.moveTo ?? null, today);
@@ -1081,7 +1496,42 @@ export class ConversationOrchestrator {
       target <= addDays(mondayOf(today), 6) &&
       text.trim().split(/\s+/).length <= MOVE_FAST_PATH_MAX_WORDS;
     if (!clear || match.kind !== 'HIT' || !target) return toAgent();
-    return this.applyMove(userId, match.session, target, week, today, intent.intent, null);
+    return this.applyMove(
+      userId,
+      match.session,
+      target,
+      week,
+      today,
+      intent.intent,
+      null,
+      saysCannotTrain(text),
+    );
+  }
+
+  private async moveByDate(
+    userId: string,
+    from: string,
+    to: string,
+    today: string,
+    text: string,
+  ): Promise<HandleResult> {
+    const intent = 'SESSION_MOVE';
+    const week = await this.weekSessions(userId, today);
+    const planned = week.filter((session) => session.date === from);
+    const [session] = planned;
+    if (session && planned.length === 1) {
+      return this.applyMove(userId, session, to, week, today, intent, null, saysCannotTrain(text));
+    }
+    if (session) {
+      const treinos = planned.map(({ title }) => title).join('; ');
+      return { status: 'ANSWERED', reply: msg.SESSIONS_ON_SAME_DAY_MESSAGE, facts: { treinos } };
+    }
+    const skipped = (await this.weekSessions(userId, today, 'SKIPPED')).find(
+      ({ date }) => date === from,
+    );
+    return skipped
+      ? this.restoreSession(userId, skipped, to, week, today, intent)
+      : { status: 'ANSWERED', reply: msg.NO_SESSION_THAT_DAY_MESSAGE };
   }
 
   private async applyMove(
@@ -1092,17 +1542,27 @@ export class ConversationOrchestrator {
     today: string,
     intentLabel: string,
     reply: string | null,
+    freesOrigin = false,
   ): Promise<HandleResult> {
     const occupant = week.find(
       (s) => s.date === target && s.scheduledSessionId !== session.scheduledSessionId,
     );
+    const occupantDay =
+      occupant && freesOrigin ? nearestFreeDay(target, session.date, week, today) : session.date;
+    if (occupant && !occupantDay) {
+      return {
+        status: 'ASKED',
+        reply: msg.noFreeDayMessage(session.title, occupant.title, dayLabel(target, today)),
+        intent: intentLabel,
+      };
+    }
     const action = {
       type: 'RESCHEDULE_WEEK' as const,
       weekStart: mondayOf(today),
       assignments: [
         { planSessionKey: session.planSessionKey, date: target, slot: session.slot },
-        ...(occupant
-          ? [{ planSessionKey: occupant.planSessionKey, date: session.date, slot: occupant.slot }]
+        ...(occupant && occupantDay
+          ? [{ planSessionKey: occupant.planSessionKey, date: occupantDay, slot: occupant.slot }]
           : []),
       ],
       dropped: [],
@@ -1124,14 +1584,16 @@ export class ConversationOrchestrator {
         reply ??
         msg.sessionMovedMessage(
           { title: session.title, day: dayLabel(target, today) },
-          occupant ? { title: occupant.title, day: dayLabel(session.date, today) } : null,
+          occupant && occupantDay
+            ? { title: occupant.title, day: dayLabel(occupantDay, today) }
+            : null,
         ),
       intent: intentLabel,
     };
   }
 
   private scheduleClarifyKey(userId: string): string {
-    return this.keys.forUser(userId, 'conversation', 'schedule-clarify');
+    return this.keys.forUser(userId, 'conversation', PENDING_FLOW.scheduleClarify);
   }
 
   private async scheduleClarifyAnswer(
@@ -1139,13 +1601,15 @@ export class ConversationOrchestrator {
     text: string,
     view: ReturnType<typeof parseStateView>,
     today: string,
-    weekday: Weekday,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
   ): Promise<HandleResult | null> {
     const raw = await this.redis.get(this.scheduleClarifyKey(userId));
     if (!raw || !isShortAnswer(text)) return null;
-    const pending = JSON.parse(raw) as { intent: string; request: ScheduleRequestInput['request'] };
+    const pending = JSON.parse(raw) as {
+      intent: string;
+      request: ScheduleRequestInput['request'];
+      confirm?: boolean;
+    };
     return this.scheduleRequest(
       userId,
       text,
@@ -1153,9 +1617,8 @@ export class ConversationOrchestrator {
       pending.request,
       view,
       today,
-      weekday,
-      sources,
-      persona,
+      speaker,
+      pending.confirm,
     );
   }
 
@@ -1166,15 +1629,70 @@ export class ConversationOrchestrator {
     request: ScheduleRequestInput['request'],
     view: ReturnType<typeof parseStateView>,
     today: string,
-    weekday: Weekday,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
+    confirm = speaker.factsOnly ?? false,
   ): Promise<HandleResult> {
-    const weekStart = mondayOf(today);
     const clarifyRaw = await this.redis.get(this.scheduleClarifyKey(userId));
     const clarificationsAsked = clarifyRaw
       ? ((JSON.parse(clarifyRaw) as { count?: number }).count ?? 0)
       : 0;
+    const agenda = await this.scheduleAgenda(
+      userId,
+      text,
+      request,
+      clarificationsAsked,
+      view,
+      today,
+    );
+    const { input } = agenda;
+    let decided: ScheduleRequestOutput;
+    try {
+      decided = (await this.runner.run(scheduleRequestTask, input, { userId, ...speaker })).output;
+    } catch (error) {
+      if (!(error instanceof AgentTaskError)) throw error;
+      this.logger.warn({ userId, taskId: error.taskId }, 'pedido de agenda sem decisão válida');
+      return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
+    }
+
+    if (decided.decision === 'CLARIFY') {
+      await this.redis.set(
+        this.scheduleClarifyKey(userId),
+        JSON.stringify({ intent: intentLabel, request, confirm, count: clarificationsAsked + 1 }),
+        'EX',
+        SCHEDULE_CLARIFY_TTL_SECONDS,
+      );
+      return { status: 'ASKED', reply: decided.reply, intent: intentLabel };
+    }
+    await this.redis.del(this.scheduleClarifyKey(userId));
+    const question = confirm ? proposalQuestion(decided, input) : null;
+    if (question) {
+      const proposal: ScheduleProposal = {
+        intent: intentLabel,
+        request,
+        message: text,
+        decided,
+        question,
+      };
+      await this.redis.set(
+        this.scheduleProposalKey(userId),
+        JSON.stringify(proposal),
+        'EX',
+        SCHEDULE_PROPOSAL_TTL_SECONDS,
+      );
+      return { status: 'ASKED', reply: question, intent: intentLabel, proposal: true };
+    }
+    return this.applySchedule(userId, text, intentLabel, decided, agenda, view, speaker);
+  }
+
+  private async scheduleAgenda(
+    userId: string,
+    text: string,
+    request: ScheduleRequestInput['request'],
+    clarificationsAsked: number,
+    view: ReturnType<typeof parseStateView>,
+    today: string,
+  ) {
+    const weekStart = mondayOf(today);
     const { week, sessions, extra } = await this.db.runAsUser(userId, 'USER', async (tx) => {
       const week = await tx
         .select({
@@ -1221,7 +1739,7 @@ export class ConversationOrchestrator {
       request,
       clarificationsAsked,
       today,
-      todayWeekday: weekday,
+      todayWeekday: weekdayOfDate(today),
       week: week.map((s) => ({
         key: s.key,
         date: s.date,
@@ -1252,27 +1770,76 @@ export class ConversationOrchestrator {
         : null,
       modalities: view.training.modalities.map((m) => ({ modality: m.modality, level: m.level })),
     };
-    let decided: ScheduleRequestOutput;
-    try {
-      decided = (await this.runner.run(scheduleRequestTask, input, { userId, sources, persona }))
-        .output;
-    } catch (error) {
-      if (!(error instanceof AgentTaskError)) throw error;
-      this.logger.warn({ userId, taskId: error.taskId }, 'pedido de agenda sem decisão válida');
-      return this.answer(userId, text, 'TRAINING', sources, persona, intentLabel);
-    }
+    return { week, sessions, extra, input };
+  }
 
-    if (decided.decision === 'CLARIFY') {
-      await this.redis.set(
-        this.scheduleClarifyKey(userId),
-        JSON.stringify({ intent: intentLabel, request, count: clarificationsAsked + 1 }),
-        'EX',
-        SCHEDULE_CLARIFY_TTL_SECONDS,
-      );
-      return { status: 'ASKED', reply: decided.reply, intent: intentLabel };
-    }
-    await this.redis.del(this.scheduleClarifyKey(userId));
+  private scheduleProposalKey(userId: string): string {
+    return this.keys.forUser(userId, 'conversation', 'schedule-proposal');
+  }
 
+  private async pendingProposal(userId: string): Promise<ScheduleProposal | null> {
+    const raw = await this.redis.get(this.scheduleProposalKey(userId));
+    return raw ? (JSON.parse(raw) as ScheduleProposal) : null;
+  }
+
+  private async takeScheduleProposal(
+    userId: string,
+    receivedAt?: number,
+  ): Promise<ScheduleProposal | null> {
+    const proposal = await this.pendingProposal(userId);
+    if (!proposal || !askedBefore(proposal, receivedAt)) return null;
+    await this.redis.del(this.scheduleProposalKey(userId));
+    return proposal;
+  }
+
+  private async stampProposal(userId: string, sent: readonly string[]): Promise<void> {
+    if (sent.length === 0) return;
+    const proposal = await this.pendingProposal(userId);
+    if (!proposal || !sent.includes(proposal.question)) return;
+    await this.redis.set(
+      this.scheduleProposalKey(userId),
+      JSON.stringify({ ...proposal, askedAt: Date.now() }),
+      'EX',
+      SCHEDULE_PROPOSAL_TTL_SECONDS,
+    );
+  }
+
+  private async scheduleProposalAnswer(
+    userId: string,
+    text: string,
+    { intent, request, message, decided }: ScheduleProposal,
+    view: ReturnType<typeof parseStateView>,
+    today: string,
+    speaker: Speaker,
+  ): Promise<HandleResult | null> {
+    const answer = proposalAnswerOf(text, today);
+    if (!answer) return null;
+    if (answer === 'NO') {
+      return { status: 'INFORMED', reply: msg.SCHEDULE_PROPOSAL_KEPT_MESSAGE, intent };
+    }
+    const agenda = await this.scheduleAgenda(userId, message, request, 0, view, today);
+    const problems = await Promise.all(
+      scheduleRequestValidators.map((validate) =>
+        validate(agenda.input, decided, { state: {}, methodology: {} }),
+      ),
+    );
+    if (problems.flat().length > 0) {
+      return { status: 'INFORMED', reply: msg.SCHEDULE_PROPOSAL_STALE_MESSAGE, intent };
+    }
+    return this.applySchedule(userId, message, intent, decided, agenda, view, speaker);
+  }
+
+  private async applySchedule(
+    userId: string,
+    text: string,
+    intentLabel: string,
+    decided: ScheduleRequestOutput,
+    { week, sessions, extra, input }: ScheduleAgenda,
+    view: ReturnType<typeof parseStateView>,
+    speaker: Speaker,
+  ): Promise<HandleResult> {
+    const { today } = input;
+    const weekStart = mondayOf(today);
     if (decided.decision === 'MOVE_THIS_WEEK' && decided.move) {
       const { planSessionKey, fromDate, toDate } = decided.move;
       const planned: WeekSession[] = week
@@ -1287,7 +1854,7 @@ export class ConversationOrchestrator {
       const session = planned.find(
         (s) => s.planSessionKey === planSessionKey && s.date === fromDate,
       );
-      if (!session) return this.answer(userId, text, 'TRAINING', sources, persona, intentLabel);
+      if (!session) return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
       return this.applyMove(userId, session, toDate, planned, today, intentLabel, decided.reply);
     }
 
@@ -1334,7 +1901,7 @@ export class ConversationOrchestrator {
         current,
       );
       const constraint = next?.constraint ?? current;
-      if (!constraint) return this.answer(userId, text, 'TRAINING', sources, persona, intentLabel);
+      if (!constraint) return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
       const action = { type: 'RECORD_CONSTRAINT' as const, constraint };
       if (routine.slot && isSlotOnlyChange(routine, view.availability)) {
         const slot = slotLabel(routine.slot);
@@ -1513,14 +2080,13 @@ export class ConversationOrchestrator {
     view: ReturnType<typeof parseStateView>,
     today: string,
     now: Date,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
   ): Promise<HandleResult> {
     const pendingRaw = await this.redis.get(this.pendingSwapKey(userId));
     const pendingSwap = pendingRaw ? (JSON.parse(pendingRaw) as PendingSwap) : null;
     if (reportsDoneSwap(text)) {
       await this.redis.del(this.pendingSwapKey(userId));
-      return this.answer(userId, text, 'TRAINING', sources, persona, intent.intent);
+      return this.answer(userId, text, 'TRAINING', speaker, intent.intent);
     }
     if (pendingSwap && declinesSwap(text)) {
       await this.redis.del(this.pendingSwapKey(userId));
@@ -1529,7 +2095,7 @@ export class ConversationOrchestrator {
 
     const sessions = await this.planStrength(userId, today);
     const mention = intent.exerciseMention?.trim() ?? '';
-    let requested = intent.swapTarget?.trim() || null;
+    let requested = namedTarget(intent.swapTarget);
     let match: PlanMatch = mention ? matchPlanExercise(mention, sessions) : { kind: 'NONE' };
 
     if (match.kind !== 'HIT' && pendingSwap) {
@@ -1547,7 +2113,7 @@ export class ConversationOrchestrator {
       }
     }
     const notInPlan = (): Promise<HandleResult> =>
-      this.answer(userId, text, 'TRAINING', sources, persona, intent.intent, {
+      this.answer(userId, text, 'TRAINING', speaker, intent.intent, {
         situation: {
           kind: 'SWAP_NOT_IN_PLAN',
           facts: {
@@ -1665,7 +2231,7 @@ export class ConversationOrchestrator {
       why,
       ...(requestedTo ? { requestedByStudent: true } : {}),
     };
-    const stated = swapScopeOf(text);
+    const stated = statedScopeOf(text, speaker.message);
     if (stated) {
       await this.redis.del(this.pendingSwapKey(userId));
       const applied = await this.applySwap(userId, pending, stated, intent.intent, today);
@@ -1680,7 +2246,7 @@ export class ConversationOrchestrator {
       PENDING_SWAP_TTL_SECONDS,
     );
     if (await this.askedBefore(userId, 'swap-offer', `${target.id}>${to.id}`)) {
-      return this.pendingSwapAnswer(userId, text, pending, sources, persona, intent.intent);
+      return this.pendingSwapAnswer(userId, text, pending, speaker, intent.intent);
     }
     const question = msg.swapScopeQuestion(target.name, to.name);
     return {
@@ -1691,15 +2257,14 @@ export class ConversationOrchestrator {
   }
 
   private pendingSwapKey(userId: string): string {
-    return this.keys.forUser(userId, 'conversation', 'swap-pending');
+    return this.keys.forUser(userId, 'conversation', PENDING_FLOW.swap);
   }
 
   private async swapScopeAnswer(
     userId: string,
     text: string,
     today: string,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
   ): Promise<HandleResult | null> {
     const raw = await this.redis.get(this.pendingSwapKey(userId));
     if (!raw) return null;
@@ -1712,7 +2277,7 @@ export class ConversationOrchestrator {
     const scope = swapScopeOf(text, true);
     if (!scope) {
       if (!text.includes('?')) return null;
-      return this.pendingSwapAnswer(userId, text, pending, sources, persona, 'EXERCISE_SWAP');
+      return this.pendingSwapAnswer(userId, text, pending, speaker, 'EXERCISE_SWAP');
     }
     await this.redis.del(this.pendingSwapKey(userId));
     return this.applySwap(userId, pending, scope, 'EXERCISE_SWAP', today);
@@ -1722,11 +2287,10 @@ export class ConversationOrchestrator {
     userId: string,
     text: string,
     pending: PendingSwap,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    speaker: Speaker,
     intentLabel: string,
   ): Promise<HandleResult> {
-    return this.answer(userId, text, 'TRAINING', sources, persona, intentLabel, {
+    return this.answer(userId, text, 'TRAINING', speaker, intentLabel, {
       situation: {
         kind: 'PENDING_SWAP',
         facts: { from: pending.fromName, to: pending.toName, why: pending.why.slice(0, 200) },
@@ -1807,6 +2371,7 @@ export class ConversationOrchestrator {
       status: result.unsupported && result.status !== 'EXECUTED' ? 'ESCALATED' : result.status,
       reply: result.reply,
       intent,
+      ...(result.unsupported ? { forwarded: true } : {}),
     };
   }
 
@@ -1872,74 +2437,190 @@ export class ConversationOrchestrator {
     return { status: coached.status, reply: coached.reply, intent: intentLabel };
   }
 
+  private evidenceFor(
+    text: string,
+    topic: QuestionTopic,
+    searchQueries: readonly string[] | undefined,
+  ): Promise<EvidenceChunk[]> | undefined {
+    const hint = topic === 'MOTIVATION' ? { hint: 'MOTIVATION' as const } : {};
+    if (!searchQueries) return this.retrieval?.evidenceFor(text, hint);
+    if (searchQueries.length === 0) return undefined;
+    return this.retrieval?.evidenceForQuestions([...new Set([...searchQueries, text])], hint);
+  }
+
   private async answer(
     userId: string,
     text: string,
-    topic: AnswerTopic,
-    sources: AgentContextSources,
-    persona: PersonaKey,
+    topic: QuestionTopic,
+    speaker: Speaker,
     intentLabel: string,
-    options: { fallback?: string; situation?: Situation } = {},
+    options: {
+      fallback?: string;
+      situation?: Situation;
+      alsoTopic?: QuestionTopic;
+      searchQueries?: readonly string[];
+    } = {},
   ): Promise<HandleResult> {
-    const intent = { intent: intentLabel };
-    const caseDomain =
-      topic === 'NUTRITION'
-        ? 'NUTRITION'
-        : topic === 'HEALTH' || topic === 'GENERAL'
-          ? 'GENERAL'
-          : 'TRAINING';
-    const task = topic === 'GENERAL' ? answerTask : specialistAnswerTasks[topic];
+    if (speaker.factsOnly) return factsOf(intentLabel, options.situation);
+    const v2 = (await this.flags.current()).conversationQuality === 'v2';
+    const task = answerTaskFor(v2 ? 'v2' : 'legacy', {
+      topic,
+      message: text,
+      situation: options.situation?.kind,
+      alsoTopic: options.alsoTopic,
+    });
     const inputFlags = await this.guardrails.evaluate(text, '');
-    const evidence =
-      inputFlags.length > 0
-        ? []
-        : ((await this.retrieval?.evidenceFor(
-            text,
-            topic === 'MOTIVATION' ? { hint: 'MOTIVATION' } : {},
-          )) ?? []);
-    const run = inputFlags.length
-      ? null
-      : await this.runner
-          .run(
-            task,
-            {
-              message: text,
-              topic,
-              ...(evidence.length > 0 ? { evidence } : {}),
-              ...(options.situation ? { situation: options.situation } : {}),
-            },
-            { userId, sources, persona },
-          )
-          .catch((err: unknown) => {
-            this.logger.warn({ userId, err, topic }, 'especialista sem resposta');
-            return null;
-          });
-    const outputFlags = run ? await this.guardrails.evaluate('', run.output.reply) : [];
-    if (!run || outputFlags.length > 0) {
-      await this.openCase(
-        userId,
-        'NO_APPLICABLE_POLICY',
-        caseDomain,
-        heldReplySummary([...inputFlags, ...outputFlags].map((f) => f.label)),
-        'NORMAL',
-      );
-      return {
-        status: 'ESCALATED',
+    const hold = { userId, topic, domain: holdDomainOf(topic), intent: intentLabel };
+    const signals = v2 ? inputFlags.map((flag) => flag.label) : [];
+    const safely = (concerns: readonly string[]) =>
+      this.safeReply({
+        ...hold,
+        text,
+        speaker,
+        concerns,
+        fallback: options.fallback,
+        situation: options.situation,
+      });
+    if (inputFlags.length > 0 && !v2) {
+      return this.holdAnswer({
+        ...hold,
+        cause: 'GUARDRAIL',
+        summary: guardrailSummary(inputFlags.map((f) => f.label)),
         reply: options.fallback ?? msg.ESCALATED_MESSAGE,
-        intent: intent.intent,
-      };
+      });
     }
-    if (run.output.needsProfessional && !options.situation) {
-      await this.openCase(
-        userId,
-        'NO_APPLICABLE_POLICY',
-        caseDomain,
-        'Pergunta que exige profissional (medicamento, diagnóstico ou condição clínica).',
-        'NORMAL',
+    const evidence = (await this.evidenceFor(text, topic, options.searchQueries)) ?? [];
+    const policy = speaker.difficulty
+      ? modelPolicyFor({
+          difficulty: speaker.difficulty,
+          topics: [topic, ...(options.alsoTopic ? [options.alsoTopic] : [])],
+          light: options.situation?.kind === 'GREETING' ? 'saudacao' : null,
+          sensitive: signals.length > 0,
+        })
+      : null;
+    const attempt = await this.runner
+      .run(
+        policy ? withPolicy(task, policy) : task,
+        {
+          message: text,
+          topic,
+          ...(evidence.length > 0 ? { evidence } : {}),
+          ...(options.situation ? { situation: options.situation } : {}),
+          ...(signals.length > 0 ? { signals } : {}),
+        },
+        { userId, ...speaker, routeReason: policy?.reason },
+      )
+      .then(
+        (run) => ({ run, error: null }),
+        (error: unknown) => ({ run: null, error }),
       );
-      return { status: 'ESCALATED', reply: run.output.reply, intent: intent.intent };
+    if (!attempt.run) {
+      if (v2 && attempt.error instanceof AgentTaskError && attempt.error.violations.length > 0) {
+        return safely(attempt.error.violations.map((violation) => violation.message));
+      }
+      return this.holdAnswer({
+        ...hold,
+        cause: 'TECHNICAL',
+        summary: technicalSummary(attempt.error),
+        reply: options.fallback ?? msg.TECHNICAL_HOLD_MESSAGE,
+        error: attempt.error,
+      });
     }
-    return { status: 'ANSWERED', reply: run.output.reply, intent: intent.intent };
+    const { run } = attempt;
+    const outputFlags = await this.guardrails.evaluate('', run.output.reply);
+    if (outputFlags.length > 0 && v2) return safely(outputFlags.map((flag) => flag.label));
+    if (outputFlags.length > 0) {
+      return this.holdAnswer({
+        ...hold,
+        cause: 'GUARDRAIL',
+        summary: guardrailSummary(outputFlags.map((f) => f.label)),
+        reply: options.fallback ?? msg.ESCALATED_MESSAGE,
+      });
+    }
+    if ((run.output.needsProfessional && !options.situation) || signals.length > 0) {
+      return this.holdAnswer({
+        ...hold,
+        cause: 'NEEDS_PROFESSIONAL',
+        summary: signals.length > 0 ? guardrailSummary(signals) : NEEDS_PROFESSIONAL_SUMMARY,
+        reply: run.output.reply,
+      });
+    }
+    return { status: 'ANSWERED', reply: run.output.reply, intent: intentLabel };
+  }
+
+  private async safeReply(request: {
+    userId: string;
+    topic: QuestionTopic;
+    domain: AnswerHoldDomain;
+    intent: string;
+    text: string;
+    speaker: Speaker;
+    concerns: readonly string[];
+    fallback?: string;
+    situation?: Situation;
+  }): Promise<HandleResult> {
+    const { text, speaker, fallback, situation, ...hold } = request;
+    const concerns = [
+      ...new Set(
+        request.concerns.map((concern) => concern.slice(0, SAFE_ANSWER_CONCERN_MAX_CHARS)),
+      ),
+    ].slice(0, SAFE_ANSWER_MAX_CONCERNS);
+    const safe = await this.runner
+      .run(
+        safeAnswerTask,
+        { message: text, topic: hold.topic, concerns },
+        { userId: hold.userId, ...speaker },
+      )
+      .catch(() => null);
+    const flagged = safe
+      ? [
+          ...situationViolations(safe.output.reply, situation),
+          ...(await this.guardrails.evaluate('', safe.output.reply)),
+        ]
+      : [];
+    if (!safe || flagged.length > 0) {
+      return this.holdAnswer({
+        ...hold,
+        cause: 'GUARDRAIL',
+        summary: guardrailSummary(concerns),
+        reply: fallback ?? msg.ESCALATED_MESSAGE,
+      });
+    }
+    return this.holdAnswer({
+      ...hold,
+      cause: 'SAFE_REPLY',
+      summary: safeReplySummary(concerns),
+      reply: safe.output.reply,
+    });
+  }
+
+  private async holdAnswer(hold: {
+    userId: string;
+    topic: QuestionTopic;
+    domain: AnswerHoldDomain;
+    intent: string;
+    cause: AnswerHoldCause;
+    summary: string;
+    reply: string;
+    error?: unknown;
+  }): Promise<HandleResult> {
+    const log = { userId: hold.userId, topic: hold.topic, event: ANSWER_HOLD_EVENT[hold.cause] };
+    if (hold.cause === 'TECHNICAL') {
+      this.logger.warn({ ...log, err: hold.error }, 'especialista sem resposta');
+    } else {
+      this.logger.info(log, 'resposta do especialista retida');
+    }
+    await this.openCase(hold.userId, 'NO_APPLICABLE_POLICY', hold.domain, hold.summary, 'NORMAL', {
+      source: 'WHATSAPP',
+      cause: hold.cause,
+    });
+    const source = FIXED_BY_HOLD[hold.cause];
+    return {
+      status: 'ESCALATED',
+      reply: hold.reply,
+      intent: hold.intent,
+      ...(source ? { source } : {}),
+    };
   }
 
   private async governance(userId: string, text: string): Promise<HandleResult | null> {
@@ -1954,6 +2635,7 @@ export class ConversationOrchestrator {
           status: 'INFORMED',
           reply: msg.FORBIDDEN_TOPIC_MESSAGE,
           intent: 'FORBIDDEN_TOPIC',
+          guarded: true,
         };
       }
     } catch (err: unknown) {
@@ -1966,7 +2648,7 @@ export class ConversationOrchestrator {
 
   private sources(userId: string, now: Date): AgentContextSources {
     return {
-      methodology: (domains) => this.methodology.render(domains),
+      methodology: (...args) => this.methodology.render(...args),
       state: (slices) => this.state.read(userId, slices, now),
     };
   }
@@ -2184,11 +2866,4 @@ export class ConversationOrchestrator {
         : [],
     );
   }
-}
-
-function heldReplySummary(labels: readonly string[]): string {
-  const named = labels.filter((label) => label.trim().length > 0);
-  return named.length > 0
-    ? `Resposta retida por regra de segurança dos profissionais (${named.join(', ')}).`
-    : 'Resposta retida por regra de segurança dos profissionais.';
 }

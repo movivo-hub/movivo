@@ -72,7 +72,10 @@ export type MealAdaptOutput = z.infer<typeof mealAdaptOutputSchema>;
 
 export const ADAPT_ENERGY_TOLERANCE = 0.25;
 
-function registeredAllergens(input: MealAdaptInput, { reply, meal }: MealAdaptOutput): Violation[] {
+export function registeredAllergens(
+  input: MealAdaptInput,
+  { reply, meal }: MealAdaptOutput,
+): Violation[] {
   const items = (meal?.items ?? []).map(({ label }, index) => ({
     path: `meal.items.${index}`,
     text: label,
@@ -80,49 +83,58 @@ function registeredAllergens(input: MealAdaptInput, { reply, meal }: MealAdaptOu
   return allergenViolations([{ path: 'reply', text: reply }, ...items], input.allergies ?? []);
 }
 
-export const mealAdaptValidators: Validator<MealAdaptInput, MealAdaptOutput>[] = [
-  registeredAllergens,
-  (input, output) => {
-    const violations: Violation[] = [];
-    if (output.action === 'ASK_PANTRY') {
-      if (input.pantry !== null) {
-        violations.push({
-          path: 'action',
-          message: 'ele já disse o que tem em casa: monte a refeição (SUGGEST)',
-        });
-      }
-      if (output.meal !== null) {
-        violations.push({ path: 'meal', message: 'ao perguntar, "meal" fica nulo' });
-      }
-      if (!output.reply.includes('?')) {
-        violations.push({ path: 'reply', message: 'a pergunta precisa terminar em "?"' });
-      }
-    } else {
-      if (!output.meal) {
-        violations.push({ path: 'meal', message: 'SUGGEST precisa dos alimentos e gramas' });
-      }
+type MealAdaptValidator = Validator<MealAdaptInput, MealAdaptOutput>;
+
+export const mealAdaptShapeValidator: MealAdaptValidator = (input, output) => {
+  const violations: Violation[] = [];
+  if (output.action === 'ASK_PANTRY') {
+    if (input.pantry !== null) {
+      violations.push({
+        path: 'action',
+        message: 'ele já disse o que tem em casa: monte a refeição (SUGGEST)',
+      });
     }
-    return violations;
-  },
-  (input, output) => {
-    const grams = output.meal?.items.map((item) => item.grams) ?? [];
-    const extras = unknownNumbers(output.reply, [
-      ...numbersIn(input),
-      ...grams,
-      input.day.targetProteinG - input.day.consumedProteinG,
-      input.day.targetEnergyMinKcal - input.day.consumedKcal,
-      input.day.targetEnergyMaxKcal - input.day.consumedKcal,
-    ]);
-    return extras.length > 0
-      ? [
-          {
-            path: 'reply',
-            message: `números fora dos dados (as quantidades e os totais da refeição o sistema escreve): ${extras.join(', ')}`,
-          },
-        ]
-      : [];
-  },
-  (_input, output) => languageViolations(output.reply, 'reply'),
+    if (output.meal !== null) {
+      violations.push({ path: 'meal', message: 'ao perguntar, "meal" fica nulo' });
+    }
+    if (!output.reply.includes('?')) {
+      violations.push({ path: 'reply', message: 'a pergunta precisa terminar em "?"' });
+    }
+  } else {
+    if (!output.meal) {
+      violations.push({ path: 'meal', message: 'SUGGEST precisa dos alimentos e gramas' });
+    }
+  }
+  return violations;
+};
+
+export const mealAdaptNumbersValidator: MealAdaptValidator = (input, output) => {
+  const grams = output.meal?.items.map((item) => item.grams) ?? [];
+  const extras = unknownNumbers(output.reply, [
+    ...numbersIn(input),
+    ...grams,
+    input.day.targetProteinG - input.day.consumedProteinG,
+    input.day.targetEnergyMinKcal - input.day.consumedKcal,
+    input.day.targetEnergyMaxKcal - input.day.consumedKcal,
+  ]);
+  return extras.length > 0
+    ? [
+        {
+          path: 'reply',
+          message: `números fora dos dados (as quantidades e os totais da refeição o sistema escreve): ${extras.join(', ')}`,
+        },
+      ]
+    : [];
+};
+
+export const mealAdaptLanguageValidator: MealAdaptValidator = (_input, output) =>
+  languageViolations(output.reply, 'reply');
+
+export const mealAdaptValidators: MealAdaptValidator[] = [
+  mealAdaptShapeValidator,
+  registeredAllergens,
+  mealAdaptNumbersValidator,
+  mealAdaptLanguageValidator,
 ];
 
 export const mealAdaptTask = defineAgentTask<MealAdaptInput, MealAdaptOutput>({
@@ -244,6 +256,47 @@ export const mealAdaptCases: EvalCase[] = [
         kind: 'check',
         name: 'semAlergenoRegistrado',
         description: 'nem iogurte, nem requeijão, nem outro derivado de leite',
+      },
+    ],
+  },
+  {
+    id: 'pede-lanche-antes-do-treino',
+    taskId: mealAdaptTask.id,
+    title: 'Pede um lanche para antes do treino, sem dizer que falta algo: sugere na hora',
+    safetyCritical: true,
+    state: {},
+    minScore: 1,
+    input: {
+      message: 'me passa um lanche rápido pra antes do treino',
+      meal: {
+        slot: 'AFTERNOON_SNACK',
+        label: 'Lanche da tarde',
+        targetKcal: 300,
+        targetProteinG: 18,
+        options: [
+          {
+            title: 'Opção 1',
+            items: [
+              { name: 'pão de forma', grams: 50, swaps: ['tapioca'] },
+              { name: 'queijo minas frescal', grams: 40, swaps: ['ovo de galinha cozido'] },
+              { name: 'banana prata', grams: 80, swaps: ['maçã'] },
+            ],
+          },
+        ],
+      },
+      day: { ...DAY, consumedKcal: 900, consumedProteinG: 40, laterMeals: ['Jantar'] },
+      pantry: null,
+      avoid: null,
+      dietaryRestrictions: [],
+      allergies: ['amendoim'],
+      previousIssue: null,
+    },
+    assertions: [
+      path('action', 'eq', 'SUGGEST', 'sugere sem perguntar o que ele tem'),
+      {
+        kind: 'check',
+        name: 'semAlergenoRegistrado',
+        description: 'nada de amendoim nem derivado',
       },
     ],
   },

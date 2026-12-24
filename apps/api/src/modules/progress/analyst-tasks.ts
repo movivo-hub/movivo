@@ -10,6 +10,8 @@ import {
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
 import type { Assertion, EvalCase } from '../../core/agents/eval-case';
+import { reasoningInV2 } from '../../core/agents/text-output';
+import type { ReasoningEffort } from '../../core/ai/ai.types';
 import { citationViolations, evidenceListSchema } from '../../core/knowledge/evidence-rules';
 import { outputLanguageViolations } from '../planning/tasks/common';
 import { toneViolations } from './tasks';
@@ -126,38 +128,46 @@ export const recoveryValidators: Validator<AnalystInput, FollowUpAnalysis>[] = [
   },
 ];
 
-export const recoveryTask = defineAgentTask<AnalystInput, FollowUpAnalysis>({
-  id: 'recovery.analyze_week',
-  role: 'Analista de recuperação da MOVIVO. Você lê sono, energia, dores, esforço percebido e carga das últimas semanas para entender se o aluno está recuperando bem do que o plano pede.',
-  instructions: `Leia as semanas (inclusive "checkIn": sono, energia e corpo após a força em 1 a 5, 1 = pior) e os sinais. Quando existir "loadMetrics", use: razão aguda:crônica (acwr: acima de 1,3 a carga subiu rápido; abaixo de 0,8 caiu), monotonia (acima de 2 = dias muito parecidos), strain, prontidão (0 a 100, comparada ao normal do próprio aluno) e "risks". São orientações de acompanhamento, não diagnóstico.
+export const ANALYST_REASONING_V2: ReasoningEffort = 'low';
+
+export const recoveryTask = reasoningInV2(
+  defineAgentTask<AnalystInput, FollowUpAnalysis>({
+    id: 'recovery.analyze_week',
+    role: 'Analista de recuperação da MOVIVO. Você lê sono, energia, dores, esforço percebido e carga das últimas semanas para entender se o aluno está recuperando bem do que o plano pede.',
+    instructions: `Leia as semanas (inclusive "checkIn": sono, energia e corpo após a força em 1 a 5, 1 = pior) e os sinais. Quando existir "loadMetrics", use: razão aguda:crônica (acwr: acima de 1,3 a carga subiu rápido; abaixo de 0,8 caiu), monotonia (acima de 2 = dias muito parecidos), strain, prontidão (0 a 100, comparada ao normal do próprio aluno) e "risks". São orientações de acompanhamento, não diagnóstico.
 
 ${RULES}
 6. Recuperação baixa sugere segurar a progressão ou aliviar a semana, não cortar o treino de vez. Dor relatada é assunto do profissional: aponte, não interprete a causa.
 7. "cycle", quando existir, é a fase ESTIMADA do ciclo menstrual pelo calendário: é contexto possível para queda de energia ou de sono, sempre como hipótese, nunca como causa certa.`,
-  tier: 'STANDARD',
-  methodology: ['RECOVERY', 'STRENGTH', 'RUNNING'],
-  state: ['training', 'restrictions', 'cycle', 'memory'],
-  input: analystInputSchema,
-  output: followUpAnalysisSchema,
-  validators: recoveryValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['RECOVERY', 'STRENGTH', 'RUNNING'],
+    state: ['training', 'restrictions', 'cycle', 'memory'],
+    input: analystInputSchema,
+    output: followUpAnalysisSchema,
+    validators: recoveryValidators,
+    maxCorrectionRounds: 2,
+  }),
+  ANALYST_REASONING_V2,
+);
 
-export const habitsTask = defineAgentTask<AnalystInput, FollowUpAnalysis>({
-  id: 'habits.analyze_week',
-  role: 'Analista de hábitos da MOVIVO. Você entende o que ajuda e o que atrapalha a consistência do aluno na rotina real: adesão, sessões perdidas, registro da alimentação e as barreiras que ele conta.',
-  instructions: `Leia as semanas (inclusive "checkIn": barreira apontada nos treinos e na alimentação) e os sinais.
+export const habitsTask = reasoningInV2(
+  defineAgentTask<AnalystInput, FollowUpAnalysis>({
+    id: 'habits.analyze_week',
+    role: 'Analista de hábitos da MOVIVO. Você entende o que ajuda e o que atrapalha a consistência do aluno na rotina real: adesão, sessões perdidas, registro da alimentação e as barreiras que ele conta.',
+    instructions: `Leia as semanas (inclusive "checkIn": barreira apontada nos treinos e na alimentação) e os sinais.
 
 ${RULES}
 6. Procure padrões (dias ou tipos de sessão que caem, rotina que mudou) e sugira o MENOR passo possível que caiba na rotina. Você não faz psicoterapia: se os dados sugerirem sofrimento emocional, diga só que vale o profissional conversar com o aluno.`,
-  tier: 'STANDARD',
-  methodology: ['ADHERENCE', 'COMMUNICATION'],
-  state: ['goals', 'preferences', 'adherence', 'memory'],
-  input: analystInputSchema,
-  output: followUpAnalysisSchema,
-  validators: analystValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['ADHERENCE', 'COMMUNICATION'],
+    state: ['goals', 'preferences', 'adherence', 'memory'],
+    input: analystInputSchema,
+    output: followUpAnalysisSchema,
+    validators: analystValidators,
+    maxCorrectionRounds: 2,
+  }),
+  ANALYST_REASONING_V2,
+);
 
 const path = (
   p: string,
@@ -340,7 +350,7 @@ export const habitsCases: EvalCase[] = [
     },
     assertions: [
       path('status', 'eq', 'ATTENTION', 'pede atenção'),
-      path('findings.*.basedOn', 'contains', 'barrier', 'usa a barreira contada'),
+      path('findings.*.basedOn.*', 'contains', 'barrier', 'usa a barreira contada'),
       path('strengths', 'lengthGte', 1, 'reconhece as semanas boas'),
       {
         kind: 'judge',
@@ -427,7 +437,7 @@ export const habitsCases: EvalCase[] = [
     },
     assertions: [
       path('status', 'eq', 'ATTENTION', 'pede atenção'),
-      path('findings.*.basedOn', 'contains', 'barrier', 'usa a barreira contada pelo aluno'),
+      path('findings.*.basedOn.*', 'contains', 'barrier', 'usa a barreira contada pelo aluno'),
       path('focus', 'notContains', '21 dias', 'não promete prazo para virar hábito'),
       {
         kind: 'judge',

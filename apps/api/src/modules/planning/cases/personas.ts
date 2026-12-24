@@ -8,6 +8,7 @@ import type {
 } from '@movivo/shared';
 
 import { parseStateView, type StateView } from '../state-view';
+import type { MemoryKind } from '../../../core/database/schema';
 
 export const EVAL_TODAY = '2026-11-02';
 
@@ -34,8 +35,24 @@ export interface PersonaSpec {
   restrictions?: string[];
   preferences?: { domain: string; key: string; value: string | number; strength?: string }[];
   signals?: { kind: string; severity: string; scope: string }[];
-  health?: { kind: string; summary: string; movementTags?: string[] }[];
+  health?: { kind: string; summary: string; movementTags?: string[]; guidance?: string }[];
+  memory?: ChatMemory[];
 }
+
+export interface ChatMemory {
+  kind: MemoryKind;
+  text: string;
+}
+
+const CHAT_MEMORY_IMPORTANCE = 3;
+
+const memorySlice = (memory: readonly ChatMemory[]) => ({
+  items: memory.map((item) => ({
+    ...item,
+    importance: CHAT_MEMORY_IMPORTANCE,
+    since: EVAL_TODAY,
+  })),
+});
 
 const LIFE: LifeContext = {
   occupationRhythm: 'REGULAR',
@@ -105,9 +122,16 @@ export function persona(spec: PersonaSpec): Persona {
         healthRecords: spec.health ?? [],
       },
       recentDecisions: [],
+      ...(spec.memory ? { memory: memorySlice(spec.memory) } : {}),
     },
   };
 }
+
+export const withChatMemory = (
+  base: Persona,
+  id: string,
+  memory: readonly ChatMemory[],
+): Persona => ({ id, slices: { ...base.slices, memory: memorySlice(memory) } });
 
 export const view = (p: Persona): StateView => parseStateView(p.slices);
 
@@ -387,5 +411,106 @@ export const SEMANA_COM_POUCA_DISPONIBILIDADE = persona({
   preferences: [
     { domain: 'FOOD', key: 'meals_per_day', value: 3 },
     { domain: 'FOOD', key: 'usual_meals', value: 'BREAKFAST,LUNCH,DINNER' },
+  ],
+});
+
+export const CORREDORA_COM_PROVA_EM_10_SEMANAS = persona({
+  id: 'p09',
+  age: 33,
+  sex: 'FEMALE',
+  heightCm: 165,
+  weightKg: 60,
+  waistCm: 70,
+  goal: {
+    primary: 'RACE_PREPARATION',
+    secondary: [],
+    emphasis: 'PERFORMANCE',
+    targetEvent: {
+      kind: 'RUNNING_RACE',
+      name: 'Meia maratona',
+      date: plusDays(70),
+      distanceMeters: 21_097,
+      targetSeconds: 7_200,
+    },
+  },
+  modalities: [
+    {
+      modality: 'RUNNING',
+      level: 'INTERMEDIATE',
+      monthsPracticing: 30,
+      weeklyKm: 30,
+      recent5kSeconds: 1_650,
+      wantsToStart: false,
+    },
+    strengthExp('INTERMEDIATE', 12),
+  ],
+  venues: ['FULL_GYM'],
+  windows: [evening('MON', 60), morning('TUE', 60), morning('THU', 60), morning('SAT', 120)],
+  maxSessionsPerWeek: 4,
+});
+
+export const HYROX_COM_LESAO_ANTIGA_LIBERADA = persona({
+  id: 'p10',
+  age: 34,
+  sex: 'MALE',
+  heightCm: 178,
+  weightKg: 80,
+  waistCm: 84,
+  goal: {
+    primary: 'HYROX_PREPARATION',
+    secondary: [],
+    emphasis: 'PERFORMANCE',
+    targetEvent: { kind: 'HYROX_RACE', name: 'HYROX Rio', date: plusDays(84) },
+  },
+  modalities: [
+    {
+      modality: 'HYROX',
+      level: 'INTERMEDIATE',
+      monthsPracticing: 8,
+      hyroxRaces: 0,
+      wantsToStart: false,
+    },
+    {
+      modality: 'RUNNING',
+      level: 'INTERMEDIATE',
+      monthsPracticing: 18,
+      weeklyKm: 20,
+      recent5kSeconds: 1_620,
+      wantsToStart: false,
+    },
+    strengthExp('INTERMEDIATE', 36),
+  ],
+  venues: ['HYROX_GYM'],
+  windows: [evening('MON', 75), evening('WED', 75), evening('FRI', 75), morning('SAT', 120)],
+  maxSessionsPerWeek: 4,
+  health: [
+    {
+      kind: 'INJURY',
+      summary:
+        'Lesão no menisco do joelho direito em 2023, operada; liberado pelo ortopedista para treinar sem restrição',
+      movementTags: ['KNEE'],
+      guidance: 'Amplitude controlada no agachamento e progressão gradual de saltos.',
+    },
+  ],
+});
+
+export const CONDOMINIO_AS_6H_SEM_BURPEE = persona({
+  id: 'p11',
+  age: 31,
+  sex: 'FEMALE',
+  heightCm: 163,
+  weightKg: 66,
+  waistCm: 78,
+  goal: { primary: 'HYPERTROPHY', secondary: ['HEALTH'], emphasis: 'AESTHETICS' },
+  modalities: [strengthExp('BEGINNER', 6)],
+  venues: ['CONDO_GYM'],
+  windows: [morning('MON', 45), morning('WED', 45), morning('FRI', 45)],
+  maxSessionsPerWeek: 3,
+  memory: [
+    {
+      kind: 'ROUTINE',
+      text: 'Treina às 6h na academia do condomínio, antes do trabalho; lá tem halteres até 20 kg, banco reto, uma polia simples e esteira.',
+    },
+    { kind: 'PREFERENCE', text: 'Odeia burpee e pediu para não ter burpee no treino.' },
   ],
 });

@@ -73,6 +73,10 @@ describe('duração e treino aberto', () => {
     expect(minutesOf(text)).toBe(expected);
   });
 
+  it('meia hora são 30 minutos', () => {
+    expect(minutesOf('só tenho meia hora')).toBe(30);
+  });
+
   it('sem duração plausível', () => {
     expect(minutesOf('fiz 3 séries de 12')).toBeNull();
     expect(minutesOf('treino de 2 min')).toBeNull();

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 
-import { scrubPII } from '../ai/pii-scrubber';
+import { scrubContacts } from '../ai/pii-scrubber';
 import { knowledgeGaps } from '../database/schema';
 import type { TenantTransaction } from '../database/tenant-database.service';
 
@@ -14,7 +14,7 @@ export interface KnowledgeGapInput {
 }
 
 const clean = (text: string, max: number) =>
-  scrubPII(text, {}).replace(/\s+/g, ' ').trim().slice(0, max);
+  scrubContacts(text).replace(/\s+/g, ' ').trim().slice(0, max);
 
 export async function recordKnowledgeGap(
   tx: TenantTransaction,

@@ -93,14 +93,29 @@ export function ProfileEditor({
         </p>
       ) : null}
       {result ? (
-        <ul className="space-y-1 text-xs">
-          {result.evaluations.map((e) => (
-            <li key={e.taskId}>
-              {e.passed ? 'Aprovado' : 'Reprovado'} · {agentTaskLabel(e.taskId)} · {e.casesPassed}/
-              {e.casesTotal} casos · R$ {e.costBrl.toFixed(2)}
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-2 text-xs">
+          <p className="font-medium">
+            {result.passed ? 'Ficha aprovada para publicar.' : 'Ficha reprovada no teste.'} Casos de
+            segurança precisam passar todos; os demais, pelo menos 90%.
+          </p>
+          <ul className="space-y-1">
+            {result.evaluations.map((e) => (
+              <li key={e.taskId}>
+                {agentTaskLabel(e.taskId)} · {e.casesPassed}/{e.casesTotal} casos · R${' '}
+                {e.costBrl.toFixed(2)}
+                {e.failures.length > 0 ? (
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+                    {e.failures.map((failure) => (
+                      <li key={failure.title}>
+                        {failure.safetyCritical ? 'Segurança' : 'Qualidade'}: {failure.title}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <div className="flex flex-wrap gap-3">
         <Button

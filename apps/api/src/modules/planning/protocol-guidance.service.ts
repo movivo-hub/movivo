@@ -4,6 +4,7 @@ import { PinoLogger } from 'nestjs-pino';
 
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
 import type { AgentTask } from '../../core/agents/agent-task';
+import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
 import {
   nutritionPlans,
   protocolGuidances,
@@ -19,8 +20,10 @@ import { KnowledgeRetrievalService } from '../../core/knowledge/knowledge-retrie
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import {
+  explanationDomains,
   explanationMessageTask,
   explanationTopicsTask,
+  explanationWithMethodology,
   type ExplanationMessageInput,
   type ExplanationTopicsInput,
 } from './tasks/explanation';
@@ -51,6 +54,7 @@ export class ProtocolGuidanceService {
     private readonly retrieval: KnowledgeRetrievalService,
     private readonly stateReader: StudentStateReader,
     private readonly methodology: PublishedMethodologyReader,
+    private readonly flags: BehaviorFlagsReader,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(ProtocolGuidanceService.name);
@@ -88,7 +92,17 @@ export class ProtocolGuidanceService {
         );
       }
       if (supported.length === 0) return null;
-      const written = await this.run(explanationMessageTask, userId, {
+      const { conversationEngine } = await this.flags.current();
+      const task =
+        conversationEngine === 'agent'
+          ? explanationWithMethodology(
+              explanationDomains(
+                supported,
+                protocol.training?.sessions.map(({ modality }) => modality) ?? [],
+              ),
+            )
+          : explanationMessageTask;
+      const written = await this.run(task, userId, {
         firstName: await this.firstName(userId),
         topics: supported,
       });

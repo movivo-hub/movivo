@@ -42,8 +42,9 @@ describe('rota dos testes do painel', () => {
 
   it('o modelo barato tem preço próprio: custa muito menos que o preço-padrão', () => {
     const usage = { tokensInput: 100_000, tokensCached: 0, tokensOutput: 20_000 };
-    const cheap = costBrl('deepseek-flash', usage, 5.5);
-    const unknown = costBrl('modelo-sem-preco', usage, 5.5);
+    const peak = new Date('2026-12-16T08:00:00Z');
+    const cheap = costBrl('deepseek-flash', usage, 5.5, peak);
+    const unknown = costBrl('modelo-sem-preco', usage, 5.5, peak);
     expect(cheap).toBeGreaterThan(0);
     expect(cheap).toBeLessThan(unknown / 5);
   });

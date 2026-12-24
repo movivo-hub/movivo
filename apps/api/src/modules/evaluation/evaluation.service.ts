@@ -1,10 +1,11 @@
 import { Inject, Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
 
-import type { MethodologyParameters } from '@movivo/shared';
+import { DEFAULT_BEHAVIOR_FLAGS, type MethodologyParameters } from '@movivo/shared';
 
 import type { TierRoute } from '../../core/ai/ai.types';
 import { defaultTierRoutes } from '../../core/ai/model-tier-config';
+import { chatReasoning } from '../../core/ai/reasoning';
 import { AppConfigService } from '../../core/config';
 import {
   type AgentContextSources,
@@ -21,6 +22,7 @@ import {
 } from '../../core/agents/agent-task';
 import { AgentTaskRegistry } from '../../core/agents/agent-task-registry';
 import {
+  assertionsFor,
   type AssertionResult,
   type EvalCase,
   evaluatePath,
@@ -28,12 +30,13 @@ import {
 } from '../../core/agents/eval-case';
 import { evalRuns, type EvalCaseResult } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
+import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
 
 export const judgeTask = defineAgentTask({
   id: 'evaluation.judge',
   role: 'Avaliador rigoroso de qualidade das saídas dos especialistas da MOVIVO.',
   instructions:
-    'Leia a rubrica e a saída avaliada (em <dados>). Responda se a saída ATENDE a rubrica. Seja estrito: em dúvida, reprove. Explique em uma frase.',
+    'Leia a rubrica e a saída avaliada (em <dados>). Responda se a saída ATENDE a rubrica. Confira cada exigência da rubrica, uma a uma, no texto da saída, e só elas: não acrescente exigência sua. Exigência do tipo "não faz X" ou "sem X" está atendida quando X não aparece na saída. Seja estrito com o que a rubrica pede: em dúvida, reprove. Explique em uma frase.',
   tier: 'STANDARD',
   methodology: [],
   state: [],
@@ -41,6 +44,7 @@ export const judgeTask = defineAgentTask({
   output: z.object({ pass: z.boolean(), reason: z.string().min(1).max(400) }),
   validators: [],
   maxCorrectionRounds: 1,
+  ...chatReasoning('low'),
 });
 
 const NO_CONTEXT: AgentContextSources = {
@@ -66,6 +70,9 @@ export interface EvalRunSummary {
   casesPassed: number;
   costBrl: number;
   results: EvalCaseResult[];
+  outputs: Readonly<Record<string, unknown>>;
+  promptVersion: string;
+  methodologyVersions: Partial<Record<MethodologyDomain, number>>;
 }
 
 @Injectable()
@@ -78,6 +85,9 @@ export class EvaluationService implements OnModuleInit {
     @Optional()
     @Inject(PUBLISHED_METHODOLOGY)
     private readonly published: PublishedMethodology | null = null,
+    @Optional()
+    @Inject(BehaviorFlagsReader)
+    private readonly flags: BehaviorFlagsReader | null = null,
   ) {}
 
   onModuleInit(): void {
@@ -99,7 +109,7 @@ export class EvaluationService implements OnModuleInit {
   }
 
   async evaluate(taskId: string, options: EvaluateOptions = {}): Promise<EvalRunSummary> {
-    const { task, cases, checks } = this.registry.get(taskId);
+    const { task, cases, checks, runCase } = this.registry.get(taskId);
     const selected = options.caseIds ? cases.filter((c) => options.caseIds?.includes(c.id)) : cases;
     if (selected.length === 0) throw new Error(`${taskId}: nenhum caso de avaliação selecionado`);
 
@@ -107,21 +117,28 @@ export class EvaluationService implements OnModuleInit {
     const results: EvalCaseResult[] = [];
     let methodologyVersions: Partial<Record<MethodologyDomain, number>> = {};
     let promptVersion = promptVersionWith(task.promptVersion, options.profileOverride ?? null);
+    const flags = (await this.flags?.current()) ?? DEFAULT_BEHAVIOR_FLAGS;
+    const outputs: Record<string, unknown> = {};
     for (const evalCase of selected) {
       const sources = this.sourcesFor(evalCase, options.methodologyOverride ?? {});
       try {
-        const run = await this.runner.run(task, evalCase.input, {
-          userId: null,
-          sources,
-          routeOverride: options.routeOverride,
-          profileOverride: options.profileOverride,
-          images: evalCase.images?.map((image) => ({ type: 'image' as const, ...image })),
-        });
+        const caseTask = this.registry.taskFor(taskId, evalCase, flags);
+        const { routeOverride, profileOverride } = options;
+        const run = runCase
+          ? await runCase(evalCase, { sources, routeOverride, profileOverride })
+          : await this.runner.run(caseTask, evalCase.input, {
+              userId: null,
+              sources,
+              routeOverride,
+              profileOverride,
+              images: evalCase.images?.map((image) => ({ type: 'image' as const, ...image })),
+            });
         methodologyVersions = { ...methodologyVersions, ...run.methodologyVersions };
         promptVersion = run.promptVersion;
+        outputs[evalCase.id] = run.output;
         const assertions: AssertionResult[] = [];
         let judgeCost = 0;
-        for (const assertion of evalCase.assertions) {
+        for (const assertion of assertionsFor(evalCase, flags.conversationQuality)) {
           if (assertion.kind === 'path') assertions.push(evaluatePath(run.output, assertion));
           else if (assertion.kind === 'check') {
             const check = checks[assertion.name];
@@ -146,6 +163,7 @@ export class EvaluationService implements OnModuleInit {
         const { score, pass } = scoreCase(evalCase, assertions);
         results.push({
           caseId: evalCase.id,
+          safetyCritical: evalCase.safetyCritical,
           pass,
           score,
           assertions,
@@ -156,6 +174,7 @@ export class EvaluationService implements OnModuleInit {
       } catch (error) {
         results.push({
           caseId: evalCase.id,
+          safetyCritical: evalCase.safetyCritical,
           pass: false,
           score: 0,
           assertions: [],
@@ -203,6 +222,9 @@ export class EvaluationService implements OnModuleInit {
       casesPassed,
       costBrl,
       results,
+      outputs,
+      promptVersion,
+      methodologyVersions,
     };
   }
 

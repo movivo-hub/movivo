@@ -34,7 +34,7 @@ export default defineConfig({
         statements: 81,
         branches: 72,
         functions: 77,
-        lines: 82,
+        lines: 83,
       },
     },
   },

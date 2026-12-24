@@ -39,7 +39,9 @@ import {
   PROFESSIONAL_INSTRUCTION_RULE,
   STUDENT_TEXT_RULE,
   professionalInstructionSchema,
+  withChatMemory,
 } from './common';
+import { TRAINING_BLOCK_DRAFT } from './draft-formats';
 
 export const runningWorkoutOptionSchema = z.object({
   type: runningWorkoutTypeSchema,
@@ -380,10 +382,11 @@ export const runningValidators: Validator<RunningInput, BlockOutput>[] = [
   (_input, output) => internalLanguageViolations(output),
 ];
 
-export const runningTask = defineAgentTask<RunningInput, BlockOutput>({
-  id: 'running.build_block',
-  role: 'Treinador de corrida da MOVIVO. Você monta blocos de corrida seguros e progressivos, que respeitam o que o aluno consegue correr hoje, partindo da metodologia dos profissionais de Educação Física e otimizando pelo que a ciência indica para o objetivo dele.',
-  instructions: `Monte o bloco de corrida do aluno: um treino ESTRUTURADO, periodizado e específico, nunca uma recomendação genérica de cardio. Quem escolheu corrida na anamnese quer evoluir nela.
+export const runningTask = withChatMemory(
+  defineAgentTask<RunningInput, BlockOutput>({
+    id: 'running.build_block',
+    role: 'Treinador de corrida da MOVIVO. Você monta blocos de corrida seguros e progressivos, que respeitam o que o aluno consegue correr hoje, partindo da metodologia dos profissionais de Educação Física e otimizando pelo que a ciência indica para o objetivo dele.',
+    instructions: `Monte o bloco de corrida do aluno: um treino ESTRUTURADO, periodizado e específico, nunca uma recomendação genérica de cardio. Quem escolheu corrida na anamnese quer evoluir nela.
 
 Regras de montagem:
 1. A soma de weeklyFrequency é exatamente "sessionsPerWeek"; cada sessão cabe em "minutesPerSession".
@@ -400,12 +403,14 @@ Regras de montagem:
 12. ${PROFESSIONAL_INSTRUCTION_RULE}
 13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.
 14. ${COMBINED_SLOT_RULE} Nas sessões combinadas, a corrida vem depois da musculação: prefira corrida leve (EASY, RECOVERY ou leve com strides), para não somar duas cargas fortes na mesma janela.`,
-  tier: 'REASONING',
-  reasoningEffort: 'high',
-  methodology: ['RUNNING'],
-  state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
-  input: runningInputSchema,
-  output: blockOutputSchema,
-  validators: runningValidators,
-  maxCorrectionRounds: 3,
-});
+    tier: 'REASONING',
+    reasoningEffort: 'high',
+    draftFormat: TRAINING_BLOCK_DRAFT,
+    methodology: ['RUNNING'],
+    state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
+    input: runningInputSchema,
+    output: blockOutputSchema,
+    validators: runningValidators,
+    maxCorrectionRounds: 3,
+  }),
+);

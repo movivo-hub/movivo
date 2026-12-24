@@ -14,7 +14,9 @@ import {
   PROFESSIONAL_INSTRUCTION_RULE,
   STUDENT_TEXT_RULE,
   professionalInstructionSchema,
+  withChatMemory,
 } from './common';
+import { TRAINING_BLOCK_DRAFT } from './draft-formats';
 
 export const hyroxInputSchema = z.object({
   level: z.enum(['BEGINNER', 'INTERMEDIATE', 'ADVANCED']),
@@ -151,10 +153,11 @@ export const hyroxValidators: Validator<HyroxInput, BlockOutput>[] = [
   },
 ];
 
-export const hyroxTask = defineAgentTask<HyroxInput, BlockOutput>({
-  id: 'hyrox.build_block',
-  role: 'Treinador de HYROX da MOVIVO. Você prepara o aluno para o formato da prova (oito quilômetros de corrida intercalados com oito estações) com progressão segura e adaptada ao equipamento que ele realmente tem.',
-  instructions: `Monte o bloco específico de HYROX do aluno.
+export const hyroxTask = withChatMemory(
+  defineAgentTask<HyroxInput, BlockOutput>({
+    id: 'hyrox.build_block',
+    role: 'Treinador de HYROX da MOVIVO. Você prepara o aluno para o formato da prova (oito quilômetros de corrida intercalados com oito estações) com progressão segura e adaptada ao equipamento que ele realmente tem.',
+    instructions: `Monte o bloco específico de HYROX do aluno.
 
 Regras de montagem:
 1. A soma de weeklyFrequency é exatamente "sessionsPerWeek"; cada sessão cabe em "minutesPerSession".
@@ -166,12 +169,14 @@ Regras de montagem:
 7. ${BODY_COMPOSITION_RULE}
 8. ${PROFESSIONAL_INSTRUCTION_RULE}
 9. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões e notas.`,
-  tier: 'REASONING',
-  reasoningEffort: 'high',
-  methodology: ['HYROX'],
-  state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
-  input: hyroxInputSchema,
-  output: blockOutputSchema,
-  validators: hyroxValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'REASONING',
+    reasoningEffort: 'high',
+    draftFormat: TRAINING_BLOCK_DRAFT,
+    methodology: ['HYROX'],
+    state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
+    input: hyroxInputSchema,
+    output: blockOutputSchema,
+    validators: hyroxValidators,
+    maxCorrectionRounds: 2,
+  }),
+);

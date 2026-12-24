@@ -37,4 +37,6 @@ export interface WhatsappOutboundJob {
   documents?: readonly WhatsappDocument[];
   closingText?: string;
   recorded?: boolean;
+  sourceType?: string;
+  typingMs?: number;
 }

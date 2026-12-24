@@ -169,11 +169,18 @@ afterAll(async () => {
 describe('StudentStateReader', () => {
   it('monta as fatias pedidas a partir das tabelas, sem PII direta', async () => {
     const userId = await createStudent('Fulano de Tal Teste');
-    const { slices } = await reader.read(
+    const { slices, identity, now } = await reader.read(
       userId,
       ['identity', 'goals', 'availability', 'preferences', 'body', 'adherence'],
       NOW,
     );
+    expect(identity).toMatchObject({ fullName: 'Fulano de Tal Teste' });
+    expect(now).toEqual({
+      data: '2026-11-04',
+      diaDaSemana: 'quarta-feira',
+      hora: '09:00',
+      fuso: 'America/Sao_Paulo',
+    });
     expect(slices.identity).toMatchObject({ ageYears: 30, biologicalSex: 'MALE', heightCm: 178 });
     expect(slices.goals).toMatchObject({ declared: { primary: 'HYPERTROPHY' }, strategy: null });
     expect(slices.availability).toEqual([

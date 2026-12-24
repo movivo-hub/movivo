@@ -4,6 +4,7 @@ import { EXERCISE_CATALOG } from '../catalog/exercises/exercise-catalog';
 import {
   isShortAnswer,
   matchPlanExercise,
+  namedTarget,
   resolveRequestedTarget,
   type PlanExercise,
 } from './swap-resolution';
@@ -110,5 +111,20 @@ describe('resposta à pergunta de alcance', () => {
         'Seria mais o treino de quadríceps, quarta que vem queria junto com o protocolo as cargas',
       ),
     ).toBe(false);
+  });
+});
+
+describe('exercício pedido pelo aluno', () => {
+  it('só vale quando ele deu um nome', () => {
+    expect(namedTarget(' cadeira flexora ')).toBe('cadeira flexora');
+    for (const vague of [
+      'outro que não incomode',
+      'um parecido',
+      'qualquer um',
+      'Algo mais leve',
+    ]) {
+      expect(namedTarget(vague)).toBeNull();
+    }
+    expect(namedTarget(null)).toBeNull();
   });
 });

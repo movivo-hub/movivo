@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { ValidationContext } from '../../../core/agents/agent-task';
 import {
+  explanationDomains,
   explanationMessageTask,
   explanationMessageValidators,
   explanationTopicsTask,
   explanationTopicsValidators,
+  explanationWithMethodology,
   type ExplanationMessageInput,
   type ExplanationMessageOutput,
   type ExplanationTopicsInput,
@@ -95,5 +97,50 @@ describe('coordination.explain_protocol', () => {
     expect(messages).toContain('metodologia');
     expect(messages).toContain('cite só ids');
     expect(messages).toContain('travessão');
+  });
+});
+
+describe('explicação com a metodologia do protocolo', () => {
+  const evidence = (id: string, text = 'texto') => [{ id, title: 'Consenso', text }];
+  const nutritionTopic = { ...topic, domain: 'NUTRITION' as const };
+
+  it('leva só os domínios dos pontos: modalidades do plano, segurança e alimentação', () => {
+    const training = [{ ...topic, evidence: evidence('a') }];
+    const nutrition = [{ ...nutritionTopic, evidence: evidence('b') }];
+    expect(explanationDomains(training, ['STRENGTH', 'EXTERNAL_SPORT'])).toEqual([
+      'STRENGTH',
+      'SAFETY',
+    ]);
+    expect(explanationDomains(training, ['RUNNING', 'STRENGTH'])).toEqual([
+      'STRENGTH',
+      'RUNNING',
+      'HYBRID',
+      'SAFETY',
+    ]);
+    expect(explanationDomains(nutrition, ['STRENGTH'])).toEqual(['NUTRITION']);
+    expect(explanationDomains([...training, ...nutrition], [])).toEqual(['SAFETY', 'NUTRITION']);
+  });
+
+  it('exige um trecho por ponto e só avisa sobre número de estudo que não veio do trecho', async () => {
+    const task = explanationWithMethodology(['STRENGTH', 'SAFETY']);
+    const input: ExplanationMessageInput = {
+      firstName: null,
+      topics: [
+        { ...topic, evidence: evidence('a', 'Seguimento de 12 semanas.') },
+        { ...nutritionTopic, evidence: evidence('b') },
+      ],
+    };
+    const check = async (message: string, sourceIds: string[]) =>
+      (await Promise.all(task.validators.map((v) => v(input, { message, sourceIds }, ctx)))).flat();
+    const base = 'Dor até 3/10 durante o treino está dentro do combinado. ';
+
+    expect(await check(`${base}Os estudos indicam melhora em 12 semanas.`, ['a', 'b'])).toEqual([]);
+    expect(await check(`${base}Os estudos indicam melhora de 40%.`, ['a'])).toEqual([
+      expect.objectContaining({ path: 'sourceIds', message: expect.stringContaining('ponto 2') }),
+      expect.objectContaining({ severity: 'ADVISORY', message: expect.stringContaining('40') }),
+    ]);
+    expect(await check(`${base}Os estudos indicam o exercício.`, ['a', 'b'])).toEqual([]);
+    expect(task.promptVersion).not.toBe(explanationMessageTask.promptVersion);
+    expect(task.instructions).toContain('ponto de parar na hora');
   });
 });

@@ -19,7 +19,7 @@ const delta = (content: string | null, extra: Record<string, unknown> = {}) =>
   event({ choices: [{ delta: { content, ...extra } }] });
 
 describe('leitura da resposta em fluxo (chat completions)', () => {
-  it('junta o texto dos pedaços, ignora o raciocínio e os sinais de conexão viva e guarda o uso', async () => {
+  it('junta o texto dos pedaços, devolve o raciocínio à parte, ignora os sinais de conexão viva e guarda o uso', async () => {
     const usage = { prompt_tokens: 100, completion_tokens: 40, prompt_cache_hit_tokens: 60 };
     const result = await readChatCompletionStream(
       streamOf(
@@ -31,7 +31,7 @@ describe('leitura da resposta em fluxo (chat completions)', () => {
         'data: [DONE]\n\n',
       ),
     );
-    expect(result).toEqual({ content: '{"ok":true}', usage });
+    expect(result).toEqual({ content: '{"ok":true}', usage, reasoning: 'pensando' });
   });
 
   it('linha partida entre pedaços e acento dividido no meio dos bytes', async () => {

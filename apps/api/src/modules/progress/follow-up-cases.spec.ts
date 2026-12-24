@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { reengagementPlanTask, trackingGapTask } from './reengagement-tasks';
-import { trainingDailyTask } from './daily-specialists-tasks';
+import {
+  specialistTalkTask,
+  trainingDailyTask,
+  wellbeingDailyTask,
+} from './daily-specialists-tasks';
 import { followUpCases } from './follow-up-cases';
 import { nutritionFollowUpTask } from './nutrition-follow-up-tasks';
 import { trainingFollowUpTask } from './training-follow-up-tasks';
@@ -12,6 +16,8 @@ const tasks = [
   reengagementPlanTask,
   trackingGapTask,
   trainingDailyTask,
+  wellbeingDailyTask,
+  specialistTalkTask,
 ];
 
 describe('casos de avaliação dos agentes de acompanhamento', () => {

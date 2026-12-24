@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { weekMetricsSchema } from '@movivo/shared';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { fold, outputLanguageViolations } from '../planning/tasks/common';
 import {
   commitmentReviewSchema,
@@ -183,6 +185,7 @@ A avaliação física visual ("bodyComposition": faixa de gordura por foto, grup
 
 Regras: leituras específicas, com números. "nextStep" é UM passo pequeno. Sem diagnóstico, remédio ou promessa de resultado. Sem culpa. Não repita o que já foi dito.`,
   tier: 'REASONING',
+  reasoningEffort: 'medium',
   methodology: ['STRENGTH', 'RUNNING', 'HYROX', 'HYBRID', 'RECOVERY', 'ADHERENCE'],
   state: [
     'identity',
@@ -233,10 +236,11 @@ export const trainingTalkValidators: Validator<TrainingTalkInput, TrainingTalk>[
     ),
 ];
 
-export const trainingTalkTask = defineAgentTask<TrainingTalkInput, TrainingTalk>({
-  id: 'communication.training_follow_up',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Toda semana você conversa sobre o treino dele como quem acompanha de verdade: reconhece o que ele fez, explica o que viu e propõe um passo.',
-  instructions: `Escreva 1 a 3 mensagens curtas de WhatsApp com o retorno de treino da semana, a partir da leitura do especialista ("followUp").
+export const trainingTalkTask = withConversationV2(
+  defineAgentTask<TrainingTalkInput, TrainingTalk>({
+    id: 'communication.training_follow_up',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Toda semana você conversa sobre o treino dele como quem acompanha de verdade: reconhece o que ele fez, explica o que viu e propõe um passo.',
+    instructions: `Escreva 1 a 3 mensagens curtas de WhatsApp com o retorno de treino da semana, a partir da leitura do especialista ("followUp").
 
 Regras:
 1. Comece pelo que foi bem (um fato de "findings"). Se "firstName" existir, use-o uma vez.
@@ -244,11 +248,13 @@ Regras:
 2b. Se "followUp.commitmentReview" tiver itens, reconheça o que foi cumprido (KEPT) com um fato dos dados e trate o resto sem cobrança: o que atrapalhou e o que dá para ajustar.
 3. Se houver "progressionTry", passe como tentativa da semana, com o critério para voltar atrás. Termine com o "nextStep" e, se houver, a "question" (uma só).
 4. Sem culpa, sem diagnóstico, sem remédio, sem promessa de resultado.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION'],
-  state: ['identity', 'memory', 'conversation'],
-  input: trainingTalkInputSchema,
-  output: trainingTalkSchema,
-  validators: trainingTalkValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION'],
+    state: ['identity', 'memory', 'conversation'],
+    input: trainingTalkInputSchema,
+    output: trainingTalkSchema,
+    validators: trainingTalkValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);

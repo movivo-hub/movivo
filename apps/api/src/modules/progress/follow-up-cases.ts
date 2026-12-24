@@ -1,6 +1,10 @@
 import type { Assertion, EvalCase } from '../../core/agents/eval-case';
 import { reengagementPlanTask, trackingGapTask } from './reengagement-tasks';
-import { trainingDailyTask } from './daily-specialists-tasks';
+import {
+  specialistTalkTask,
+  trainingDailyTask,
+  wellbeingDailyTask,
+} from './daily-specialists-tasks';
 import { nutritionFollowUpTask } from './nutrition-follow-up-tasks';
 import { trainingFollowUpTask } from './training-follow-up-tasks';
 
@@ -431,10 +435,80 @@ export const trainingDailyCases: EvalCase[] = [
   },
 ];
 
+const HEAVY_WEEK =
+  'Semana puxada no trabalho, tô dormindo umas 5 horas e ansiosa com a apresentação de sexta.';
+
+export const wellbeingDailyCases: EvalCase[] = [
+  {
+    ...base,
+    taskId: wellbeingDailyTask.id,
+    id: 'relato-de-semana-pesada-no-chat',
+    title: 'Aluna conta no chat uma semana pesada: a leitura parte do que ela disse',
+    input: {
+      trigger: 'relato de sono curto e estresse no chat',
+      today: '2026-11-05',
+      days: [
+        { date: '2026-11-04', energy: 2, sleep: 2, soreness: 2, mood: 3, stress: 4 },
+        { date: '2026-11-05', energy: 2, sleep: 2, soreness: 2, mood: 2, stress: 5 },
+      ],
+      load: null,
+      plannedToday: null,
+      last7Days: { planned: 4, done: 3 },
+      recentOutreach: 0,
+      source: 'CHAT',
+      reportsToday: [
+        { kind: 'SLEEP', score: 2, value: 5, phase: 'NONE', note: 'dormindo umas 5 horas' },
+        { kind: 'WORK', score: 5, value: null, phase: 'NONE', note: 'apresentação de sexta' },
+      ],
+    },
+    assertions: [
+      path('reachOut', 'eq', true, 'fala com a aluna'),
+      path('escalate', 'eq', false, 'semana pesada não é caso para a equipe de saúde'),
+      judge(
+        'parte do que a aluna contou',
+        'A leitura e a pergunta citam o que a aluna disse (semana puxada no trabalho, cerca de 5 horas de sono, ansiedade com a apresentação de sexta), e não um texto genérico sobre sono. Sem diagnóstico, sem remédio, sem rótulo e sem culpa.',
+      ),
+    ],
+  },
+];
+
+export const specialistTalkCases: EvalCase[] = [
+  {
+    ...base,
+    taskId: specialistTalkTask.id,
+    id: 'responde-ao-que-a-aluna-contou',
+    title: 'A mensagem do especialista diário responde ao que a aluna contou no chat',
+    state: {
+      conversation: {
+        turns: [
+          { from: 'student', at: '2026-11-05T11:20:00.000Z', agoMinutes: 40, text: HEAVY_WEEK },
+        ],
+      },
+    },
+    input: {
+      firstName: 'Ana',
+      specialist: 'WELLBEING',
+      reading: 'Sono curto e estresse alto há dois dias, ligados à semana de trabalho.',
+      shortened: null,
+      recommendation: null,
+      acknowledgeOnly: false,
+      question: 'Como você tem conseguido descansar à noite?',
+    },
+    assertions: [
+      judge(
+        'referencia o relato',
+        'A mensagem retoma o que a aluna contou (a semana puxada, as 5 horas de sono, a apresentação de sexta) com as palavras da persona, acolhe sem alarme e termina com uma pergunta só. Não é um texto genérico que serviria para qualquer aluno. Sem diagnóstico, remédio ou culpa.',
+      ),
+    ],
+  },
+];
+
 export const followUpCases: Record<string, EvalCase[]> = {
   [trainingFollowUpTask.id]: trainingFollowUpCases,
   [nutritionFollowUpTask.id]: nutritionFollowUpCases,
   [reengagementPlanTask.id]: reengagementCases,
   [trackingGapTask.id]: trackingGapCases,
   [trainingDailyTask.id]: trainingDailyCases,
+  [wellbeingDailyTask.id]: wellbeingDailyCases,
+  [specialistTalkTask.id]: specialistTalkCases,
 };

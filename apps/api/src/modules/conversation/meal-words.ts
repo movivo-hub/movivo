@@ -35,6 +35,10 @@ export function mealSlotFromText(text: string | null | undefined): MealSlot | nu
   return mealSlotsInText(text)[0] ?? null;
 }
 
+export function mentionsOlderDay(text: string): boolean {
+  return /\b(anteontem|(semana|mes) passad[oa]|(outro|outros) dias?|dias atras)\b/.test(fold(text));
+}
+
 export function mentionsYesterday(text: string | null | undefined): boolean {
   if (!text) return false;
   const t = fold(text);

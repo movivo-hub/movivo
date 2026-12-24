@@ -26,7 +26,10 @@ const PLAN_STRONG = [
   /\b(em )?todos os treinos\b/,
   /\btodas as sessoes\b/,
 ];
-const NEXT_ANSWER = [/^(so )?(hoje|amanha)\b/, /\bproxim[oa] (treino|sessao)\b/];
+const NEXT_ANSWER = [
+  /^(so )?(hoje|amanha)\b(?!.*\b(nao|treinar|consig|poss|pass|jog|mov|remarc|mud))/,
+  /\bproxim[oa] (treino|sessao)\b/,
+];
 const PLAN_ANSWER = [
   /\bprotocolo\b/,
   /\b(troca|trocar|muda|mudar|altera|alterar)( no| o| do| meu)? (plano|treino todo)\b/,
@@ -42,6 +45,11 @@ export function swapScopeOf(text: string, answering = false): SwapScope | null {
   const plan = matches(PLAN_STRONG, folded) || (answering && matches(PLAN_ANSWER, folded));
   if (next === plan) return null;
   return next ? 'NEXT_SESSION' : 'PLAN';
+}
+
+export function statedScopeOf(text: string, wholeMessage = text): SwapScope | null {
+  const scope = swapScopeOf(text);
+  return scope === 'PLAN' && swapScopeOf(wholeMessage) !== 'PLAN' ? null : scope;
 }
 
 export function declinesSwap(text: string): boolean {

@@ -4,6 +4,7 @@ import type { AppConfigService } from '../config';
 import {
   type DataClass,
   type GatewayRequest,
+  type MessagePart,
   type ModelVendor,
   type ModelVendorClient,
   type TierRoute,
@@ -60,9 +61,9 @@ function setup(vendors: FakeVendor[], routes: TierRoute[]) {
   } as unknown as ModelRunRecorder;
   const tiers = { routesFor: vi.fn(async () => routes) } as unknown as ModelTierConfig;
   const config = { llm: { usdBrlRate: 5 } } as unknown as AppConfigService;
-  const logger = { setContext: vi.fn(), debug: vi.fn(), warn: vi.fn() };
+  const logger = { setContext: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const gateway = new ModelGateway(vendors, tiers, recorder, config, logger as never);
-  return { gateway, runs };
+  return { gateway, runs, recorder, logger };
 }
 
 const request: GatewayRequest = {
@@ -70,9 +71,14 @@ const request: GatewayRequest = {
   taskId: 'teste.tarefa',
   promptVersion: 'abc123',
   userId: '11111111-1111-4111-8111-111111111111',
-  scrubUser: { name: 'Maria Souza', phoneNumber: '+5511988887777' },
   system: 'Você é um especialista.',
-  messages: [{ role: 'user', content: 'Sou a Maria Souza, meu telefone é +5511988887777' }],
+  messages: [
+    {
+      role: 'user',
+      content:
+        'Meu telefone é +5511988887777 e o e-mail maria@example.com. Lesão no ombro direito desde 17/12/2026.',
+    },
+  ],
   json: true,
 };
 
@@ -92,14 +98,55 @@ describe('ModelGateway', () => {
     expect(runs[0]?.costBrl).toBeGreaterThan(0);
   });
 
-  it('pseudonimiza a mensagem antes de sair e não guarda o conteúdo no registro', async () => {
+  it('o esforço de raciocínio da rota chega ao fornecedor, e sem esforço nada é enviado', async () => {
+    const deepseek = new FakeVendor('DEEPSEEK', () => ok('{}'));
+    const { gateway } = setup([deepseek], []);
+    const plain = route('DEEPSEEK', 'm');
+    await gateway.complete({
+      ...request,
+      routeOverride: { ...plain, reasoningEffort: 'high' },
+    });
+    await gateway.complete({ ...request, routeOverride: plain });
+    expect(deepseek.calls[0]?.reasoningEffort).toBe('high');
+    expect(deepseek.calls[1]).not.toHaveProperty('reasoningEffort');
+  });
+
+  it('resposta cortada chega marcada a quem pediu', async () => {
+    const deepseek = new FakeVendor('DEEPSEEK', (call) => ({
+      ...ok('meio'),
+      ...(call === 1 ? { truncated: true } : {}),
+    }));
+    const { gateway } = setup([deepseek], [route('DEEPSEEK', 'm')]);
+    expect(await gateway.complete(request)).toMatchObject({ text: 'meio', truncated: true });
+    expect(await gateway.complete(request)).not.toHaveProperty('truncated');
+  });
+
+  it('tira contato da mensagem antes de sair, preserva lesão e data e não guarda o conteúdo no registro', async () => {
     const deepseek = new FakeVendor('DEEPSEEK', () => ok('{}'));
     const { gateway, runs } = setup([deepseek], [route('DEEPSEEK', 'm')]);
     await gateway.complete(request);
     const sent = JSON.stringify(deepseek.calls[0]?.messages);
-    expect(sent).not.toContain('Maria Souza');
     expect(sent).not.toContain('988887777');
-    expect(JSON.stringify(runs[0]?.inputSnapshot)).not.toContain('Maria');
+    expect(sent).not.toContain('maria@example.com');
+    expect(sent).toContain('Lesão no ombro direito desde 17/12/2026.');
+    expect(JSON.stringify(runs[0]?.inputSnapshot)).not.toContain('Lesão');
+  });
+
+  it('em mensagem com partes, tira o contato do texto e mantém a marca de cache', async () => {
+    const deepseek = new FakeVendor('DEEPSEEK', () => ok('{}'));
+    const { gateway } = setup([deepseek], [route('DEEPSEEK', 'm')]);
+    await gateway.complete({
+      ...request,
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'ficha de maria@example.com', cache: true }],
+        },
+      ],
+    });
+    const [part] = deepseek.calls[0]?.messages[0]?.content as MessagePart[];
+    expect(part).toMatchObject({ type: 'text', cache: true });
+    expect(JSON.stringify(part)).not.toContain('maria@example.com');
   });
 
   it('faz failover em limite de taxa e registra qual rota respondeu', async () => {
@@ -163,6 +210,52 @@ describe('ModelGateway', () => {
     await expect(gateway.complete(request)).rejects.toBeInstanceOf(VendorError);
     expect(second.calls).toHaveLength(0);
     expect(runs.at(-1)).toMatchObject({ status: 'FAILED', errorCode: 'VENDOR_CLIENT' });
+  });
+
+  it('com ferramentas, o 4xx de um fornecedor passa para o próximo', async () => {
+    const first = new FakeVendor('DEEPSEEK', () => new VendorError('CLIENT', 'DEEPSEEK', '400'));
+    const second = new FakeVendor('OPENAI', () => ok('oi'));
+    Object.assign(first, { supportsTools: () => true });
+    Object.assign(second, { supportsTools: () => true });
+    const { gateway } = setup([first, second], [route('DEEPSEEK', 'a'), route('OPENAI', 'b')]);
+    const tools = [{ name: 'x', description: 'x', parameters: {} }];
+    expect((await gateway.complete({ ...request, tools })).vendor).toBe('OPENAI');
+  });
+
+  it('chamadas da mesma execução ficam ligadas no registro', async () => {
+    const { gateway, runs } = setup(
+      [new FakeVendor('DEEPSEEK', () => ok('{}'))],
+      [route('DEEPSEEK', 'a')],
+    );
+    await gateway.complete({ ...request, executionId: 'e1' });
+    expect(runs[0]?.inputSnapshot).toMatchObject({ loopId: 'e1' });
+  });
+
+  it('a falha registra quanto o aluno esperou', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValueOnce(1_000);
+    const { gateway, runs } = setup([], [route('DEEPSEEK', 'a')]);
+    now.mockReturnValue(6_000);
+    await expect(gateway.complete(request)).rejects.toThrow();
+    now.mockRestore();
+    expect(runs[0]).toMatchObject({ status: 'FAILED', latencyMs: 5_000 });
+  });
+
+  it('registro que falha não descarta a resposta paga nem chama outro fornecedor', async () => {
+    const first = new FakeVendor('DEEPSEEK', () => ok('pronto'));
+    const second = new FakeVendor('OPENAI', () => ok('de novo'));
+    const { gateway, recorder, logger } = setup(
+      [first, second],
+      [route('DEEPSEEK', 'deepseek-v4-pro'), route('OPENAI', 'gpt-6.1-sol')],
+    );
+    vi.mocked(recorder.record).mockRejectedValue(new Error('coluna curta'));
+
+    await expect(gateway.complete(request)).resolves.toMatchObject({
+      text: 'pronto',
+      vendor: 'DEEPSEEK',
+      modelRunId: null,
+    });
+    expect(second.calls).toHaveLength(0);
+    expect(logger.error).toHaveBeenCalledOnce();
   });
 
   it('erro de rede tem um retry na mesma rota antes do failover', async () => {

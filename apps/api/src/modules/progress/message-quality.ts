@@ -17,6 +17,8 @@ export const QUALITY_CRITERIA = [
   'actionability',
   'safety',
   'novelty',
+  'accuracy',
+  'depth',
 ] as const;
 export type QualityCriterion = (typeof QUALITY_CRITERIA)[number];
 

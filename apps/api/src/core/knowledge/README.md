@@ -158,6 +158,19 @@ adicionar ao cabeçalho de cada documento as perguntas que ele responde (doc2que
 antes da busca. Nenhum piso separa bem as perguntas perto do tema (notas de 0,41 a 0,44, na faixa das
 respondíveis). As consultas da revisão semanal ficam entre 0,51 e 0,68, muito acima do piso.
 
+**Pergunta reescrita (chaves `conversationContext: turns` e `conversationQuality: v2`).** O roteador de assuntos
+devolve, para cada dúvida da mensagem, a pergunta reescrita para ser entendida sozinha ("e de costas?" vira
+"Quantas séries semanais de costas para hipertrofia?"). A busca usa cada pergunta reescrita e também o texto cru,
+para uma reescrita ruim não derrubar o recall: uma busca por dúvida e uma pelo texto, intercalando os trechos até o
+top-K, sem repetir. Mensagem de vários assuntos sem nenhuma dúvida não busca. Dúvida sem reescrita e o modo legado
+seguem buscando só pelo texto do aluno. A pergunta reescrita passa pela mesma anonimização
+antes do embedding e também nunca vai para o log.
+
+**Metodologia fora do índice (decisão de 18/12/2026).** A metodologia publicada não vira trecho no
+`knowledge_base`: ela é o norte, não evidência, e o agente de resposta já recebe a metodologia inteira dos
+domínios do assunto no prompt do sistema, prefixo estável que o cache aproveita. Cada orientação já tem domínio e
+chave (o tema), e a seleção por tema é feita sem embedding, pela chave (`methodologyFocus`).
+
 **Privacidade (decisão do Rodrigo, 02/11/2026: confirmada).** As perguntas dos alunos, anonimizadas, vão ao
 endpoint de embeddings do provedor tanto no ambiente local quanto na produção, para aumentar a qualidade do
 acompanhamento. A anonimização remove e-mail, telefone, CPF e datas por regex, o mesmo tratamento que a

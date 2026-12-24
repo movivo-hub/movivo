@@ -19,6 +19,7 @@ import {
   type Violation,
 } from '../../../core/agents/agent-task';
 import {
+  activeSignalKinds,
   energyRestrictionBlocked,
   internalLanguageViolations,
   outputLanguageViolations,
@@ -26,7 +27,10 @@ import {
   professionalInstructionSchema,
   STUDENT_TEXT_RULE,
   weekdayMentionViolations,
+  withChatMemory,
 } from './common';
+import { STRATEGY_DRAFT } from './draft-formats';
+import { EATING_CARE_RULE, eatingCareViolations, humanFollowUpViolations } from './eating-care';
 
 export const sessionLimitsSchema = z.object({
   availableDays: z.number().int().min(1).max(7),
@@ -406,6 +410,15 @@ export const strategyValidators: Validator<StrategyInput, StrategyOutput>[] = [
       { path: 'strategy.sessionPlan.reason', text: output.strategy.sessionPlan.reason },
     ]),
 
+  advisoryValidator((_input, output, context) =>
+    activeSignalKinds(context.state).includes('EATING_DISORDER_SIGNS')
+      ? [
+          ...eatingCareViolations('studentMessage', output.studentMessage),
+          ...humanFollowUpViolations('professionalNote', output.professionalNote),
+        ]
+      : [],
+  ),
+
   (_input, output) => outputLanguageViolations(output),
 
   (_input, output) =>
@@ -416,10 +429,11 @@ export const strategyValidators: Validator<StrategyInput, StrategyOutput>[] = [
     }),
 ];
 
-export const strategyTask = defineAgentTask<StrategyInput, StrategyOutput>({
-  id: 'goals.define_strategy',
-  role: 'Arquiteto de objetivos da MOVIVO. Você traduz o que o aluno quer no caminho mais seguro e eficaz para chegar lá, escolhendo a estratégia energética e as modalidades em foco e definindo como medir o progresso.',
-  instructions: `Defina a ESTRATÉGIA do aluno a partir do objetivo declarado, do Estado do Aluno e dos sinais calculados em "derived".
+export const strategyTask = withChatMemory(
+  defineAgentTask<StrategyInput, StrategyOutput>({
+    id: 'goals.define_strategy',
+    role: 'Arquiteto de objetivos da MOVIVO. Você traduz o que o aluno quer no caminho mais seguro e eficaz para chegar lá, escolhendo a estratégia energética e as modalidades em foco e definindo como medir o progresso.',
+    instructions: `Defina a ESTRATÉGIA do aluno a partir do objetivo declarado, do Estado do Aluno e dos sinais calculados em "derived".
 
 Como decidir:
 1. Comece pelo objetivo declarado e pela ênfase (estética, desempenho, saúde). Depois confronte com a realidade: adiposidade, prova marcada, disponibilidade, experiência, histórico e segurança. A avaliação física visual por foto ("bodyComposition": faixa de gordura corporal, "muscleGroups" com pontos fortes e a desenvolver, "posture" e "symmetry", comparação com a anterior e observações) é parte dessa realidade: cruze com a anamnese, as medidas e o objetivo. Os grupos a desenvolver e as assimetrias ajudam a escolher o foco e a divisão das sessões; alterações posturais nunca são diagnóstico nem motivo para reduzir o treino por si. Se "bodyComposition.posture" trouxer alteração com degree NOTABLE, inclua em "studentMessage" UMA frase de percepção, sem confirmar nada e sem nome de condição (modelo: "Notamos nas fotos que seu ombro esquerdo parece mais alto que o direito, o que pode indicar um desvio postural; recomendamos uma avaliação profissional para entender melhor o seu caso."), e diga que o treino já considera isso. Alteração MILD não entra na mensagem. Se a faixa estimada é alta para o sexo do aluno, déficit ou recomposição é o caminho mesmo que o aluno peça ganho de massa; se é baixa, não imponha déficit. "adiposityBasis" diz de onde veio a adiposidade (PHOTO_ESTIMATE é estimativa por foto, com margem de erro: reflita isso em "openQuestions" e no tom).
@@ -430,22 +444,26 @@ Como decidir:
 5b. sessionPlan (quantidade e divisão dos treinos): QUEM DECIDE É A MOVIVO, não o aluno. Os dias que ele marcou são apenas o que ele PODE treinar: não os preencha só porque estão livres. Defina "weekly" (total de sessões próprias por semana, sem o esporte externo) e "byModality" (quantas de cada modalidade em foco) pelo que a ciência e a metodologia indicam para o caso: objetivo e ênfase, nível em cada modalidade, tempo de treino que o aluno já tem, proximidade de prova, carga do esporte externo (conta como estresse e como sessão), sono e estresse, histórico e segurança. Respeite o descanso mínimo e o teto de "derived.sessionLimits" (o teto nunca é meta); "derived.sessionLimits.minutesPerSession" é o tempo de cada treino do aluno. Quem tem "RUNNING_PERFORMANCE" ou "RACE_PREPARATION" entre os objetivos (principal OU secundário) quer um treino de corrida estruturado, periodizado e específico, não só um complemento: dê à corrida sessões suficientes para ter qualidade, longão e base (como referência: com 5 ou mais sessões por semana, ao menos 3 de corrida; com 4, ao menos 2; se a corrida é o objetivo principal, metade da semana ou mais), sem tirar da musculação o que o objetivo de composição corporal ou força exige. MUSCULAÇÃO E TEMPO: "derived.strengthVolume" diz quantas séries cabem em cada treino ("setsPerSession"), o mínimo semanal por grupo muscular da metodologia ("weeklySetsTarget") e quantas sessões de musculação seriam precisas para chegar a esse mínimo ("sessionsToReachTarget"). Com pouco tempo por treino, prefira MAIS sessões de musculação, mais curtas, a poucas sessões longas, sempre dentro do teto e da recuperação do aluno; se mesmo assim o mínimo não couber, explique em "professionalNote". SESSÃO COMBINADA: você pode juntar musculação e uma corrida (de preferência leve) na MESMA janela de treino, uma em seguida da outra; é uma opção para qualquer aluno, com qualquer tempo disponível, e quem decide é você. Use "sessionPlan.combined" com "perWeek" (quantos dias da semana têm a sessão combinada; cada um conta como 1 sessão de musculação e 1 de corrida em "byModality") e o tempo de cada parte ("strengthMinutes" + "runningMinutes" cabem em "minutesPerSession"). Combine quando isso deixar a semana melhor: mais sessões sem ocupar mais dias, um dia livre para descanso ou para o esporte do aluno. Sessão dupla em horários separados só quando a metodologia permite e o aluno tem dois horários no dia. Quem está começando ou voltando começa com menos e progride. Use a preferência de ritmo do aluno (resultado máximo, equilibrado ou prazer) para ajustar DENTRO do que é seguro e eficaz, nunca para ultrapassar. Explique em "sessionPlan.reason" e em uma frase da "studentMessage", sem jargão.
 6. rationale: explique por que esta estratégia e não a leitura literal do objetivo. Em openQuestions, diga o que ainda falta saber (ex.: % de gordura, histórico de lesões) — não finja certeza.
 7. studentMessage: 3 a 5 frases, linguagem direta e acolhedora, sem jargão, sem culpa, sem comparação com outras pessoas, sem prometer resultado. professionalNote: o que o profissional precisa saber para revisar.
+7b. Com EATING_DISORDER_SIGNS em "safety.activeSignals", em studentMessage ${EATING_CARE_RULE}; em professionalNote, registre o sinal e recomende que uma pessoa da equipe entre em contato com o aluno.
 8. ${STUDENT_TEXT_RULE} Vale para studentMessage, marcos e microtarefas; rationale, openQuestions e professionalNote são só para a equipe.
 9. ${PROFESSIONAL_INSTRUCTION_RULE} Ela vem quando o profissional pede para refazer o treino: reveja "sessionPlan" (total, divisão por modalidade e sessão combinada) à luz dela.`,
-  tier: 'REASONING',
-  methodology: ['NUTRITION', 'HYBRID', 'SAFETY'],
-  state: [
-    'identity',
-    'goals',
-    'availability',
-    'body',
-    'bodyComposition',
-    'preferences',
-    'safety',
-    'training',
-  ],
-  input: strategyInputSchema,
-  output: strategyOutputSchema,
-  validators: strategyValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'REASONING',
+    reasoningEffort: 'high',
+    draftFormat: STRATEGY_DRAFT,
+    methodology: ['NUTRITION', 'HYBRID', 'SAFETY'],
+    state: [
+      'identity',
+      'goals',
+      'availability',
+      'body',
+      'bodyComposition',
+      'preferences',
+      'safety',
+      'training',
+    ],
+    input: strategyInputSchema,
+    output: strategyOutputSchema,
+    validators: strategyValidators,
+    maxCorrectionRounds: 2,
+  }),
+);

@@ -20,7 +20,7 @@ export function defaultTierRoutes(config: AppConfigService): Record<ModelTier, T
   ): TierRoute => ({ vendor, model, maxOutputTokens, timeoutMs, temperature, vision });
   return {
     FAST: [
-      route('DEEPSEEK', 'deepseek-v4-flash', 1_500, 15_000, 0.1),
+      route('DEEPSEEK', 'deepseek-flash', 1_500, 15_000, 0.1),
       route('OPENAI', 'gpt-4.1-mini', 1_500, 15_000, 0.1),
     ],
     STANDARD: [
@@ -29,9 +29,9 @@ export function defaultTierRoutes(config: AppConfigService): Record<ModelTier, T
       route('ANTHROPIC', secondaryFallbackModel, 4_000, 45_000, 0.4),
     ],
     REASONING: [
+      route('DEEPSEEK', primaryModel, 12_000, 180_000, 0.3),
       route('ANTHROPIC', secondaryFallbackModel, 12_000, 180_000, 0.3),
       route('OPENAI', fallbackModel, 12_000, 180_000, 0.3),
-      route('DEEPSEEK', primaryModel, 12_000, 180_000, 0.3),
     ],
     VISION: [
       route('OPENAI', fallbackModel, 2_000, 60_000, 0.1, true),

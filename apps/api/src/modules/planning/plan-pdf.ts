@@ -91,7 +91,7 @@ export function volume(distanceMeters?: number, durationSeconds?: number): strin
   return seconds >= 60 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
 }
 
-export function sessionLines(session: PlanSession): string[] {
+export function sessionLines(session: Pick<PlanSession, 'content'>): string[] {
   const { content } = session;
   if (content.modality === 'STRENGTH') {
     return [

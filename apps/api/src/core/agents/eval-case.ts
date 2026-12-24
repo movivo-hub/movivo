@@ -1,3 +1,5 @@
+import type { BehaviorFlags } from '@movivo/shared';
+
 import type { MethodologyDomain, StateSlice } from './agent-task';
 
 export type PathOperator =
@@ -40,6 +42,14 @@ export interface EvalCase {
   input: unknown;
   images?: readonly { mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string }[];
   assertions: readonly Assertion[];
+  v2Assertions?: readonly Assertion[];
+}
+
+export function assertionsFor(
+  evalCase: EvalCase,
+  quality: BehaviorFlags['conversationQuality'],
+): readonly Assertion[] {
+  return quality === 'v2' ? (evalCase.v2Assertions ?? evalCase.assertions) : evalCase.assertions;
 }
 
 export type NamedCheck = (output: unknown, evalCase: EvalCase) => { pass: boolean; detail: string };

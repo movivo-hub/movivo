@@ -86,7 +86,7 @@ export class MessageQualityService {
       previous,
     });
 
-    let scores: Record<QualityCriterion, number> | null = null;
+    let scores: Partial<Record<QualityCriterion, number>> | null = null;
     let issue: string | null = null;
     if (shouldJudge(checks, roll)) {
       try {

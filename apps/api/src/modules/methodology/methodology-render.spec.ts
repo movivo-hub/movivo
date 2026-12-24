@@ -33,6 +33,19 @@ describe('renderização da metodologia para os agentes', () => {
     },
   );
 
+  it('com foco, entram só as orientações pedidas do domínio', () => {
+    const spec = METHODOLOGY_DOMAIN_SPECS.find((s) => s.domain === 'COMMUNICATION');
+    if (!spec) throw new Error('fixture');
+    const guidance = { voice: 'fale como gente', examples: 'exemplos longos' };
+
+    const focused = renderMethodology(spec, 1, exampleParameters(spec), guidance, ['voice']);
+    const full = renderMethodology(spec, 1, exampleParameters(spec), guidance);
+
+    expect(focused).toContain('fale como gente');
+    expect(focused).not.toContain('exemplos longos');
+    expect(full).toContain('exemplos longos');
+  });
+
   it('tabela publicada sem uma linha mostra só as linhas que existem', () => {
     const spec = METHODOLOGY_DOMAIN_SPECS.find((s) => s.domain === 'RUNNING');
     if (!spec) throw new Error('fixture');

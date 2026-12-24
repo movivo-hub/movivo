@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   contextHeader,
   contextualizeChunk,
+  interleaveUnique,
   lexicalQuery,
   parseDocumentMeta,
   pickDiverse,
@@ -117,5 +118,25 @@ describe('pickDiverse', () => {
 
   it('respeita o top-K', () => {
     expect(pickDiverse([item('a', 'A'), item('b', 'B')], 1, 2)).toHaveLength(1);
+  });
+});
+
+describe('interleaveUnique', () => {
+  const chunk = (id: string) => ({ id });
+
+  it('alterna as listas pela posição e não repete trecho', () => {
+    const merged = interleaveUnique(
+      [
+        [chunk('a'), chunk('b'), chunk('c')],
+        [chunk('b'), chunk('x')],
+      ],
+      10,
+    );
+    expect(merged.map((item) => item.id)).toEqual(['a', 'b', 'x', 'c']);
+  });
+
+  it('para no limite e aceita nenhuma lista', () => {
+    expect(interleaveUnique([[chunk('a'), chunk('b')], [chunk('c')]], 2)).toHaveLength(2);
+    expect(interleaveUnique([], 3)).toEqual([]);
   });
 });

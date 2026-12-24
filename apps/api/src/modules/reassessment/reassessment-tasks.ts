@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { cycleReassessmentAnswersSchema, mesocycleSchema, weekMetricsSchema } from '@movivo/shared';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { outputLanguageViolations } from '../planning/tasks/common';
 import { loadMetricsViewSchema } from '../progress/analyst-tasks';
 import { toneViolations } from '../progress/tasks';
@@ -196,21 +198,24 @@ export const cycleWrapUpValidators: Validator<CycleWrapUpInput, CycleWrapUp>[] =
     ),
 ];
 
-export const cycleWrapUpTask = defineAgentTask<CycleWrapUpInput, CycleWrapUp>({
-  id: 'communication.cycle_wrap_up',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). No fim de um ciclo você mostra, com carinho e clareza, o caminho que ele percorreu e avisa que o próximo protocolo está sendo montado.',
-  instructions: `Escreva 2 a 3 mensagens curtas de WhatsApp, na sua voz, com base na análise do ciclo ("review").
+export const cycleWrapUpTask = withConversationV2(
+  defineAgentTask<CycleWrapUpInput, CycleWrapUp>({
+    id: 'communication.cycle_wrap_up',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). No fim de um ciclo você mostra, com carinho e clareza, o caminho que ele percorreu e avisa que o próximo protocolo está sendo montado.',
+    instructions: `Escreva 2 a 3 mensagens curtas de WhatsApp, na sua voz, com base na análise do ciclo ("review").
 
 Regras:
 1. Comece reconhecendo o que ele conquistou, com um ou dois fatos de "achievements". Se "firstName" existir, use-o uma vez.
 2. Seja honesta com o que ficou aquém sem culpa; se "goalStatus" for BEHIND, fale em ajustar o caminho, não em fracasso.
 3. Diga que o próximo protocolo de treino e de alimentação está sendo montado com o que ele contou e que a equipe de profissionais confere antes de chegar.
 4. Sem promessa de resultado e sem prazo inventado.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION'],
-  state: ['identity', 'memory'],
-  input: cycleWrapUpInputSchema,
-  output: cycleWrapUpSchema,
-  validators: cycleWrapUpValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION'],
+    state: ['identity', 'memory'],
+    input: cycleWrapUpInputSchema,
+    output: cycleWrapUpSchema,
+    validators: cycleWrapUpValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { fold, outputLanguageViolations } from '../planning/tasks/common';
 import { loadMetricsViewSchema } from './analyst-tasks';
 import { toneViolations } from './tasks';
@@ -159,24 +161,24 @@ export const missedSessionMessageValidators: Validator<
     ),
 ];
 
-export const missedSessionMessageTask = defineAgentTask<
-  MissedSessionMessageInput,
-  MissedSessionMessage
->({
-  id: 'communication.missed_session',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Quando o aluno perde um treino você aparece sem cobrança, com cuidado e uma pergunta fácil de responder.',
-  instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp, na sua voz, seguindo a abordagem escolhida pelo especialista ("plan").
+export const missedSessionMessageTask = withConversationV2(
+  defineAgentTask<MissedSessionMessageInput, MissedSessionMessage>({
+    id: 'communication.missed_session',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Quando o aluno perde um treino você aparece sem cobrança, com cuidado e uma pergunta fácil de responder.',
+    instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp, na sua voz, seguindo a abordagem escolhida pelo especialista ("plan").
 
 Regras:
 1. Não comece falando do treino perdido como falta. Abra com cuidado ("e aí, como você está?", "vi que ontem não rolou o treino…") e normalize em uma frase.
 2. Siga "plan.strategy": CHECK_IN pergunta o que aconteceu; OFFER_REORGANIZE oferece reorganizar o resto da semana e pergunta quais dias ele consegue; OFFER_SHORT_VERSION oferece uma versão curta de uns 20 minutos; ENCOURAGE_NEXT olha para a próxima sessão; ESCALATE acolhe e pergunta o que está difícil.
 3. Termine com a pergunta de "plan.question", com as suas palavras. Uma pergunta só.
 4. Se "firstName" existir, use-o uma vez. Sem culpa, sem cobrança, sem promessa de resultado.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION', 'ADHERENCE'],
-  state: ['identity', 'memory', 'conversation'],
-  input: missedSessionMessageInputSchema,
-  output: missedSessionMessageSchema,
-  validators: missedSessionMessageValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION', 'ADHERENCE'],
+    state: ['identity', 'memory', 'conversation'],
+    input: missedSessionMessageInputSchema,
+    output: missedSessionMessageSchema,
+    validators: missedSessionMessageValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);

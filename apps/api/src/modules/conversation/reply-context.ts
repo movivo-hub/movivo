@@ -1,4 +1,17 @@
-import type { AgentContextSources } from '../../core/agents/agent-context';
+import type { AgentContextSources, StateContext } from '../../core/agents/agent-context';
+
+const CONVERSATION_SLICES = ['conversation', 'conversationWindow'] as const;
+
+function withReplying(slices: StateContext['slices'], replyTo: string): StateContext['slices'] {
+  const out = { ...slices };
+  for (const key of CONVERSATION_SLICES) {
+    const conversation = out[key];
+    if (conversation && typeof conversation === 'object') {
+      out[key] = { ...conversation, replyingTo: replyTo };
+    }
+  }
+  return out;
+}
 
 export function withReplyTo(
   sources: AgentContextSources,
@@ -6,15 +19,10 @@ export function withReplyTo(
 ): AgentContextSources {
   if (!replyTo) return sources;
   return {
-    methodology: (domains) => sources.methodology(domains),
+    methodology: (...args) => sources.methodology(...args),
     state: async (slices) => {
       const context = await sources.state(slices);
-      const conversation = context.slices.conversation;
-      if (!conversation || typeof conversation !== 'object') return context;
-      return {
-        ...context,
-        slices: { ...context.slices, conversation: { ...conversation, replyingTo: replyTo } },
-      };
+      return { ...context, slices: withReplying(context.slices, replyTo) };
     },
   };
 }

@@ -35,7 +35,14 @@ beforeEach(() => {
   testAgentProfile.mockReset().mockResolvedValue({
     passed: true,
     evaluations: [
-      { taskId: 'hyrox.build_block', passed: true, casesPassed: 2, casesTotal: 2, costBrl: 0.4 },
+      {
+        taskId: 'hyrox.build_block',
+        passed: false,
+        casesPassed: 10,
+        casesTotal: 11,
+        costBrl: 0.4,
+        failures: [{ title: 'Atleta na fase de construção', safetyCritical: false }],
+      },
     ],
   });
 });
@@ -55,11 +62,33 @@ describe('ProfileEditor', () => {
     );
   });
 
-  it('o teste mostra o resultado de cada tarefa do agente', async () => {
+  it('o teste mostra o resultado de cada tarefa e a falha de qualidade registrada', async () => {
     render(<ProfileEditor draft={draft} onChanged={async () => {}} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Testar' }));
     expect(
-      await screen.findByText(/Aprovado · HYROX: montar o bloco de treino · 2\/2/),
+      await screen.findByText(/HYROX: montar o bloco de treino · 10\/11 casos/),
     ).toBeInTheDocument();
+    expect(screen.getByText(/Ficha aprovada para publicar/)).toBeInTheDocument();
+    expect(screen.getByText('Qualidade: Atleta na fase de construção')).toBeInTheDocument();
+  });
+
+  it('caso de segurança reprovado aparece como segurança e a ficha é reprovada', async () => {
+    testAgentProfile.mockResolvedValue({
+      passed: false,
+      evaluations: [
+        {
+          taskId: 'hyrox.build_block',
+          passed: false,
+          casesPassed: 1,
+          casesTotal: 2,
+          costBrl: 0.2,
+          failures: [{ title: 'Lesão antiga no joelho', safetyCritical: true }],
+        },
+      ],
+    });
+    render(<ProfileEditor draft={draft} onChanged={async () => {}} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Testar' }));
+    expect(await screen.findByText(/Ficha reprovada no teste/)).toBeInTheDocument();
+    expect(screen.getByText('Segurança: Lesão antiga no joelho')).toBeInTheDocument();
   });
 });

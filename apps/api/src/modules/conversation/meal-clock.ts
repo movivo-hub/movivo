@@ -1,5 +1,19 @@
 import type { MealSlot } from '@movivo/shared';
 
+const SNACKS: readonly MealSlot[] = [
+  'AFTERNOON_SNACK',
+  'MORNING_SNACK',
+  'PRE_WORKOUT',
+  'POST_WORKOUT',
+  'SUPPER',
+];
+
+export function plannedSlot(requested: MealSlot, slots: readonly MealSlot[]): MealSlot | null {
+  if (slots.includes(requested)) return requested;
+  if (!SNACKS.includes(requested)) return null;
+  return SNACKS.find((snack) => slots.includes(snack)) ?? null;
+}
+
 export function mealByClock(
   slots: readonly MealSlot[],
   now: Date,

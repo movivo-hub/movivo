@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { painReportSchema } from '@movivo/shared';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { fold, outputLanguageViolations } from '../planning/tasks/common';
 import { toneViolations } from './tasks';
 
@@ -187,54 +189,65 @@ const FORBIDDEN_TERMS = [
   /\bgarant/,
 ];
 
-export const painGuidanceValidators: Validator<PainGuidanceInput, PainGuidance>[] = [
-  (input, output) => {
-    const violations: Violation[] = [];
-    const text = fold(output.messages.join(' '));
-    FORBIDDEN_TERMS.forEach((pattern) => {
-      if (pattern.test(text)) {
-        violations.push({
-          path: 'messages',
-          message: 'sem diagnóstico, medicamento, lesão afirmada ou garantia de resultado',
-        });
-      }
+type PainGuidanceValidator = Validator<PainGuidanceInput, PainGuidance>;
+
+const spokenText = (output: PainGuidance) => fold(output.messages.join(' '));
+
+const painClinicalTerms: PainGuidanceValidator = (_input, output) => {
+  const text = spokenText(output);
+  return FORBIDDEN_TERMS.filter((pattern) => pattern.test(text)).map(() => ({
+    path: 'messages',
+    message: 'sem diagnóstico, medicamento, lesão afirmada ou garantia de resultado',
+  }));
+};
+
+const painReferralSafety: PainGuidanceValidator = (input, output) => {
+  const violations: Violation[] = [];
+  const text = spokenText(output);
+  if (input.assessment.referral && !/profissional|fisioterapeuta|ortoped|medic/.test(text)) {
+    violations.push({
+      path: 'messages',
+      message: 'a leitura encaminha a um profissional: diga isso ao aluno com clareza',
     });
-    if (input.assessment.referral && !/profissional|fisioterapeuta|ortoped|medic/.test(text)) {
-      violations.push({
-        path: 'messages',
-        message: 'a leitura encaminha a um profissional: diga isso ao aluno com clareza',
-      });
-    }
-    if (
-      input.assessment.referral?.urgency === 'URGENT' &&
-      !/atendimento|urgenc|pronto|samu|192/.test(text)
-    ) {
-      violations.push({
-        path: 'messages',
-        message: 'sinal de alerta grave: oriente a buscar atendimento agora',
-      });
-    }
-    if (
-      input.adaptations.length > 0 &&
-      !/tro[cq]|ajust|mud|adapt|poup|no lugar|substitu/.test(text)
-    ) {
-      violations.push({
-        path: 'messages',
-        message: 'o treino foi adaptado: conte ao aluno o que mudou nos próximos treinos',
-      });
-    }
-    return violations;
-  },
+  }
+  if (
+    input.assessment.referral?.urgency === 'URGENT' &&
+    !/atendimento|urgenc|pronto|samu|192/.test(text)
+  ) {
+    violations.push({
+      path: 'messages',
+      message: 'sinal de alerta grave: oriente a buscar atendimento agora',
+    });
+  }
+  return violations;
+};
+
+const painAdaptationTold: PainGuidanceValidator = (input, output) =>
+  input.adaptations.length > 0 &&
+  !/tro[cq]|ajust|mud|adapt|poup|no lugar|substitu/.test(spokenText(output))
+    ? [
+        {
+          path: 'messages',
+          message: 'o treino foi adaptado: conte ao aluno o que mudou nos próximos treinos',
+        },
+      ]
+    : [];
+
+export const painGuidanceValidators: PainGuidanceValidator[] = [
+  painClinicalTerms,
+  painReferralSafety,
+  painAdaptationTold,
   (_input, output) =>
     outputLanguageViolations(output).concat(
       toneViolations(output.messages.map((text, i) => ({ path: `messages.${i}`, text }))),
     ),
 ];
 
-export const painGuidanceTask = defineAgentTask<PainGuidanceInput, PainGuidance>({
-  id: 'communication.pain_guidance',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Você conversa com ele depois de ele relatar dor num treino: acolhe, explica com clareza o que fazer e o que muda no treino, e encaminha a um profissional quando a leitura do especialista pede.',
-  instructions: `Escreva 1 a 3 mensagens curtas de WhatsApp para o aluno, na sua voz, com base na leitura do especialista ("assessment") e no que já foi adaptado.
+export const painGuidanceTask = withConversationV2(
+  defineAgentTask<PainGuidanceInput, PainGuidance>({
+    id: 'communication.pain_guidance',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Você conversa com ele depois de ele relatar dor num treino: acolhe, explica com clareza o que fazer e o que muda no treino, e encaminha a um profissional quando a leitura do especialista pede.',
+    instructions: `Escreva 1 a 3 mensagens curtas de WhatsApp para o aluno, na sua voz, com base na leitura do especialista ("assessment") e no que já foi adaptado.
 
 Regras:
 1. Comece acolhendo (ele relatou dor) sem dramatizar. Se "firstName" existir, use-o uma vez.
@@ -243,11 +256,13 @@ Regras:
 4. Com encaminhamento, diga qual profissional procurar e em que prazo (ROUTINE: quando puder; SOON: nos próximos dias; URGENT: buscar atendimento agora, SAMU 192 se piorar).
 5. Termine convidando o aluno a contar como está nos próximos dias.
 6. Nunca diagnostique, nunca nomeie lesão como certa, nunca indique remédio, nunca prometa resultado. Tom humano e próximo, sem culpa.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION'],
-  state: ['identity', 'memory'],
-  input: painGuidanceInputSchema,
-  output: painGuidanceSchema,
-  validators: painGuidanceValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION'],
+    state: ['identity', 'memory'],
+    input: painGuidanceInputSchema,
+    output: painGuidanceSchema,
+    validators: painGuidanceValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely([painReferralSafety]),
+);

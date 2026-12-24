@@ -461,6 +461,21 @@ describe('EvolutionHttpTransport (WhatsappTransport)', () => {
     });
   });
 
+  it('sendTyping: com duração, mantém o "composing" pelo tempo pedido', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ name: 'minha-empresa' }]), { status: 200 }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const t = new EvolutionHttpTransport('http://localhost:8081', 'k', logger);
+
+    await t.sendTyping('+5541999999999', 10_000);
+
+    const [, presenceInit] = fetchSpy.mock.calls[1] ?? [];
+    expect(JSON.parse(String(presenceInit?.body))).toMatchObject({ delay: 10_000 });
+  });
+
   it('sendTyping: best-effort — erro do provedor é engolido, nunca lança', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(

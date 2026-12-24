@@ -37,6 +37,16 @@ describe('CircuitBreaker', () => {
     expect(b.state()).toBe('CLOSED');
   });
 
+  it('chamada que terminou sem culpa do fornecedor libera a vaga do teste', () => {
+    let now = 1000;
+    const b = new CircuitBreaker(() => now);
+    for (let i = 0; i < 5; i++) b.recordFailure();
+    now += 30_000;
+    b.allow();
+    b.release();
+    expect(b.allow()).toBe(true);
+  });
+
   it('transita OPEN → HALF_OPEN após 30s e libera 1 probe', () => {
     let now = 1000;
     const b = new CircuitBreaker(() => now);

@@ -23,7 +23,6 @@ import type { AgentContextSources } from '../../core/agents/agent-context';
 import {
   AgentRunner,
   AgentTaskError,
-  extractJson,
   type AgentRunResult,
   type PinnedModel,
 } from '../../core/agents/agent-runner';
@@ -33,6 +32,7 @@ import {
   type StateSlice,
   type Violation,
 } from '../../core/agents/agent-task';
+import { extractJson } from '../../core/agents/task-output';
 import {
   coachingProposals,
   domainEvents,
@@ -45,6 +45,7 @@ import {
   TenantDatabase,
   type TenantTransaction,
 } from '../../core/database/tenant-database.service';
+import { localDate } from '../../core/time/student-clock';
 import { ExerciseCatalogProvider } from '../catalog/exercises/exercise-catalog-provider.service';
 import { DecisionPipeline } from '../coaching/decision/decision-pipeline.service';
 import { PhysiqueAssessmentService } from '../body-assessment/physique-assessment.service';
@@ -209,16 +210,7 @@ export function failureDiagnostics(error: AgentTaskError): Record<string, unknow
 }
 
 export function todayIn(timezone: string | null, now: Date = new Date()): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone ?? 'America/Sao_Paulo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now);
-  } catch {
-    return now.toISOString().slice(0, 10);
-  }
+  return localDate(now, timezone);
 }
 
 @Injectable()

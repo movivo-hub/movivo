@@ -89,7 +89,7 @@ function makeWorker(deps: Deps = {}) {
     }),
   } as unknown as Redis;
   const send = vi.fn((_m: OutboundMessage) => Promise.resolve());
-  const sendTyping = vi.fn((_to: string) => Promise.resolve());
+  const sendTyping = vi.fn((_to: string, _durationMs?: number) => Promise.resolve());
   const sendDocument = vi.fn((_to: string, _url: string, _caption: string, _fileName?: string) =>
     Promise.resolve(),
   );
@@ -524,6 +524,22 @@ describe('WhatsappOutboundWorker.process', () => {
     expect(inserted).toHaveLength(0);
   });
 
+  it('a origem informada no job vale mais que o tipo dele', async () => {
+    const inserted: NonNullable<Deps['inserted']> = [];
+    const { worker } = makeWorker({ inserted });
+
+    await worker.process(
+      job({
+        type: 'CONVERSATION_MESSAGE',
+        text: 'Já te respondo.',
+        dedupeId: 'dlq_1',
+        sourceType: 'FIXED_FALLBACK',
+      }),
+    );
+
+    expect(inserted[0]?.values).toMatchObject({ sourceType: 'FIXED_FALLBACK' });
+  });
+
   it('CONVERSATION_MESSAGE que ninguém gravou (protocolos, trial, pagamento) entra no histórico', async () => {
     const inserted: NonNullable<Deps['inserted']> = [];
     const { worker, send } = makeWorker({ inserted });
@@ -584,9 +600,17 @@ describe('WhatsappOutboundWorker.process', () => {
     const result = await worker.process(job({ type: 'TYPING' }));
 
     expect(result).toEqual({ status: 'TYPING' });
-    expect(sendTyping).toHaveBeenCalledWith('+5541999999999');
+    expect(sendTyping).toHaveBeenCalledWith('+5541999999999', undefined);
     expect(send).not.toHaveBeenCalled();
     expect(redis.set).not.toHaveBeenCalled();
+  });
+
+  it('TYPING com duração: repassa o tempo do indicador ao transporte', async () => {
+    const { worker, sendTyping } = makeWorker();
+
+    await worker.process(job({ type: 'TYPING', typingMs: 10_000 }));
+
+    expect(sendTyping).toHaveBeenCalledWith('+5541999999999', 10_000);
   });
 
   it('idempotência: marcador presente → não reenvia', async () => {

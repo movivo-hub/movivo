@@ -32,6 +32,7 @@ import {
   professionalInstructionSchema,
   STUDENT_TEXT_RULE,
 } from './common';
+import { NUTRITION_PLAN_DRAFT } from './draft-formats';
 import { repairNutrition } from './nutrition-repair';
 
 const dayBoundsSchema = z.object({
@@ -566,5 +567,6 @@ Regras:
   validators: nutritionValidators,
   repair: repairNutrition,
   reasoningEffort: 'high',
+  draftFormat: NUTRITION_PLAN_DRAFT,
   maxCorrectionRounds: 2,
 });

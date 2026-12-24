@@ -5,6 +5,7 @@ import { HealthCipherService } from '../../core/database/health-cipher.service';
 import { conversations, users } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { ConversationEventsService } from '../../core/event-bus/conversation-events.service';
+import { GUARDED_TURN } from '../student-state/conversation-window';
 import { withoutEmDash } from '../../core/text/punctuation';
 
 const RECENT_TURNS = 40;
@@ -23,21 +24,36 @@ export class ConversationStore {
     content: string;
     validationPassed?: boolean;
     modelUsed?: string | null;
-  }): Promise<void> {
+    sourceType?: string;
+  }): Promise<string | null> {
     const text = input.direction === 'OUTBOUND' ? withoutEmDash(input.content) : input.content;
     const content = await this.cipher.encryptText(text);
-    await this.db.runAsUser(input.userId, 'USER', (tx) =>
-      tx.insert(conversations).values({
-        userId: input.userId,
-        direction: input.direction,
-        origin: input.direction === 'INBOUND' ? 'STUDENT' : 'AGENT',
-        hiddenInPanel: input.direction === 'INBOUND',
-        content,
-        validationPassed: input.validationPassed ?? null,
-        modelUsed: input.modelUsed ?? null,
-      }),
+    const [saved] = await this.db.runAsUser(input.userId, 'USER', (tx) =>
+      tx
+        .insert(conversations)
+        .values({
+          userId: input.userId,
+          direction: input.direction,
+          origin: input.direction === 'INBOUND' ? 'STUDENT' : 'AGENT',
+          hiddenInPanel: input.direction === 'INBOUND',
+          content,
+          validationPassed: input.validationPassed ?? null,
+          modelUsed: input.modelUsed ?? null,
+          sourceType: input.sourceType ?? null,
+        })
+        .returning({ id: conversations.id }),
     );
     if (input.direction === 'OUTBOUND') this.events.emitMessage(input.userId, 'OUTBOUND');
+    return saved?.id ?? null;
+  }
+
+  async markGuarded(userId: string, turnId: string): Promise<void> {
+    await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx
+        .update(conversations)
+        .set({ sourceType: GUARDED_TURN })
+        .where(and(eq(conversations.id, turnId), eq(conversations.userId, userId))),
+    );
   }
 
   async recentTurns(

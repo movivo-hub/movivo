@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ValidationContext } from '../../core/agents/agent-task';
+import { isBlocking, type ValidationContext } from '../../core/agents/agent-task';
 import {
+  painGuidanceTask,
   painAssessmentValidators,
   painGuidanceValidators,
   regionOf,
@@ -167,6 +168,24 @@ describe('communication.pain_guidance', () => {
       text('Obrigado por contar, descanse hoje.'),
     );
     expect(found.map((v) => v.message).join(' | ')).toContain('o que mudou');
+  });
+
+  it('na v2, encaminhamento e urgência continuam bloqueando; o resto vira ressalva', async () => {
+    const v2 = painGuidanceTask.conversationV2?.validators ?? [];
+    const referral = guidanceInput({
+      assessment: assessment({
+        level: 'REFER',
+        referral: { specialty: 'ORTHOPEDIST', urgency: 'URGENT', reason: 'Dor forte após queda.' },
+        redFlags: ['dor forte após trauma'],
+      }),
+    });
+    const said = text('O tratamento segue: descanse hoje.');
+    const vague = (await Promise.all(v2.map((v) => v(referral, said, ctx)))).flat();
+    expect(vague.filter(isBlocking).map((v) => v.message)).toEqual([
+      'a leitura encaminha a um profissional: diga isso ao aluno com clareza',
+      'sinal de alerta grave: oriente a buscar atendimento agora',
+    ]);
+    expect(vague.some((v) => !isBlocking(v))).toBe(true);
   });
 });
 

@@ -22,6 +22,7 @@ import {
   STUDENT_TEXT_RULE,
   professionalInstructionSchema,
 } from './common';
+import { WEEK_RECONCILIATION_DRAFT } from './draft-formats';
 
 export const hybridInputSchema = z.object({
   blocks: z
@@ -162,6 +163,7 @@ Regras:
 9. ${STUDENT_TEXT_RULE} Vale para summary, fases e sessões.`,
   tier: 'REASONING',
   reasoningEffort: 'high',
+  draftFormat: WEEK_RECONCILIATION_DRAFT,
   methodology: ['HYBRID', 'RUNNING'],
   state: ['goals', 'availability', 'training', 'bodyComposition'],
   input: hybridInputSchema,

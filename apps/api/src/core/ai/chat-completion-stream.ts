@@ -1,3 +1,6 @@
+import type { ToolCall } from './ai.types';
+import { readServerSentData } from './server-sent-data';
+
 export interface ChatCompletionUsage {
   prompt_tokens?: number;
   completion_tokens?: number;
@@ -8,44 +11,70 @@ export interface ChatCompletionUsage {
 export interface ChatCompletionStreamResult {
   content: string;
   usage?: ChatCompletionUsage;
+  reasoning?: string;
+  toolCalls?: ToolCall[];
+  truncated?: boolean;
+}
+
+export const LENGTH_FINISH = 'length';
+
+interface ToolCallDelta {
+  index?: number;
+  id?: string;
+  function?: { name?: string; arguments?: string };
 }
 
 interface StreamChunk {
-  choices?: { delta?: { content?: string | null } }[];
+  choices?: {
+    delta?: {
+      content?: string | null;
+      reasoning_content?: string | null;
+      tool_calls?: ToolCallDelta[];
+    };
+    finish_reason?: string | null;
+  }[];
   usage?: ChatCompletionUsage | null;
 }
 
-const DATA_PREFIX = 'data:';
 const DONE = '[DONE]';
+
+function gatherToolCall(calls: Map<number, ToolCall>, delta: ToolCallDelta): void {
+  const index = delta.index ?? calls.size;
+  const call = calls.get(index) ?? { id: '', name: '', arguments: '' };
+  calls.set(index, {
+    id: call.id || (delta.id ?? ''),
+    name: call.name + (delta.function?.name ?? ''),
+    arguments: call.arguments + (delta.function?.arguments ?? ''),
+  });
+}
 
 export async function readChatCompletionStream(
   body: ReadableStream<Uint8Array>,
 ): Promise<ChatCompletionStreamResult> {
-  const decoder = new TextDecoder();
   const parts: string[] = [];
+  const thoughts: string[] = [];
+  const calls = new Map<number, ToolCall>();
   let usage: ChatCompletionUsage | undefined;
-  let pending = '';
-
-  const consume = (line: string): boolean => {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith(DATA_PREFIX)) return false;
-    const payload = trimmed.slice(DATA_PREFIX.length).trim();
+  let truncated = false;
+  await readServerSentData(body, (payload) => {
     if (payload === DONE) return true;
     const chunk = JSON.parse(payload) as StreamChunk;
-    const content = chunk.choices?.[0]?.delta?.content;
-    if (content) parts.push(content);
+    const choice = chunk.choices?.[0];
+    const delta = choice?.delta;
+    if (choice?.finish_reason === LENGTH_FINISH) truncated = true;
+    if (delta?.content) parts.push(delta.content);
+    if (delta?.reasoning_content) thoughts.push(delta.reasoning_content);
+    for (const call of delta?.tool_calls ?? []) gatherToolCall(calls, call);
     if (chunk.usage) usage = chunk.usage;
     return false;
+  });
+  return {
+    content: parts.join(''),
+    ...(truncated ? { truncated } : {}),
+    ...(usage ? { usage } : {}),
+    ...(thoughts.length > 0 ? { reasoning: thoughts.join('') } : {}),
+    ...(calls.size > 0
+      ? { toolCalls: [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call) }
+      : {}),
   };
-
-  const reader = body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    pending += decoder.decode(value, { stream: !done });
-    const lines = pending.split('\n');
-    pending = done ? '' : (lines.pop() ?? '');
-    if (lines.some(consume) || done) break;
-  }
-  await reader.cancel();
-  return { content: parts.join(''), ...(usage ? { usage } : {}) };
 }

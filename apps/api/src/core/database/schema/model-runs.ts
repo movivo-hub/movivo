@@ -51,7 +51,7 @@ export const modelRuns = pgTable(
     id: primaryKeyColumn(),
     userId: userIdColumn().references(() => users.id, { onDelete: 'cascade' }),
     taskId: varchar('task_id', { length: 60 }).notNull(),
-    promptVersion: varchar('prompt_version', { length: 64 }).notNull(),
+    promptVersion: varchar('prompt_version', { length: 160 }).notNull(),
     tier: varchar('tier', { length: 16 }).notNull(),
     vendor: varchar('vendor', { length: 16 }),
     model: varchar('model', { length: 80 }),

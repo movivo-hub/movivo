@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { fold, languageViolations, outputLanguageViolations } from '../planning/tasks/common';
 import { numbersIn, unknownNumbers } from '../nutrition/meal-routine';
 import { trackingGapSchema } from './reengagement-tasks';
@@ -207,10 +209,11 @@ export const loggingGapMessageValidators: Validator<LoggingGapMessageInput, Logg
     ),
 ];
 
-export const loggingGapMessageTask = defineAgentTask<LoggingGapMessageInput, LoggingGapMessage>({
-  id: 'communication.logging_gap',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Quando o registro das refeições some, você aparece com cuidado e uma pergunta fácil de responder.',
-  instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp, na sua voz, seguindo a abordagem escolhida pelo especialista ("plan").
+export const loggingGapMessageTask = withConversationV2(
+  defineAgentTask<LoggingGapMessageInput, LoggingGapMessage>({
+    id: 'communication.logging_gap',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Quando o registro das refeições some, você aparece com cuidado e uma pergunta fácil de responder.',
+    instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp, na sua voz, seguindo a abordagem escolhida pelo especialista ("plan").
 
 Regras:
 0. A nutricionista pediu algo ("nutritionist"): traduza "whyItMatters" e "easiestWay" nas suas palavras, como a nutricionista falaria, sem repetir o texto dela. Se "nutritionist.priority" for WEIGHT, o assunto é a pesagem do domingo, não as refeições.
@@ -218,11 +221,13 @@ Regras:
 2. Siga "plan.strategy": SIMPLIFY propõe o jeito mais leve de registrar; UNDERSTAND pergunta o que está atrapalhando; ADJUST_REMINDERS oferece ajustar os horários dos lembretes; REFRAME tira o peso de "comer certo" do registro; ESCALATE acolhe e pergunta como ele está.
 3. Termine com a pergunta de "plan.question", com as suas palavras. Uma pergunta só.
 4. Se "firstName" existir, use-o uma vez. Sem culpa, sem cobrança, sem promessa de resultado.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION', 'ADHERENCE'],
-  state: ['identity', 'memory', 'conversation'],
-  input: loggingGapMessageInputSchema,
-  output: loggingGapMessageSchema,
-  validators: loggingGapMessageValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION', 'ADHERENCE'],
+    state: ['identity', 'memory', 'conversation'],
+    input: loggingGapMessageInputSchema,
+    output: loggingGapMessageSchema,
+    validators: loggingGapMessageValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);

@@ -1,4 +1,5 @@
 import { normalizeForMatch } from '../../core/attendance-rules/text-normalize';
+import { addDays, mondayOf } from '../planning/calc/week-planner';
 
 export interface WeekSession {
   scheduledSessionId: string;
@@ -17,12 +18,6 @@ const WEEKDAY_WORDS: ReadonlyArray<[RegExp, number]> = [
   [/\bsexta\b/, 5],
   [/\bsabado\b|\bsabadao\b/, 6],
 ];
-
-function addDays(iso: string, days: number): string {
-  const d = new Date(`${iso}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 export function resolveDay(text: string | null | undefined, today: string): string | null {
   if (!text) return null;
@@ -99,6 +94,29 @@ export function resolveSession(
     if (hits.length > 0) return unique(hits);
   }
   return { kind: 'NONE' };
+}
+
+const CANNOT_TRAIN =
+  /\bnao (vou |vai )?(consigo|conseguir|consegui|posso|poder|da|dar|rola|rolar|tenho (tempo|como))\b|\b(sem tempo|compromisso|viajo|viajar|viajando|viagem)\b/;
+
+export function saysCannotTrain(text: string): boolean {
+  return CANNOT_TRAIN.test(normalizeForMatch(text));
+}
+
+const daysApart = (a: string, b: string) =>
+  Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`));
+
+export function nearestFreeDay(
+  target: string,
+  except: string,
+  week: readonly WeekSession[],
+  today: string,
+): string | null {
+  const busy = new Set([except, target, ...week.map((session) => session.date)]);
+  const [nearest] = Array.from({ length: 7 }, (_, index) => addDays(mondayOf(today), index))
+    .filter((day) => day > today && !busy.has(day))
+    .sort((a, b) => daysApart(a, target) - daysApart(b, target));
+  return nearest ?? null;
 }
 
 const WEEKDAY_NAME = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];

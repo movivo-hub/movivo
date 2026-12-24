@@ -7,6 +7,7 @@ import {
   mealSlotFromText,
   mealSlotsInText,
   mentionsYesterday,
+  mentionsOlderDay,
 } from './meal-words';
 
 describe('refeição escrita pelo aluno', () => {
@@ -137,5 +138,13 @@ describe('"comi isso" sem dizer o quê', () => {
     for (const text of ['Eu não comi isso n', 'comi isso e um suco', 'posso comer isso?']) {
       expect(isBareConfirmation(text)).toBe(false);
     }
+  });
+});
+
+describe('dia que o diário não aceita mais', () => {
+  it('reconhece anteontem e semana passada, não ontem', () => {
+    expect(mentionsOlderDay('anteontem comi pizza')).toBe(true);
+    expect(mentionsOlderDay('na semana passada comi pizza')).toBe(true);
+    expect(mentionsOlderDay('ontem comi pizza')).toBe(false);
   });
 });

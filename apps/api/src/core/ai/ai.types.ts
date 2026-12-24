@@ -1,5 +1,3 @@
-import type { ScrubUser } from './pii-scrubber';
-
 export type ModelTier = 'FAST' | 'STANDARD' | 'REASONING' | 'VISION';
 export const MODEL_TIERS: readonly ModelTier[] = ['FAST', 'STANDARD', 'REASONING', 'VISION'];
 
@@ -9,13 +7,39 @@ export const MODEL_VENDORS: readonly ModelVendor[] = ['DEEPSEEK', 'OPENAI', 'ANT
 export type DataClass = 'HEALTH' | 'NON_HEALTH';
 
 export type MessagePart =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; cache?: boolean }
   | { type: 'image'; mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string }
   | { type: 'document'; mediaType: 'application/pdf'; base64: string; fileName: string };
 
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+export type ToolChoice = 'auto' | 'none';
+
+export type ReasoningBlock =
+  { kind: 'text'; text: string; signature?: string } | { kind: 'redacted'; data: string };
+
 export interface GatewayMessage {
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'tool';
   content: string | MessagePart[];
+  toolCalls?: readonly ToolCall[];
+  toolCallId?: string;
+  reasoning?: readonly ReasoningBlock[];
+}
+
+export interface LoopTrace {
+  loopId: string;
+  step: number;
+  forcedFinal: boolean;
 }
 
 export interface TierRoute {
@@ -28,27 +52,34 @@ export interface TierRoute {
   reasoningEffort?: ReasoningEffort;
 }
 
-export type ReasoningEffort = 'low' | 'high' | 'max';
-export const REASONING_EFFORTS: readonly ReasoningEffort[] = ['low', 'high', 'max'];
+export type ReasoningEffort = 'low' | 'medium' | 'high' | 'max';
+export const REASONING_EFFORTS: readonly ReasoningEffort[] = ['low', 'medium', 'high', 'max'];
 
 export interface GatewayRequest {
   tier: ModelTier;
   taskId: string;
   promptVersion: string;
   userId: string | null;
-  scrubUser?: ScrubUser;
   dataClass?: DataClass;
   system: string;
   messages: GatewayMessage[];
   json: boolean;
   routeOverride?: TierRoute;
   routeOverrides?: TierRoute[];
+  tools?: readonly ToolSpec[];
+  toolChoice?: ToolChoice;
+  deadline?: number;
+  trace?: LoopTrace;
+  executionId?: string;
+  routeReason?: string;
+  correction?: boolean;
 }
 
 export interface GatewayUsage {
   tokensInput: number;
   tokensCached: number;
   tokensOutput: number;
+  tokensCacheWrite?: number;
 }
 
 export interface GatewayResult {
@@ -58,7 +89,10 @@ export interface GatewayResult {
   usage: GatewayUsage;
   latencyMs: number;
   costBrl: number;
-  modelRunId: string;
+  modelRunId: string | null;
+  toolCalls?: ToolCall[];
+  reasoning?: ReasoningBlock[];
+  truncated?: boolean;
 }
 
 export interface VendorRequest {
@@ -69,15 +103,21 @@ export interface VendorRequest {
   temperature: number;
   json: boolean;
   reasoningEffort?: ReasoningEffort;
+  tools?: readonly ToolSpec[];
+  toolChoice?: ToolChoice;
 }
 
 export interface VendorResult {
   text: string;
   usage: GatewayUsage;
+  toolCalls?: ToolCall[];
+  reasoning?: ReasoningBlock[];
+  truncated?: boolean;
 }
 
 export interface ModelVendorClient {
   readonly vendor: ModelVendor;
+  supportsTools?(model: string): boolean;
   hasCredentials(): boolean;
   canProcess(dataClass: DataClass): boolean;
   complete(request: VendorRequest, signal: AbortSignal): Promise<VendorResult>;

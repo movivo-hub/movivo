@@ -1,3 +1,4 @@
+import { DEFAULT_BEHAVIOR_FLAGS } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
 import { AgentTaskRegistry } from '../../../core/agents/agent-task-registry';
@@ -6,6 +7,7 @@ import { coordinatorTask } from '../tasks/coordinator';
 import { hybridTask } from '../tasks/hybrid';
 import { hyroxTask } from '../tasks/hyrox';
 import { nutritionTask } from '../tasks/nutrition';
+import { explanationMessageTask } from '../tasks/explanation';
 import { registerPlanningTasks } from '../tasks/registry';
 import { runningTask } from '../tasks/running';
 import { strategyTask } from '../tasks/strategy';
@@ -21,6 +23,7 @@ const TASKS = [
   hybridTask,
   nutritionTask,
   coordinatorTask,
+  explanationMessageTask,
   trainingPreferencesTask,
 ];
 
@@ -31,6 +34,26 @@ describe('casos de avaliação do planejamento', () => {
     const listed = registry.list();
     expect(listed.map((t) => t.id).sort()).toEqual(TASKS.map((t) => t.id).sort());
     expect(listed.every((t) => t.cases > 0)).toBe(true);
+  });
+
+  it('com o motor em agente, a explicação é avaliada com a metodologia do assunto', () => {
+    const registry = new AgentTaskRegistry();
+    registerPlanningTasks(registry);
+    const flags = { ...DEFAULT_BEHAVIOR_FLAGS, conversationEngine: 'agent' } as const;
+    const id = explanationMessageTask.id;
+    const domains = registry
+      .get(id)
+      .cases.map((evalCase) => registry.taskFor(id, evalCase, flags).methodology);
+    expect(domains).toEqual([['STRENGTH', 'SAFETY'], ['NUTRITION']]);
+  });
+
+  it('só os construtores e a estratégia pensam em rascunho', () => {
+    const drafting = TASKS.filter((task) => task.draftFormat).map((task) => task.id);
+    expect(drafting).toEqual(
+      [strategyTask, strengthTask, runningTask, hyroxTask, hybridTask, nutritionTask].map(
+        (task) => task.id,
+      ),
+    );
   });
 
   it.each(TASKS.map((t) => [t.id, t] as const))(

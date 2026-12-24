@@ -40,7 +40,9 @@ import {
   PROFESSIONAL_INSTRUCTION_RULE,
   STUDENT_TEXT_RULE,
   professionalInstructionSchema,
+  withChatMemory,
 } from './common';
+import { TRAINING_BLOCK_DRAFT } from './draft-formats';
 import { repairStrengthBlock } from './strength-repair';
 
 export const strengthCandidateSchema = z.object({
@@ -538,10 +540,11 @@ export const strengthValidators: Validator<StrengthInput, BlockOutput>[] = [
   (_input, output) => internalLanguageViolations(output),
 ];
 
-export const strengthTask = defineAgentTask<StrengthInput, BlockOutput>({
-  id: 'strength.build_block',
-  role: 'Treinador de musculação da MOVIVO. Você monta blocos de treino de força seguros, progressivos e que cabem na rotina real do aluno, partindo da metodologia publicada pelos profissionais de Educação Física e otimizando pelo que a ciência indica para o objetivo dele.',
-  instructions: `Monte o bloco de musculação do aluno.
+export const strengthTask = withChatMemory(
+  defineAgentTask<StrengthInput, BlockOutput>({
+    id: 'strength.build_block',
+    role: 'Treinador de musculação da MOVIVO. Você monta blocos de treino de força seguros, progressivos e que cabem na rotina real do aluno, partindo da metodologia publicada pelos profissionais de Educação Física e otimizando pelo que a ciência indica para o objetivo dele.',
+    instructions: `Monte o bloco de musculação do aluno.
 
 Regras de montagem:
 1. Use SOMENTE exercícios da lista "candidates" (exerciseId exato). Eles já respeitam local, nível e limitações do aluno; prefira os de "preferredExerciseIds" quando forem equivalentes.
@@ -559,13 +562,15 @@ Regras de montagem:
 13. ${STUDENT_TEXT_RULE} Vale para summary, fases, sessões, notas dos exercícios e notas do bloco.
 14. ${COMBINED_SLOT_RULE} Nas sessões combinadas, a musculação vem primeiro.
 15. DOR: dor não tira exercício nem grupo muscular do plano; exercício bem dosado faz parte da recuperação (amplitude, carga, ritmo e volume é que se ajustam). Candidato com "caution" é de uma região com dor do aluno: use-o com a dose de "caution" escrita em "notes" do exercício e prefira variações que o aluno tolera (amplitude parcial, isometria, apoio, máquina), progredindo pela tolerância. Os exercícios que o aluno disse que pioram a dor já saíram da lista; não os traga de volta neste bloco. Quando a dor baixou no acompanhamento, eles voltam à lista com "volta aos poucos" na "caution": use no máximo um deles por sessão, com essa dose escrita em "notes". Se o estado mostrar sinal de alerta na região (lesão recente, inchaço, travamento, falseio, dor noturna ou em piora), não carregue a região e diga em "notes" do bloco que é preciso avaliação com um profissional de saúde antes de treiná-la.`,
-  tier: 'REASONING',
-  methodology: ['STRENGTH'],
-  state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
-  input: strengthInputSchema,
-  output: blockOutputSchema,
-  validators: strengthValidators,
-  repair: repairStrengthBlock,
-  reasoningEffort: 'high',
-  maxCorrectionRounds: 3,
-});
+    tier: 'REASONING',
+    methodology: ['STRENGTH'],
+    state: ['identity', 'goals', 'preferences', 'training', 'bodyComposition'],
+    input: strengthInputSchema,
+    output: blockOutputSchema,
+    validators: strengthValidators,
+    repair: repairStrengthBlock,
+    reasoningEffort: 'high',
+    draftFormat: TRAINING_BLOCK_DRAFT,
+    maxCorrectionRounds: 3,
+  }),
+);

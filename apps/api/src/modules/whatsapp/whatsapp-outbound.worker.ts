@@ -28,7 +28,7 @@ import {
 import { WHATSAPP_TRANSPORT, type WhatsappTransport } from './whatsapp-transport';
 import { withoutEmDash } from '../../core/text/punctuation';
 
-export type { WhatsappJobType, WhatsappOutboundJob };
+export type { WhatsappOutboundJob };
 
 const SENT_MARKER_TTL_SECONDS = 7 * 24 * 3600;
 
@@ -68,7 +68,7 @@ export class WhatsappOutboundWorker implements OnModuleInit {
   }
 
   async process(job: Job<WhatsappOutboundJob>): Promise<{ status: string }> {
-    const { userId, type, dedupeId } = job.data;
+    const { userId, type, dedupeId, typingMs } = job.data;
 
     if (type === 'PHONE_VERIFICATION') {
       const { phoneNumber, code } = job.data;
@@ -102,7 +102,7 @@ export class WhatsappOutboundWorker implements OnModuleInit {
     }
 
     if (type === 'TYPING') {
-      await this.transport.sendTyping?.(phone);
+      await this.transport.sendTyping?.(phone, typingMs);
       return { status: 'TYPING' };
     }
 
@@ -166,7 +166,7 @@ export class WhatsappOutboundWorker implements OnModuleInit {
   private async sendBubbles(
     text: string,
     phone: string,
-    data: Pick<WhatsappOutboundJob, 'buttons' | 'feedback' | 'type'>,
+    data: Pick<WhatsappOutboundJob, 'buttons' | 'feedback' | 'type' | 'sourceType'>,
     recordForUserId?: string,
     partKey?: (part: string) => string,
   ): Promise<void> {
@@ -180,15 +180,12 @@ export class WhatsappOutboundWorker implements OnModuleInit {
         : undefined;
       await this.transport.send({ to: phone, text: bubble, buttons });
       if (key) await this.redis.set(key, '1', 'EX', SENT_MARKER_TTL_SECONDS);
-      if (recordForUserId) await this.recordOutbound(recordForUserId, bubble, data.type);
+      if (recordForUserId)
+        await this.recordOutbound(recordForUserId, bubble, data.sourceType ?? data.type);
     }
   }
 
-  private async recordOutbound(
-    userId: string,
-    text: string,
-    sourceType?: WhatsappJobType,
-  ): Promise<void> {
+  private async recordOutbound(userId: string, text: string, sourceType?: string): Promise<void> {
     try {
       const content = await this.cipher.encryptText(text);
       await this.db.runAsUser(userId, 'USER', async (tx) => {

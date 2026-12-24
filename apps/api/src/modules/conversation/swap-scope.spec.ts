@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { asksForSwap, declinesSwap, reportsDoneSwap, swapScopeOf } from './swap-scope';
+import {
+  asksForSwap,
+  declinesSwap,
+  reportsDoneSwap,
+  statedScopeOf,
+  swapScopeOf,
+} from './swap-scope';
 
 describe('alcance da troca de exercício', () => {
   it.each([
@@ -16,6 +22,12 @@ describe('alcance da troca de exercício', () => {
     ['atualiza o meu protocolo', 'PLAN'],
   ] as const)('"%s" → %s', (text, expected) => {
     expect(swapScopeOf(text)).toBe(expected);
+  });
+
+  it('o alcance do plano precisa valer na mensagem inteira, não só no recorte', () => {
+    expect(statedScopeOf('troca no plano todo')).toBe('PLAN');
+    expect(statedScopeOf('no plano todo', 'não quero no plano todo, só hoje')).toBeNull();
+    expect(statedScopeOf('só hoje', 'troca o supino só hoje')).toBe('NEXT_SESSION');
   });
 
   it('respostas curtas só valem quando respondem à pergunta de alcance', () => {
@@ -35,6 +47,8 @@ describe('alcance da troca de exercício', () => {
   it('mensagem ambígua ou de outro assunto não decide o alcance', () => {
     expect(swapScopeOf('só hoje ou no protocolo?', true)).toBeNull();
     expect(swapScopeOf('quanto de proteína eu devo comer?', true)).toBeNull();
+    expect(swapScopeOf('amanhã não consigo treinar, passa pra sábado', true)).toBeNull();
+    expect(swapScopeOf('hoje mesmo, por favor', true)).toBe('NEXT_SESSION');
     expect(swapScopeOf('oi')).toBeNull();
   });
 

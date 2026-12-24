@@ -11,6 +11,8 @@ export * from './finance-dashboard.schema';
 export * from './social-calendar.schema';
 export * from './system-ops.schema';
 export * from './system-secrets.schema';
+export * from './ai-quality.schema';
+export * from './behavior-flags.schema';
 export * from './cicd.schema';
 export * from './staff-admin.schema';
 export * from './privacy-overview.schema';
