@@ -43,6 +43,14 @@ beforeEach(() => {
         costBrl: 0.4,
         failures: [{ title: 'Atleta na fase de construção', safetyCritical: false }],
       },
+      {
+        taskId: 'running.build_block',
+        passed: true,
+        casesPassed: 4,
+        casesTotal: 4,
+        costBrl: 0.1,
+        failures: [],
+      },
     ],
   });
 });
@@ -70,6 +78,7 @@ describe('ProfileEditor', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Ficha aprovada para publicar/)).toBeInTheDocument();
     expect(screen.getByText('Qualidade: Atleta na fase de construção')).toBeInTheDocument();
+    expect(screen.getByText(/4\/4 casos/).querySelector('ul')).toBeNull();
   });
 
   it('caso de segurança reprovado aparece como segurança e a ficha é reprovada', async () => {

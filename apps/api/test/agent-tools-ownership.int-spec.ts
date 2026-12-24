@@ -34,6 +34,7 @@ import {
   type AgentTurnRequest,
 } from '../src/modules/conversation/agent/conversation-agent.service';
 import { ConversationOrchestrator } from '../src/modules/conversation/orchestrator.service';
+import { TrainingDailyScheduler } from '../src/modules/training/training-daily.scheduler';
 import { createStudent, fakeRunner } from './plan-fixtures';
 import { generatePublished } from './plan-publication';
 
@@ -141,6 +142,12 @@ beforeAll(async () => {
     .useValue(agent)
     .compile();
   app = moduleRef.createNestApplication({ logger: false });
+  vi.spyOn(app.get(TrainingDailyScheduler), 'scan').mockResolvedValue({
+    status: 'SCANNED',
+    eligible: 0,
+    sent: 0,
+    missed: 0,
+  });
   await app.init();
   db = app.get(TenantDatabase);
   vi.spyOn(app.get(BehaviorFlagsReader), 'current').mockResolvedValue({
