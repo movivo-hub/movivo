@@ -1,3 +1,4 @@
+import { DEFAULT_BEHAVIOR_FLAGS } from '@movivo/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PAIN_RULES } from '../coaching/safety/sentinel-rules';
@@ -82,6 +83,7 @@ function build(options: {
   };
   const o = Object.create(ConversationOrchestrator.prototype) as Record<string, unknown>;
   Object.assign(o, {
+    flags: { current: async () => DEFAULT_BEHAVIOR_FLAGS },
     redis,
     keys: { forUser: (...parts: string[]) => parts.join(':') },
     runner,
@@ -399,7 +401,7 @@ describe('sinais ligados à alimentação', () => {
   ])('%s: marca urgente e a resposta oferece a equipe', async (_how, text, risk) => {
     const { handle, raise, situationOf } = build({ classify: { intent: 'QUESTION' }, risk });
     const result = await handle(text);
-    expect(result).toMatchObject({ status: 'ESCALATED' });
+    expect(result).toMatchObject({ status: 'ESCALATED', guarded: true });
     expect(raise.mock.calls[0]?.[1]).toEqual([
       expect.objectContaining({ kind: 'EATING_DISORDER_SIGNS', severity: 'URGENT' }),
     ]);
@@ -416,6 +418,7 @@ describe('sinais ligados à alimentação', () => {
       expect(await handle(yes)).toMatchObject({
         status: 'ESCALATED',
         reply: msg.TEAM_CONTACT_MESSAGE,
+        guarded: true,
       });
       expect(openCase).toHaveBeenCalledWith(
         'u1',
@@ -843,7 +846,7 @@ describe('refeição perguntada e foto com dúvida', () => {
       classify: { intent: 'GREETING' },
       failAnswers: true,
     });
-    expect(await answerFoodPhoto('  ', ['arroz'])).toBe(msg.ESCALATED_MESSAGE);
+    expect(await answerFoodPhoto('  ', ['arroz'])).toBe(msg.TECHNICAL_HOLD_MESSAGE);
     expect(inputs.at(-1)?.input.message).toMatch(/^O que você acha dessa refeição\?/);
   });
 });

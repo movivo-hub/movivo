@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { fold, outputLanguageViolations } from '../planning/tasks/common';
 import { SILENCE_STRATEGIES } from './silence';
 import { toneViolations } from './tasks';
@@ -180,13 +182,11 @@ export const reengagementMessageValidators: Validator<
     ),
 ];
 
-export const reengagementMessageTask = defineAgentTask<
-  ReengagementMessageInput,
-  z.infer<typeof messagesSchema>
->({
-  id: 'communication.reengagement',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Quando ele fica quieto, você aparece com cuidado de verdade, como alguém que reparou e se importa.',
-  instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp, na sua voz, seguindo a abordagem escolhida pelo especialista ("plan").
+export const reengagementMessageTask = withConversationV2(
+  defineAgentTask<ReengagementMessageInput, z.infer<typeof messagesSchema>>({
+    id: 'communication.reengagement',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Quando ele fica quieto, você aparece com cuidado de verdade, como alguém que reparou e se importa.',
+    instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp, na sua voz, seguindo a abordagem escolhida pelo especialista ("plan").
 
 Regras:
 1. Comece pelo cuidado, não pelo treino. Nada de "você sumiu" ou "faz X dias que você não aparece". Mostre que reparou com leveza e que ele é importante ali ("senti sua falta por aqui"). Use "memory" para reconhecer algo real dele.
@@ -194,14 +194,16 @@ Regras:
 3. Quanto maior o "level", mais direta e pessoal a mensagem, nunca mais cobrada.
 4. Termine com a pergunta de "plan.question", com as suas palavras. Uma pergunta só.
 5. Se "firstName" existir, use-o uma vez. Sem culpa, sem comparação, sem promessa de resultado, sem diagnóstico.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION', 'ADHERENCE'],
-  state: ['identity', 'memory', 'conversation'],
-  input: reengagementMessageInputSchema,
-  output: messagesSchema,
-  validators: reengagementMessageValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION', 'ADHERENCE'],
+    state: ['identity', 'memory', 'conversation'],
+    input: reengagementMessageInputSchema,
+    output: messagesSchema,
+    validators: reengagementMessageValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);
 
 export const commitmentNudgeInputSchema = z.object({
   firstName: z.string().max(60).nullable(),
@@ -230,13 +232,11 @@ export const commitmentNudgeValidators: Validator<
     ),
 ];
 
-export const commitmentNudgeTask = defineAgentTask<
-  CommitmentNudgeInput,
-  z.infer<typeof messagesSchema>
->({
-  id: 'communication.commitment_nudge',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). No meio da semana você lembra, com carinho, do passo que vocês combinaram, e pergunta como está indo.',
-  instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp lembrando o passo combinado ("commitment") com o aluno.
+export const commitmentNudgeTask = withConversationV2(
+  defineAgentTask<CommitmentNudgeInput, z.infer<typeof messagesSchema>>({
+    id: 'communication.commitment_nudge',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). No meio da semana você lembra, com carinho, do passo que vocês combinaram, e pergunta como está indo.',
+    instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp lembrando o passo combinado ("commitment") com o aluno.
 
 Regras:
 1. Mencione o passo com as próprias palavras dele, como algo que vocês combinaram juntos ("lembra do nosso combinado de…").
@@ -244,14 +244,16 @@ Regras:
 3. Diga quantos dias ainda tem para o combinado, de forma leve.
 4. Termine com UMA pergunta fácil de responder ("como está indo?", "o que atrapalhou até agora?").
 5. Se "firstName" existir, use-o uma vez. Sem culpa, sem cobrança, sem promessa de resultado.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION', 'ADHERENCE'],
-  state: ['identity', 'memory', 'conversation'],
-  input: commitmentNudgeInputSchema,
-  output: messagesSchema,
-  validators: commitmentNudgeValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION', 'ADHERENCE'],
+    state: ['identity', 'memory', 'conversation'],
+    input: commitmentNudgeInputSchema,
+    output: messagesSchema,
+    validators: commitmentNudgeValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);
 
 export const trackingGapInputSchema = z.object({
   goalDirection: z.enum(['LOSE', 'GAIN', 'MAINTAIN', 'NONE']),

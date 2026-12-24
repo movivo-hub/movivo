@@ -14,7 +14,7 @@ export interface WhatsappTransport {
   sendTemplate(to: string, templateName: string, variables?: readonly string[]): Promise<void>;
   sendDocument?(to: string, documentUrl: string, caption: string, fileName?: string): Promise<void>;
   sendDocumentFile?(to: string, base64: string, caption: string, fileName: string): Promise<void>;
-  sendTyping?(to: string): Promise<void>;
+  sendTyping?(to: string, durationMs?: number): Promise<void>;
   hasCredentials(): boolean;
 }
 

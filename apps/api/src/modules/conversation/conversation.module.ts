@@ -10,6 +10,7 @@ import { NutritionModule } from '../nutrition/nutrition.module';
 import { StudentStateModule } from '../student-state/student-state.module';
 import { TrainingModule } from '../training/training.module';
 import { WhatsappModule } from '../whatsapp/whatsapp.module';
+import { ConversationAgentService } from './agent/conversation-agent.service';
 import { ConversationStore } from './conversation-store';
 import { FoodChatService } from './food-chat.service';
 import { MealCoachService } from './meal-coach.service';
@@ -18,6 +19,7 @@ import { MediaRouterService } from './media-router.service';
 import { ConversationWorker } from './conversation.worker';
 import { DomainCommands } from './domain-commands.service';
 import { ConversationOrchestrator } from './orchestrator.service';
+import { PendingFlows } from './pending-flows';
 import { PhotoConsentRevocationService } from './photo-consent-revocation.service';
 import { RecordUpdateService } from './record-update.service';
 
@@ -35,6 +37,7 @@ import { RecordUpdateService } from './record-update.service';
     WhatsappModule,
   ],
   providers: [
+    ConversationAgentService,
     ConversationStore,
     DomainCommands,
     ConversationOrchestrator,
@@ -43,6 +46,7 @@ import { RecordUpdateService } from './record-update.service';
     MealCoachService,
     MealQuestionStore,
     MediaRouterService,
+    PendingFlows,
     PhotoConsentRevocationService,
     RecordUpdateService,
   ],

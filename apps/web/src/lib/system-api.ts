@@ -1,5 +1,8 @@
 import {
+  aiQualityResponseSchema,
   auditOverviewResponseSchema,
+  behaviorFlagsResponseSchema,
+  type BehaviorFlagsUpdate,
   cicdActionResponseSchema,
   cicdResponseSchema,
   controlCenterIntegrationResponseSchema,
@@ -14,6 +17,7 @@ import {
   systemSecretsResponseSchema,
   type SecretWriteInput,
   privacyOverviewResponseSchema,
+  type MarketingPeriodDays,
 } from '@movivo/shared';
 
 import { call } from './marketing-api';
@@ -48,6 +52,18 @@ export function setQueuePaused(queue: string, paused: boolean) {
 
 export function getSystemSecrets(signal?: AbortSignal) {
   return call('GET', 'system/secrets', systemSecretsResponseSchema, undefined, signal);
+}
+
+export function getBehaviorFlags(signal?: AbortSignal) {
+  return call('GET', 'system/behavior-flags', behaviorFlagsResponseSchema, undefined, signal);
+}
+
+export function setBehaviorFlags(update: BehaviorFlagsUpdate) {
+  return call('PUT', 'system/behavior-flags', behaviorFlagsResponseSchema, update);
+}
+
+export function getAiQuality(days: MarketingPeriodDays, signal?: AbortSignal) {
+  return call('GET', `system/ai-quality?days=${days}`, aiQualityResponseSchema, undefined, signal);
 }
 
 export function testSecret(key: string) {

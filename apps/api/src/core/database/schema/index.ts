@@ -30,6 +30,7 @@ export * from './influencers';
 export * from './partners';
 export * from './social-calendar';
 export * from './system-secrets';
+export * from './behavior-flags';
 export * from './idea-assistant';
 
 export * from './faq-entries';
@@ -54,6 +55,7 @@ export * from './body';
 export * from './check-ins';
 export * from './daily-check-ins';
 export * from './student-memories';
+export * from './conversation-summaries';
 export * from './premium-follow-up';
 export * from './cycle-reassessments';
 export * from './cycle-reassessment-photos';

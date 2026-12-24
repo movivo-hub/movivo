@@ -2,11 +2,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { PinoLogger } from 'nestjs-pino';
 
-import { scrubPII } from '../ai/pii-scrubber';
+import { scrubContacts } from '../ai/pii-scrubber';
 import { AppConfigService } from '../config';
 import { TenantDatabase } from '../database/tenant-database.service';
 import { EMBEDDING_PORT, type EmbeddingPort } from './embedding.port';
 import {
+  interleaveUnique,
   lexicalQuery,
   pickDiverse,
   QUERY_HINTS,
@@ -79,6 +80,17 @@ export class KnowledgeRetrievalService {
     return this.retrieve(question, 'question', options.hint);
   }
 
+  async evidenceForQuestions(
+    questions: readonly string[],
+    options: { hint?: QueryHint } = {},
+  ): Promise<EvidenceChunk[]> {
+    if (!this.enabled) return [];
+    const lists = await Promise.all(
+      questions.map((question) => this.retrieve(question, 'question', options.hint)),
+    );
+    return interleaveUnique(lists, this.config.rag.topK);
+  }
+
   async evidenceForTopic(topic: string): Promise<EvidenceChunk[]> {
     if (!this.enabled || !this.config.rag.proactiveEnabled) return [];
     return this.retrieve(topic, 'proactive');
@@ -119,7 +131,7 @@ export class KnowledgeRetrievalService {
     const topK = options.topK ?? defaultTopK;
     const minCosine = options.minCosine ?? defaultMinCosine;
 
-    const text = scrubPII(question, {}).trim();
+    const text = scrubContacts(question).trim();
     const lexical = lexicalQuery(text);
     if (text.length < MIN_QUESTION_CHARS || lexical === '') return [];
 

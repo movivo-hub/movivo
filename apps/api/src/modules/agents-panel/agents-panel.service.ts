@@ -110,7 +110,9 @@ export class AgentsPanelService {
         .select({
           taskId: modelRuns.taskId,
           calls: sql<number>`count(*)`.mapWith(Number),
-          failed: sql<number>`count(*) filter (where ${modelRuns.status} <> 'OK')`.mapWith(Number),
+          failed: sql<number>`count(*) filter (where ${modelRuns.status} = 'FAILED')`.mapWith(
+            Number,
+          ),
           costBrl: sql<number>`coalesce(sum(${modelRuns.costBrl}), 0)`.mapWith(Number),
           avgLatencyMs: sql<number>`coalesce(avg(${modelRuns.latencyMs}), 0)`.mapWith(Number),
         })

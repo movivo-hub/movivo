@@ -11,7 +11,7 @@ export default defineConfig({
         autoUpdate: (atual) => Math.floor(atual),
         statements: 63,
         branches: 54,
-        functions: 64,
+        functions: 65,
         lines: 63,
       },
     },

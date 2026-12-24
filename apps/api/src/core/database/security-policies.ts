@@ -101,6 +101,7 @@ const TENANT_TABLES: ReadonlyArray<TenantTable> = [
   { table: 'food_logs', column: 'user_id', professional: 'read' },
   { table: 'daily_check_ins', column: 'user_id', professional: 'read' },
   { table: 'student_memories', column: 'user_id', professional: 'read' },
+  { table: 'conversation_summaries', column: 'user_id', professional: 'read' },
   { table: 'student_reports', column: 'user_id', professional: 'read' },
   { table: 'student_day_digests', column: 'user_id', professional: 'read' },
   { table: 'session_snapshots', column: 'user_id', professional: 'read' },

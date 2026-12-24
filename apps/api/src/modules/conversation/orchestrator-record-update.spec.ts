@@ -49,7 +49,7 @@ describe('atualização de registros pelo chat', () => {
       reply: 'Pronto, atualizei...',
       unsupported: 'os dias de treino',
     });
-    expect(await recordUpdate()).toMatchObject({ status: 'EXECUTED' });
+    expect(await recordUpdate()).toMatchObject({ status: 'EXECUTED', forwarded: true });
     expect(openCase).toHaveBeenCalledOnce();
   });
 });

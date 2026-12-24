@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { dayLabel, resolveDay, resolveSession, type WeekSession } from './session-move';
+import {
+  dayLabel,
+  nearestFreeDay,
+  resolveDay,
+  resolveSession,
+  saysCannotTrain,
+  type WeekSession,
+} from './session-move';
 
 const TODAY = '2026-11-25';
 const week: WeekSession[] = [
@@ -68,6 +75,21 @@ describe('treino citado', () => {
   });
   it('perna casa dois treinos de inferiores: pergunta qual', () => {
     expect(resolveSession('perna', week, TODAY).kind).toBe('AMBIGUOUS');
+  });
+  it('reconhece quando ele não pode treinar no dia', () => {
+    for (const text of [
+      'amanhã não consigo treinar, passa pra sábado',
+      'quinta não vou poder, joga pra sexta',
+      'amanhã tenho um compromisso',
+    ]) {
+      expect(saysCannotTrain(text)).toBe(true);
+    }
+    expect(saysCannotTrain('passa o treino de amanhã para sábado')).toBe(false);
+  });
+  it('dia livre mais perto do pedido, sem hoje nem o dia de que ele saiu', () => {
+    const taken = [{ ...(week[0] as WeekSession), date: '2026-11-28' }];
+    expect(nearestFreeDay('2026-11-28', '2026-11-26', taken, TODAY)).toBe('2026-11-27');
+    expect(nearestFreeDay('2026-11-29', '2026-11-28', [], '2026-11-28')).toBeNull();
   });
   it('rótulo do dia', () => {
     expect(dayLabel('2026-11-25', TODAY)).toBe('hoje');

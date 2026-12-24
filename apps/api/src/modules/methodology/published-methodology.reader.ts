@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { methodologyDomainSpec, type MethodologyDomain } from '@movivo/shared';
 
 import type { MethodologyContext, PublishedMethodology } from '../../core/agents/agent-context';
+import type { MethodologyFocus } from '../../core/agents/agent-task';
 import { methodologyDocuments } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { renderMethodology } from './methodology-render';
@@ -18,7 +19,10 @@ export class PublishedMethodologyReader implements PublishedMethodology {
 
   constructor(private readonly db: TenantDatabase) {}
 
-  async render(domains: readonly MethodologyDomain[]): Promise<MethodologyContext> {
+  async render(
+    domains: readonly MethodologyDomain[],
+    focus?: MethodologyFocus,
+  ): Promise<MethodologyContext> {
     const published = await this.published();
     const parts: string[] = [];
     const versions: MethodologyContext['versions'] = {};
@@ -27,7 +31,13 @@ export class PublishedMethodologyReader implements PublishedMethodology {
       const doc = published.get(domain);
       if (!doc) continue;
       parts.push(
-        renderMethodology(methodologyDomainSpec(domain), doc.version, doc.parameters, doc.guidance),
+        renderMethodology(
+          methodologyDomainSpec(domain),
+          doc.version,
+          doc.parameters,
+          doc.guidance,
+          focus?.[domain],
+        ),
       );
       versions[domain] = doc.version;
       parameters[domain] = doc.parameters;

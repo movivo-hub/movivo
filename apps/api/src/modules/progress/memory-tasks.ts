@@ -1,19 +1,40 @@
 import { z } from 'zod';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { cutAtSentence } from '../../core/agents/fit-texts';
 import { MEMORY_KINDS } from '../../core/database/schema';
-import { normalizeMemory } from '../student-state/student-memory';
+import { normalizeMemory, type ActiveMemory } from '../student-state/student-memory';
+
+export const CURATION_MEMORY_LIMIT = 60;
+export const CURATION_MEMORY_TEXT_MAX = 240;
 
 export const memoryCurationInputSchema = z.object({
   existing: z
-    .array(z.object({ id: z.uuid(), kind: z.enum(MEMORY_KINDS), text: z.string().max(240) }))
-    .max(60),
+    .array(
+      z.object({
+        id: z.uuid(),
+        kind: z.enum(MEMORY_KINDS),
+        text: z.string().max(CURATION_MEMORY_TEXT_MAX),
+      }),
+    )
+    .max(CURATION_MEMORY_LIMIT),
   turns: z
     .array(z.object({ from: z.enum(['student', 'coach']), text: z.string().max(600) }))
     .min(1)
     .max(12),
 });
 export type MemoryCurationInput = z.infer<typeof memoryCurationInputSchema>;
+
+export function curationExisting(active: readonly ActiveMemory[]): MemoryCurationInput['existing'] {
+  return [...active]
+    .sort((a, b) => b.importance - a.importance)
+    .slice(0, CURATION_MEMORY_LIMIT)
+    .map(({ id, kind, text }) => ({
+      id,
+      kind,
+      text: cutAtSentence(text, CURATION_MEMORY_TEXT_MAX),
+    }));
+}
 
 export const memoryCurationSchema = z.object({
   add: z

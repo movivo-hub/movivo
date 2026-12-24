@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm';
 
 import {
   healthRecordPayloadSchema,
@@ -34,7 +34,6 @@ import {
   studentDayDigests,
   studentGoals,
   studentHealthRecords,
-  studentMemories,
   studentReports,
   studentPreferences,
   studentProfiles,
@@ -48,12 +47,17 @@ import {
   TenantDatabase,
   type TenantTransaction,
 } from '../../core/database/tenant-database.service';
-import { loadRaceDays, targetsForDay } from '../races/race-day';
+import { ageOn, shiftDate, studentNow, weekdayOf } from '../../core/time/student-clock';
+import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
+import { readConversationWindow } from './conversation-window';
+import { readMemorySlice } from './memory-slice';
 import { cycleView } from './menstrual-cycle';
 import { hasCycleConsent, loadCycleStarts } from './menstrual-cycle.service';
+import { nutritionToday } from './nutrition-today';
+import { sessionDetails } from './session-details';
+import { readStudentAccount } from './student-account';
 
 const DAY_MS = 86_400_000;
-const MEMORY_LIMIT = 30;
 const OBSERVATION_DAYS = 14;
 const OBSERVATION_LIMIT = 60;
 const COMMITMENT_LIMIT = 8;
@@ -63,19 +67,16 @@ const CONVERSATION_TURNS = 12;
 const CONVERSATION_DAYS = 14;
 const TURN_CHARS = 500;
 const FOLLOW_UP_DAYS = 21;
+const TRAINING_HISTORY_DAYS = 21;
+const SCHEDULE_DAYS = 7;
+const NUTRITION_DAYS = 7;
+const ADHERENCE_DAYS = 28;
+const TRAINING_DAY_STATUSES = ['PLANNED', 'DONE', 'PARTIAL', 'MISSED'] as const;
 
-function isoDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function ageYears(birthDate: string, today: Date): number {
-  const birth = new Date(`${birthDate}T00:00:00.000Z`);
-  let age = today.getUTCFullYear() - birth.getUTCFullYear();
-  const beforeBirthday =
-    today.getUTCMonth() < birth.getUTCMonth() ||
-    (today.getUTCMonth() === birth.getUTCMonth() && today.getUTCDate() < birth.getUTCDate());
-  if (beforeBirthday) age -= 1;
-  return age;
+interface ReadClock {
+  now: Date;
+  today: string;
+  timezone: string;
 }
 
 @Injectable()
@@ -98,20 +99,28 @@ export class StudentStateReader {
       wanted.has('bodyComposition') ||
       wanted.has('memory') ||
       wanted.has('observations') ||
-      wanted.has('conversation')
+      wanted.has('conversation') ||
+      wanted.has('conversationWindow')
         ? await this.consent.hasActiveForUser(userId)
         : false;
     return this.db.runAsUser(userId, 'USER', async (tx) => {
+      const account = await readStudentAccount(tx, userId);
+      const clock = studentNow(now, account.timezone);
+      const at: ReadClock = { now, today: clock.data, timezone: clock.fuso };
       const out: StateContext['slices'] = {};
-      const today = isoDay(now);
       for (const slice of wanted) {
-        out[slice] = await this.slice(tx, slice, userId, now, today, healthAllowed);
+        out[slice] = await this.slice(tx, slice, userId, at, healthAllowed);
       }
       const [snapshot] = await tx
         .select({ version: studentStateSnapshots.version })
         .from(studentStateSnapshots)
         .where(eq(studentStateSnapshots.userId, userId));
-      return { slices: out, version: snapshot?.version ?? 0 };
+      return {
+        slices: out,
+        version: snapshot?.version ?? 0,
+        identity: account.identity,
+        now: clock,
+      };
     });
   }
 
@@ -119,13 +128,13 @@ export class StudentStateReader {
     tx: TenantTransaction,
     slice: StateSlice,
     userId: string,
-    now: Date,
-    today: string,
+    at: ReadClock,
     healthAllowed: boolean,
   ): Promise<unknown> {
+    const { today } = at;
     switch (slice) {
       case 'identity':
-        return this.identity(tx, userId, now);
+        return this.identity(tx, userId, today);
       case 'goals':
         return this.goals(tx, userId, today);
       case 'availability':
@@ -135,27 +144,34 @@ export class StudentStateReader {
       case 'preferences':
         return this.preferences(tx, userId);
       case 'training':
-        return this.training(tx, userId, now);
+        return this.training(tx, userId, today);
       case 'nutrition':
-        return this.nutrition(tx, userId, now);
+        return this.nutrition(tx, userId, today);
       case 'body':
         return this.body(tx, userId);
       case 'bodyComposition':
         return this.bodyComposition(tx, userId, healthAllowed);
       case 'adherence':
-        return this.adherence(tx, userId, now);
+        return this.adherence(tx, userId, today);
       case 'safety':
         return this.safety(tx, userId, healthAllowed);
       case 'recentDecisions':
         return this.recentDecisions(tx, userId);
       case 'followUp':
-        return this.followUp(tx, userId, now);
+        return this.followUp(tx, userId, today);
       case 'cycle':
         return this.cycle(tx, userId, today, healthAllowed);
       case 'memory':
-        return this.memory(tx, userId, healthAllowed);
+        return readMemorySlice(tx, userId, at, healthAllowed, (content) =>
+          this.cipher.decryptHealth(content),
+        );
       case 'conversation':
-        return this.conversation(tx, userId, now, healthAllowed);
+        return this.conversation(tx, userId, at.now, healthAllowed);
+      case 'conversationWindow':
+        return readConversationWindow(tx, userId, at, healthAllowed, {
+          text: (content) => this.cipher.decryptText(content),
+          health: (content) => this.cipher.decryptHealth(content),
+        });
       case 'observations':
         return this.observations(tx, userId, today, healthAllowed);
       case 'commitments':
@@ -167,7 +183,7 @@ export class StudentStateReader {
     }
   }
 
-  private async identity(tx: TenantTransaction, userId: string, now: Date) {
+  private async identity(tx: TenantTransaction, userId: string, today: string) {
     const [user] = await tx
       .select({ sex: users.biologicalSex, timezone: users.timezone })
       .from(users)
@@ -178,7 +194,7 @@ export class StudentStateReader {
       .where(eq(studentProfiles.userId, userId));
     const birthDate = profile?.profile.birthDate;
     return {
-      ageYears: birthDate ? ageYears(birthDate, now) : null,
+      ageYears: birthDate ? ageOn(birthDate, today) : null,
       biologicalSex: user?.sex ?? null,
       heightCm: profile?.profile.heightCm ?? null,
       timezone: user?.timezone ?? null,
@@ -265,7 +281,7 @@ export class StudentStateReader {
       .where(and(eq(studentPreferences.userId, userId), isNull(studentPreferences.supersededAt)));
   }
 
-  private async training(tx: TenantTransaction, userId: string, now: Date) {
+  private async training(tx: TenantTransaction, userId: string, today: string) {
     const [profile] = await tx
       .select({ profile: studentProfiles.profile })
       .from(studentProfiles)
@@ -292,7 +308,11 @@ export class StudentStateReader {
     const exerciseNames = new Map<string, string>();
     const sessionsView = sessions.map(({ content, ...session }) => {
       if (content.modality !== 'STRENGTH') {
-        return { ...session, kind: 'kind' in content ? content.kind : null };
+        return {
+          ...session,
+          kind: 'kind' in content ? content.kind : null,
+          details: sessionDetails(content),
+        };
       }
       return {
         ...session,
@@ -311,7 +331,7 @@ export class StudentStateReader {
         }),
       };
     });
-    const since = isoDay(new Date(now.getTime() - 21 * DAY_MS));
+    const since = shiftDate(today, -TRAINING_HISTORY_DAYS);
     const executions = await tx
       .select({
         performedOn: sessionExecutions.performedOn,
@@ -381,8 +401,8 @@ export class StudentStateReader {
       .where(
         and(
           eq(scheduledSessions.userId, userId),
-          gte(scheduledSessions.scheduledOn, isoDay(now)),
-          lte(scheduledSessions.scheduledOn, isoDay(new Date(now.getTime() + 7 * DAY_MS))),
+          gte(scheduledSessions.scheduledOn, today),
+          lte(scheduledSessions.scheduledOn, shiftDate(today, SCHEDULE_DAYS)),
         ),
       );
     return {
@@ -402,24 +422,27 @@ export class StudentStateReader {
         : null,
       last21Days: executions,
       lastLoads,
-      next7Days: upcoming,
+      next7Days: upcoming.map((item) => ({ ...item, weekday: weekdayOf(item.scheduledOn) })),
     };
   }
 
-  private async nutrition(tx: TenantTransaction, userId: string, now: Date) {
+  private async nutrition(tx: TenantTransaction, userId: string, today: string) {
     const [plan] = await tx
       .select()
       .from(nutritionPlans)
       .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
-    const since = isoDay(new Date(now.getTime() - 7 * DAY_MS));
+    const since = shiftDate(today, -NUTRITION_DAYS);
     const logs = await tx
       .select({
         loggedOn: foodLogs.loggedOn,
+        meal: foodLogs.meal,
+        items: foodLogs.items,
         totals: foodLogs.totals,
         confirmed: foodLogs.confirmed,
       })
       .from(foodLogs)
-      .where(and(eq(foodLogs.userId, userId), gte(foodLogs.loggedOn, since)));
+      .where(and(eq(foodLogs.userId, userId), gte(foodLogs.loggedOn, since)))
+      .orderBy(asc(foodLogs.createdAt));
     const byDay = new Map<string, { energyKcal: number; proteinG: number; meals: number }>();
     for (const log of logs.filter((l) => l.confirmed)) {
       const day = byDay.get(log.loggedOn) ?? { energyKcal: 0, proteinG: 0, meals: 0 };
@@ -428,6 +451,22 @@ export class StudentStateReader {
       day.meals += 1;
       byDay.set(log.loggedOn, day);
     }
+    const raceDay = plan
+      ? ((await loadRaceDays(tx, userId, today, today)).get(today) ?? null)
+      : null;
+    const [session] = plan
+      ? await tx
+          .select({ id: scheduledSessions.id })
+          .from(scheduledSessions)
+          .where(
+            and(
+              eq(scheduledSessions.userId, userId),
+              eq(scheduledSessions.scheduledOn, today),
+              inArray(scheduledSessions.status, [...TRAINING_DAY_STATUSES]),
+            ),
+          )
+          .limit(1)
+      : [];
     const targets: { trainingDay: DailyTargets; restDay: DailyTargets } | null = plan
       ? { trainingDay: plan.structure.trainingDay, restDay: plan.structure.restDay }
       : null;
@@ -467,7 +506,16 @@ export class StudentStateReader {
           proteinG: Math.round(totals.proteinG),
           meals: totals.meals,
         })),
-      raceFueling: plan ? await this.raceFueling(tx, userId, plan.structure, isoDay(now)) : null,
+      today: plan
+        ? nutritionToday({
+            date: today,
+            trainingDay: session !== undefined,
+            raceDay,
+            plan: plan.structure,
+            logs: logs.filter((log) => log.confirmed && log.loggedOn === today),
+          })
+        : null,
+      raceFueling: plan ? await this.raceFueling(tx, userId, plan.structure, today, raceDay) : null,
     };
   }
 
@@ -476,6 +524,7 @@ export class StudentStateReader {
     userId: string,
     plan: { trainingDay: DailyTargets; restDay: DailyTargets },
     today: string,
+    day: RaceDay | null,
   ) {
     const [row] = await tx
       .select({
@@ -497,7 +546,6 @@ export class StudentStateReader {
       .orderBy(desc(raceFuelingProtocols.stage), desc(raceFuelingProtocols.version))
       .limit(1);
     if (!row) return null;
-    const day = (await loadRaceDays(tx, userId, today, today)).get(today) ?? null;
     return {
       race: row.raceName.name,
       raceDate: row.raceDate,
@@ -567,8 +615,8 @@ export class StudentStateReader {
     };
   }
 
-  private async adherence(tx: TenantTransaction, userId: string, now: Date) {
-    const since = isoDay(new Date(now.getTime() - 28 * DAY_MS));
+  private async adherence(tx: TenantTransaction, userId: string, today: string) {
+    const since = shiftDate(today, -ADHERENCE_DAYS);
     const scheduled = await tx
       .select({ status: scheduledSessions.status, priority: planSessions.priority })
       .from(scheduledSessions)
@@ -577,13 +625,13 @@ export class StudentStateReader {
         and(
           eq(scheduledSessions.userId, userId),
           gte(scheduledSessions.scheduledOn, since),
-          lte(scheduledSessions.scheduledOn, isoDay(now)),
+          lte(scheduledSessions.scheduledOn, today),
         ),
       );
     const done = scheduled.filter((s) => s.status === 'DONE' || s.status === 'PARTIAL').length;
     const key = scheduled.filter((s) => s.priority === 'KEY');
     return {
-      windowDays: 28,
+      windowDays: ADHERENCE_DAYS,
       planned: scheduled.length,
       done,
       missed: scheduled.filter((s) => s.status === 'MISSED').length,
@@ -593,38 +641,13 @@ export class StudentStateReader {
     };
   }
 
-  private async memory(tx: TenantTransaction, userId: string, healthAllowed: boolean) {
-    const rows = await tx
-      .select({
-        kind: studentMemories.kind,
-        content: studentMemories.content,
-        importance: studentMemories.importance,
-        recordedAt: studentMemories.recordedAt,
-      })
-      .from(studentMemories)
-      .where(and(eq(studentMemories.userId, userId), isNull(studentMemories.retiredAt)))
-      .orderBy(desc(studentMemories.importance), desc(studentMemories.recordedAt))
-      .limit(MEMORY_LIMIT);
-    const items = [];
-    for (const row of rows) {
-      if (row.kind === 'HEALTH_CONTEXT' && !healthAllowed) continue;
-      items.push({
-        kind: row.kind,
-        importance: row.importance,
-        since: isoDay(row.recordedAt),
-        text: await this.cipher.decryptHealth(row.content),
-      });
-    }
-    return { items };
-  }
-
   private async observations(
     tx: TenantTransaction,
     userId: string,
     today: string,
     healthAllowed: boolean,
   ) {
-    const from = isoDay(new Date(Date.parse(`${today}T00:00:00Z`) - OBSERVATION_DAYS * DAY_MS));
+    const from = shiftDate(today, -OBSERVATION_DAYS);
     const rows = await tx
       .select()
       .from(studentReports)
@@ -686,7 +709,7 @@ export class StudentStateReader {
   }
 
   private async dayDigests(tx: TenantTransaction, userId: string, today: string) {
-    const from = isoDay(new Date(Date.parse(`${today}T00:00:00Z`) - DIGEST_DAYS * DAY_MS));
+    const from = shiftDate(today, -DIGEST_DAYS);
     const rows = await tx
       .select({ date: studentDayDigests.onDate, digest: studentDayDigests.digest })
       .from(studentDayDigests)
@@ -778,7 +801,7 @@ export class StudentStateReader {
       .limit(10);
   }
 
-  private async followUp(tx: TenantTransaction, userId: string, now: Date) {
+  private async followUp(tx: TenantTransaction, userId: string, today: string) {
     const [review] = await tx
       .select({
         weekStart: weeklyReviews.weekStart,
@@ -789,7 +812,7 @@ export class StudentStateReader {
       .where(
         and(
           eq(weeklyReviews.userId, userId),
-          gte(weeklyReviews.weekStart, isoDay(new Date(now.getTime() - FOLLOW_UP_DAYS * DAY_MS))),
+          gte(weeklyReviews.weekStart, shiftDate(today, -FOLLOW_UP_DAYS)),
         ),
       )
       .orderBy(desc(weeklyReviews.weekStart))

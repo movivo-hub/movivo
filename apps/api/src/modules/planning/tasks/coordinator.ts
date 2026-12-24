@@ -136,6 +136,7 @@ Regras:
 6. Sem diagnosticar, sem prometer resultado; você não prescreve, aponta. Se o Estado trouxer "bodyComposition" com "muscleGroups" e "posture" (avaliação física por foto), confira se o treino cobre os grupos a desenvolver e respeita a assimetria observada; alinhamento alterado vai na "professionalNote" como leitura da IA para o profissional que audita, nunca como conflito de segurança nem diagnóstico.
 7. COHERENT é o padrão quando não há conflito concreto nos dados fornecidos. Uma alternativa de otimização, preferência ou estilo não é motivo para ADJUST. Só peça ajuste se apontar o campo específico que viola uma restrição do aluno, a hierarquia ou a própria coerência entre estratégia, treino e alimentação.`,
   tier: 'REASONING',
+  reasoningEffort: 'medium',
   methodology: ['HYBRID', 'NUTRITION'],
   state: ['identity', 'goals', 'restrictions', 'preferences', 'body', 'bodyComposition', 'safety'],
   input: coordinatorInputSchema,

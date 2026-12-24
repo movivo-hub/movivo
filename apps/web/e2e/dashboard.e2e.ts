@@ -62,6 +62,29 @@ test('aceita ADMIN e mostra o overview executivo', async ({ context, page }) => 
   ).toHaveLength(2);
 });
 
+for (const [name, viewport] of [
+  ['desktop', { width: 1280, height: 800 }],
+  ['celular', { width: 390, height: 780 }],
+] as const) {
+  test(`ADMIN lê a Qualidade da IA sem rolagem lateral (${name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/entrar');
+    await page.getByLabel('E-mail corporativo').fill('admin@movivo.test');
+    await page.getByLabel('Senha').fill('senha-segura');
+    await page.getByRole('button', { name: 'Acessar' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto('/dashboard/sistema/qualidade');
+    await expect(page.getByRole('heading', { name: 'Qualidade da IA' })).toBeVisible();
+    await expect(page.getByText('Falha ao montar a resposta')).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath(`qualidade-${name}.png`), fullPage: true });
+  });
+}
+
 test('login → rota padrão do papel → pilar Alunos → ficha do aluno', async ({ page }) => {
   await login(page);
 

@@ -26,9 +26,13 @@ import { CicdController } from './system/cicd.controller';
 import { StaffAdminController, StaffInviteController } from './system/staff-admin.controller';
 import { StaffAdminService } from './system/staff-admin.service';
 import { CicdService } from './system/cicd.service';
+import { AiQualityController } from './system/ai-quality.controller';
+import { AiQualityService } from './system/ai-quality.service';
 import { PrivacyOverviewController } from './system/privacy-overview.controller';
 import { PrivacyOverviewService } from './system/privacy-overview.service';
 import { SystemOpsController } from './system/system-ops.controller';
+import { BehaviorFlagsAdminService } from './system/behavior-flags-admin.service';
+import { BehaviorFlagsController } from './system/behavior-flags.controller';
 import { SystemSecretsController } from './system/system-secrets.controller';
 import { SystemSecretsService } from './system/system-secrets.service';
 import { SystemOpsService } from './system/system-ops.service';
@@ -78,6 +82,8 @@ import { SystemScriptsService } from './system-scripts.service';
     StaffAdminController,
     StaffInviteController,
     SystemSecretsController,
+    BehaviorFlagsController,
+    AiQualityController,
     CouponsAdminController,
     PartnersController,
     FaqAdminController,
@@ -107,6 +113,8 @@ import { SystemScriptsService } from './system-scripts.service';
     CicdService,
     StaffAdminService,
     SystemSecretsService,
+    BehaviorFlagsAdminService,
+    AiQualityService,
     CouponsAdminService,
     ResendEmailClient,
     PartnersService,

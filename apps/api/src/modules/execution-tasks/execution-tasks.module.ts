@@ -14,6 +14,9 @@ import {
   substituteCases,
   substituteTask,
 } from '../conversation/tasks';
+import { answerV2ForCase } from '../conversation/answer-variants';
+import { AgentCaseRunner } from '../conversation/agent/agent-case-runner';
+import { withChatBaseline } from '../conversation/chat-baseline-cases';
 import { foodLogCases, foodLogChecks, foodLogTask } from '../nutrition/food-log-task';
 import {
   foodResolveCases,
@@ -21,6 +24,9 @@ import {
   foodResolveTask,
 } from '../nutrition/food-resolve-task';
 import { recordUpdateCases, recordUpdateTask } from '../conversation/record-update-task';
+import { routeCases, routeInboundTask } from '../conversation/route-task';
+import { safeAnswerCases, safeAnswerChecks } from '../conversation/safe-answer-cases';
+import { safeAnswerTask } from '../conversation/safe-answer-task';
 import { scheduleRequestCases, scheduleRequestTask } from '../conversation/schedule-request-task';
 import { commentExamCases, commentExamTask, readExamTask } from '../medical/exam-tasks';
 import {
@@ -37,6 +43,7 @@ import { trainingFollowUpTask, trainingTalkTask } from '../progress/training-fol
 import { nutritionFollowUpTask, nutritionTalkTask } from '../progress/nutrition-follow-up-tasks';
 import { cycleReviewTask, cycleWrapUpTask } from '../reassessment/reassessment-tasks';
 import { photoComparisonTask } from '../reassessment/photo-tasks';
+import { conversationSummaryTask } from '../progress/conversation-summary-task';
 import { memoryCurationTask } from '../progress/memory-tasks';
 import { cycleCareCases, cycleCareTask } from '../progress/cycle-care-tasks';
 import { followUpCases } from '../progress/follow-up-cases';
@@ -72,7 +79,7 @@ import {
 } from '../progress/meal-routine-tasks';
 import { strengthDomainCases } from './strength-domain-cases';
 
-@Module({})
+@Module({ providers: [AgentCaseRunner] })
 export class ExecutionTasksModule implements OnModuleInit {
   constructor(private readonly registry: AgentTaskRegistry) {}
 
@@ -85,24 +92,36 @@ export class ExecutionTasksModule implements OnModuleInit {
     this.registry.register(foodLogAckTask, []);
     this.registry.register(dayReviewTask, []);
     this.registry.register(trainingDailyTask, followUpCases[trainingDailyTask.id] ?? []);
-    this.registry.register(wellbeingDailyTask, []);
-    this.registry.register(specialistTalkTask, []);
+    this.registry.register(wellbeingDailyTask, followUpCases[wellbeingDailyTask.id] ?? []);
+    this.registry.register(specialistTalkTask, followUpCases[specialistTalkTask.id] ?? []);
     this.registry.register(loggingGapPlanTask, []);
     this.registry.register(loggingGapMessageTask, []);
     this.registry.register(foodLogTask, foodLogCases, foodLogChecks);
     this.registry.register(foodResolveTask, foodResolveCases, foodResolveChecks);
     this.registry.register(recordUpdateTask, recordUpdateCases);
     this.registry.register(scheduleRequestTask, scheduleRequestCases);
-    this.registry.register(classifyTask, classifyCases);
-    this.registry.register(answerTask, [...answerCases, ...answerEvidenceCases]);
-    for (const task of Object.values(specialistAnswerTasks)) {
+    this.registry.register(classifyTask, withChatBaseline(classifyTask.id, classifyCases));
+    this.registry.register(routeInboundTask, routeCases);
+    this.registry.register(
+      answerTask,
+      withChatBaseline(answerTask.id, [...answerCases, ...answerEvidenceCases]),
+      {},
+      { v2: answerV2ForCase('GENERAL') },
+    );
+    for (const [topic, task] of Object.entries(specialistAnswerTasks)) {
       this.registry.register(
         task,
-        task === specialistAnswerTasks.NUTRITION
-          ? recipeCases
-          : (strengthDomainCases[task.id] ?? []),
+        withChatBaseline(
+          task.id,
+          task === specialistAnswerTasks.NUTRITION
+            ? recipeCases
+            : (strengthDomainCases[task.id] ?? []),
+        ),
+        {},
+        { v2: answerV2ForCase(topic as keyof typeof specialistAnswerTasks) },
       );
     }
+    this.registry.register(safeAnswerTask, safeAnswerCases, safeAnswerChecks);
     this.registry.register(substituteTask, substituteCases);
     this.registry.register(riskTask, riskCases);
     this.registry.register(reviewTask, reviewCases);
@@ -117,6 +136,7 @@ export class ExecutionTasksModule implements OnModuleInit {
     this.registry.register(missedSessionPlanTask, []);
     this.registry.register(missedSessionMessageTask, []);
     this.registry.register(memoryCurationTask, []);
+    this.registry.register(conversationSummaryTask, []);
     this.registry.register(reengagementPlanTask, followUpCases[reengagementPlanTask.id] ?? []);
     this.registry.register(reengagementMessageTask, []);
     this.registry.register(commitmentNudgeTask, []);

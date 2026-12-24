@@ -133,6 +133,14 @@ export type RequestedTarget =
   | { kind: 'DIFFERENT_MUSCLE'; exercise: CatalogExercise }
   | { kind: 'NOT_FOUND' };
 
+const UNNAMED_TARGET =
+  /^((um|uma|algum|alguma|qualquer) )?(outr[oa]s?|algo|alternativa|equivalente|parecid[oa]|similar|opcao|qualquer)\b/;
+
+export function namedTarget(requested: string | null | undefined): string | null {
+  const name = requested?.trim();
+  return name && !UNNAMED_TARGET.test(normalizeForMatch(name)) ? name : null;
+}
+
 export function resolveRequestedTarget(
   requested: string,
   from: CatalogExercise,

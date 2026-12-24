@@ -219,6 +219,21 @@ export class RecordUpdateService {
     };
   }
 
+  async recordWeight(
+    userId: string,
+    kg: number,
+    now: Date = new Date(),
+  ): Promise<{ status: 'EXECUTED'; reply: string | null }> {
+    const snapshot = await this.snapshot(userId, now);
+    const today = snapshot.input.weights.find(({ date }) => date === snapshot.input.today);
+    const reply = await this.apply(
+      userId,
+      { type: 'WEIGHT', kg, weightRef: today?.ref ?? null },
+      snapshot,
+    );
+    return { status: 'EXECUTED', reply };
+  }
+
   private async requestFoodRebuild(
     userId: string,
     changes: readonly FoodChange[],

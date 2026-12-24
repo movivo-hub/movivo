@@ -125,6 +125,31 @@ describe('KnowledgeRetrievalService.evidenceFor', () => {
   });
 });
 
+describe('KnowledgeRetrievalService.evidenceForQuestions', () => {
+  it('desligado: não busca nenhuma das perguntas', async () => {
+    const { service, embedding } = build({ enabled: false, rows: [row('a')] });
+
+    expect(await service.evidenceForQuestions(['quantas séries de costas?'])).toEqual([]);
+    expect(embedding.embed).not.toHaveBeenCalled();
+  });
+
+  it('busca cada pergunta com o mesmo contexto de assunto e respeita o top-K', async () => {
+    const { service, embedding } = build({
+      rows: [row('a'), row('b', { document_id: 'doc-2' }), row('c', { document_id: 'doc-3' })],
+    });
+
+    const found = await service.evidenceForQuestions(
+      ['parei de treinar faz duas semanas', 'como volto a ter vontade de treinar'],
+      { hint: 'MOTIVATION' },
+    );
+
+    expect(found.map((chunk) => chunk.id)).toEqual(['a', 'b', 'c']);
+    const sent = vi.mocked(embedding.embed).mock.calls.map((call) => call[0]);
+    expect(sent).toHaveLength(2);
+    for (const text of sent) expect(text).toContain('motivação');
+  });
+});
+
 describe('KnowledgeRetrievalService · contexto de assunto (motivação)', () => {
   const question = 'parei de treinar faz duas semanas e tô sem vontade de voltar';
 

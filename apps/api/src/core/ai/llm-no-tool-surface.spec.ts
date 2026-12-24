@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -13,9 +13,36 @@ const TOOL_MARKERS = [
   /\bparallel_tool_calls\b/,
   /['"]tools['"]\s*:|\btools\s*:/,
   /\bmcpServers?\b/,
+  /\btoolCalls?\b/,
+  /\btoolCallId\b/,
+  /role:\s*['"]tool['"]/,
+  /\bToolSpec\b/,
+  /\breasoning_content\b/,
 ];
 
-const REVIEWED_TOOL_SURFACES = [join('modules', 'mcp', 'mcp-server.service.ts')];
+const REVIEWED_TOOL_SURFACES = [
+  join('core', 'ai', 'ai.types.ts'),
+  join('core', 'ai', 'vendors.ts'),
+  join('core', 'ai', 'tool-wire.ts'),
+  join('core', 'ai', 'chat-completion-stream.ts'),
+  join('core', 'ai', 'anthropic-stream.ts'),
+  join('core', 'ai', 'model-gateway.ts'),
+  join('core', 'agents', 'agent-tool.ts'),
+  join('core', 'agents', 'tool-gate.ts'),
+  join('core', 'agents', 'tool-loop.ts'),
+  join('core', 'agents', 'tool-agent-runner.ts'),
+  join('modules', 'conversation', 'agent', 'conversation-agent.service.ts'),
+  join('modules', 'mcp', 'mcp-server.service.ts'),
+];
+
+const TOOL_CHOICE = /\btoolChoice\s*:/;
+const TOOLS_FIELD = /\btools\s*:/;
+const MODEL_CALL = /\.complete\(/;
+
+function buildsRequestWithTools(code: string): boolean {
+  return TOOL_CHOICE.test(code) || (TOOLS_FIELD.test(code) && MODEL_CALL.test(code));
+}
+const TOOL_PERFORM = /\.perform\(/;
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -32,26 +59,15 @@ function stripComments(source: string): string {
 }
 
 describe('superfície de ferramentas do LLM', () => {
-  it('nenhum adaptador de provedor nem o contrato do gateway declara tools/function calling', () => {
-    const files = [
-      join(SRC, 'core', 'ai', 'vendors.ts'),
-      join(SRC, 'core', 'ai', 'ai.types.ts'),
-      join(SRC, 'core', 'ai', 'model-gateway.ts'),
-    ];
-    const offenders = files.filter((file) => {
-      const code = stripComments(readFileSync(file, 'utf8'));
-      return TOOL_MARKERS.some((re) => re.test(code));
-    });
-    expect(
-      offenders,
-      `tool calling introduzido sem camada de autorização por chamada: ${offenders.join(', ')}`,
-    ).toEqual([]);
+  it('a lista de superfícies revisadas só tem arquivos que existem', () => {
+    const missing = REVIEWED_TOOL_SURFACES.filter((file) => !existsSync(join(SRC, file)));
+    expect(missing, `superfície revisada que não existe mais: ${missing.join(', ')}`).toEqual([]);
   });
 
   it('nenhum módulo do backend monta chamada de tool/MCP para um modelo', () => {
     const offenders: string[] = [];
     for (const file of walk(SRC)) {
-      if (REVIEWED_TOOL_SURFACES.some((allowed) => file.endsWith(allowed))) continue;
+      if (REVIEWED_TOOL_SURFACES.some((allowed) => file === join(SRC, allowed))) continue;
       const code = stripComments(readFileSync(file, 'utf8'));
       if (TOOL_MARKERS.some((re) => re.test(code))) offenders.push(file);
     }
@@ -59,5 +75,20 @@ describe('superfície de ferramentas do LLM', () => {
       offenders,
       `uso de tools/MCP fora do contrato revisado: ${offenders.join(', ')}`,
     ).toEqual([]);
+  });
+
+  it('só o laço do agente monta pedido ao modelo com ferramentas', () => {
+    const builders = walk(SRC)
+      .filter((file) => !file.startsWith(join(SRC, 'core', 'ai')))
+      .filter((file) => buildsRequestWithTools(stripComments(readFileSync(file, 'utf8'))))
+      .map((file) => file.slice(SRC.length + 1));
+    expect(builders).toEqual([join('core', 'agents', 'tool-loop.ts')]);
+  });
+
+  it('só o portão de ferramentas executa uma ferramenta', () => {
+    const callers = walk(SRC)
+      .filter((file) => TOOL_PERFORM.test(stripComments(readFileSync(file, 'utf8'))))
+      .map((file) => file.slice(SRC.length + 1));
+    expect(callers).toEqual([join('core', 'agents', 'tool-gate.ts')]);
   });
 });

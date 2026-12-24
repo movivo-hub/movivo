@@ -173,6 +173,65 @@ async function readBody(request) {
   return body ? JSON.parse(body) : {};
 }
 
+function aiQualityPayload(periodDays) {
+  const weeks = ['2026-11-30', '2026-12-07', '2026-12-14'];
+  const score = (week, flow, accuracy) => ({
+    week,
+    flow,
+    reviewed: 12,
+    judged: 10,
+    needsReview: 1,
+    accuracy,
+    depth: 3.8,
+    clarity: 4.4,
+  });
+  return {
+    data: {
+      periodDays,
+      chat: {
+        replies: 120,
+        fixed: [
+          { kind: 'FIXED_TECHNICAL', total: 4 },
+          { kind: 'FIXED_ESCALATED', total: 3 },
+        ],
+      },
+      cost: { totalBrl: 48.2, students: 14, averageBrl: 3.44, medianBrl: 2.9, p95Brl: 8.1 },
+      scores: [
+        score(null, 'training', 4.2),
+        ...weeks.flatMap((week, index) => [
+          score(week, null, 3.6 + index * 0.3),
+          score(week, 'training', 3.7 + index * 0.3),
+        ]),
+      ],
+      weeks: weeks.map((week, index) => ({
+        week,
+        replies: 40,
+        fixedReplies: 4 - index,
+        calls: 90,
+        corrections: 6 - index,
+        costBrl: 16.1,
+        students: 12,
+      })),
+      tasks: [
+        {
+          taskId: 'conversation.agent',
+          calls: 180,
+          failed: 2,
+          corrections: 9,
+          p50Ms: 6400,
+          p95Ms: 21800,
+          costBrl: 30.5,
+        },
+      ],
+    },
+    meta: {
+      generatedAt: '2026-12-21T15:00:00.000Z',
+      timezone: 'America/Sao_Paulo',
+      dataQuality: [],
+    },
+  };
+}
+
 function overviewPayload() {
   return {
     data: {
@@ -466,6 +525,9 @@ createServer(async (request, response) => {
       data: { pillars: data.pillars, kpis: [], revenue: [], categories: [] },
       meta,
     });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v1/control-center/system/ai-quality') {
+    return json(response, 200, aiQualityPayload(Number(url.searchParams.get('days'))));
   }
   if (request.method === 'GET' && url.pathname === '/api/v1/control-center/conversations') {
     return json(response, 200, {

@@ -5,6 +5,7 @@ import { z, type ZodType } from 'zod';
 import type { MethodologyDomain, MethodologyParameters } from '@movivo/shared';
 
 import type { ModelTier, ReasoningEffort } from '../ai/ai.types';
+import type { ReasoningLimits } from '../ai/reasoning';
 
 export type { MethodologyDomain };
 
@@ -25,6 +26,7 @@ export type StateSlice =
   | 'cycle'
   | 'memory'
   | 'conversation'
+  | 'conversationWindow'
   | 'observations'
   | 'commitments'
   | 'outreach'
@@ -63,18 +65,33 @@ export type Validator<I, O> = (
 
 export type OutputRepair<I, O> = (input: I, output: O, context: ValidationContext) => O;
 
+export type MethodologyFocus = Partial<Record<MethodologyDomain, readonly string[]>>;
+
+export interface TextOutput {
+  format: string;
+  decode: (text: string) => unknown;
+  readingNotes?: (text: string) => Violation[];
+}
+
 export interface AgentTask<I, O> {
   id: string;
   role: string;
   instructions: string;
   tier: ModelTier;
   methodology: readonly MethodologyDomain[];
+  methodologyFocus?: MethodologyFocus;
   state: readonly StateSlice[];
   input: ZodType<I>;
   output: ZodType<O>;
   validators: readonly Validator<I, O>[];
   repair?: OutputRepair<I, O>;
   reasoningEffort?: ReasoningEffort;
+  reasoningLimits?: ReasoningLimits;
+  constitution?: string;
+  textOutput?: TextOutput;
+  draftFormat?: string;
+  conversationV2?: AgentTask<I, O>;
+  conversationMode?: 'turns';
   maxCorrectionRounds: number;
   promptVersion: string;
 }
@@ -83,8 +100,14 @@ export type AgentTaskDefinition<I, O> = Omit<AgentTask<I, O>, 'promptVersion'>;
 
 export function defineAgentTask<I, O>(definition: AgentTaskDefinition<I, O>): AgentTask<I, O> {
   const schema = JSON.stringify(z.toJSONSchema(definition.output, { unrepresentable: 'any' }));
+  const parts = [definition.role, definition.instructions, schema];
+  if (definition.constitution) parts.push(definition.constitution);
+  if (definition.reasoningEffort) parts.push(`reasoning:${definition.reasoningEffort}`);
+  if (definition.textOutput) parts.push(definition.textOutput.format);
+  if (definition.methodologyFocus)
+    parts.push(`focus:${JSON.stringify(definition.methodologyFocus)}`);
   const promptVersion = createHash('sha256')
-    .update(`${definition.role}\n---\n${definition.instructions}\n---\n${schema}`)
+    .update(parts.join('\n---\n'))
     .digest('hex')
     .slice(0, 16);
   return { ...definition, promptVersion };

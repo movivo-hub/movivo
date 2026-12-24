@@ -117,6 +117,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'system.secret.set': 'Trocou uma chave do sistema',
   'system.secret.test': 'Testou uma chave do sistema',
   'system.secret.remove': 'Removeu uma chave do sistema',
+  'system.behavior_flags.update': 'Alterou o comportamento da IA',
   'system.script.run': 'Executou um script',
   'system.queue.job.retry': 'Reenviou um job com falha',
   'system.queue.job.remove': 'Descartou um job com falha',
@@ -179,6 +180,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   system: 'Sistema',
   system_script: 'Script do sistema',
   system_secrets: 'Chave do sistema',
+  behavior_flags: 'Comportamento da IA',
   whatsapp_instance: 'Instância do WhatsApp',
 };
 

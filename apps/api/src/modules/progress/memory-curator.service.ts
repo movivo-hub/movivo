@@ -5,7 +5,8 @@ import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { StudentMemoryService } from '../student-state/student-memory.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
-import { memoryCurationTask } from './memory-tasks';
+import { ConversationSummaryService } from './conversation-summary.service';
+import { curationExisting, memoryCurationTask } from './memory-tasks';
 
 export type MemoryCurationResult =
   | { status: 'SKIPPED'; reason: 'NO_CONVERSATION' | 'NO_STUDENT_TURN' | 'NO_VALID_CURATION' }
@@ -23,12 +24,19 @@ export class MemoryCuratorService {
     private readonly state: StudentStateReader,
     private readonly methodology: PublishedMethodologyReader,
     private readonly memory: StudentMemoryService,
+    private readonly summaries: ConversationSummaryService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(MemoryCuratorService.name);
   }
 
   async handle(userId: string, now: Date = new Date()): Promise<MemoryCurationResult> {
+    await this.summaries.refresh(userId, now).catch((error: unknown) => {
+      this.logger.warn(
+        { userId, err: error, event: 'conversation_summary_failed' },
+        'resumo da conversa falhou; a curadoria segue',
+      );
+    });
     const read = await this.state.read(userId, ['conversation'], now);
     const turns = ((read.slices.conversation as { turns?: Turn[] } | undefined)?.turns ?? []).slice(
       -10,
@@ -45,7 +53,7 @@ export class MemoryCuratorService {
         await this.runner.run(
           memoryCurationTask,
           {
-            existing: existing.map(({ id, kind, text }) => ({ id, kind, text })),
+            existing: curationExisting(existing),
             turns: turns.map(({ from, text }) => ({ from, text })),
           },
           {

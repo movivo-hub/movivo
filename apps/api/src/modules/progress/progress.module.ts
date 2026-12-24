@@ -22,6 +22,7 @@ import { FollowUpWorker } from './follow-up.worker';
 import { GoalProgressService } from './goal-progress.service';
 import { MonthlyReportController, MonthlyReportService } from './monthly-report.service';
 import { MealRoutineService } from './meal-routine.service';
+import { ConversationSummaryService } from './conversation-summary.service';
 import { MemoryCuratorService } from './memory-curator.service';
 import { MissedSessionService } from './missed-session.service';
 import { SpecialistDailyService } from './specialist-daily.service';
@@ -66,6 +67,7 @@ import { WeeklyReviewService } from './weekly-review.service';
     MissedSessionService,
     MealRoutineService,
     SpecialistDailyService,
+    ConversationSummaryService,
     MemoryCuratorService,
     NutritionFollowUpService,
     TrainingFollowUpService,

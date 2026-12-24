@@ -56,7 +56,7 @@ export const AGENT_PROFILE_TASKS: Readonly<Record<AgentProfileKey, readonly stri
   HYROX: ['hyrox.build_block'],
   HYBRID: ['hybrid.reconcile_week'],
   NUTRITION: ['nutrition.build_plan', 'nutrition.interpret_food_log', 'nutrition.race_fueling'],
-  COMMUNICATION: ['conversation.answer_question', 'progress.weekly_review'],
+  COMMUNICATION: ['conversation.answer_question', 'conversation.agent', 'progress.weekly_review'],
   RECOVERY: ['recovery.analyze_week', 'recovery.answer_pain'],
   HABITS: ['habits.analyze_week'],
   MEDICAL: [
@@ -65,8 +65,8 @@ export const AGENT_PROFILE_TASKS: Readonly<Record<AgentProfileKey, readonly stri
     'medical.answer_question',
     'medical.cycle_care',
   ],
-  PERSONA_FEMALE: ['conversation.answer_question'],
-  PERSONA_MALE: ['conversation.answer_question'],
+  PERSONA_FEMALE: ['conversation.answer_question', 'conversation.agent'],
+  PERSONA_MALE: ['conversation.answer_question', 'conversation.agent'],
 };
 
 export function agentOfTask(taskId: string): AgentProfileKey | null {
@@ -246,6 +246,7 @@ export const agentProfileTestResponseSchema = z.object({
         casesPassed: z.number().int(),
         casesTotal: z.number().int(),
         costBrl: z.number(),
+        failures: z.array(z.object({ title: z.string(), safetyCritical: z.boolean() })),
       }),
     ),
   }),
@@ -275,7 +276,10 @@ export const AGENT_TASK_LABELS: Readonly<Record<string, string>> = {
   'recovery.answer_pain': 'Recuperação: conduzir a conversa sobre dor no chat',
   'medical.cycle_care': 'Saúde da mulher: lembretes e autocuidado do ciclo',
   'conversation.answer_question': 'Comunicação: responder dúvidas do aluno',
+  'conversation.agent': 'Comunicação: conversar e resolver pedidos do aluno',
   'conversation.classify_inbound': 'Comunicação: entender a mensagem do aluno',
+  'conversation.route_inbound': 'Comunicação: separar os assuntos da mensagem do aluno',
+  'conversation.safe_answer': 'Comunicação: resposta segura quando o tema é clínico',
   'progress.weekly_review': 'Comunicação: revisão semanal',
   'preferences.extract_preferences': 'Comunicação: registrar preferências do aluno',
   'recovery.analyze_week': 'Recuperação: analisar a semana',
@@ -321,6 +325,7 @@ export const AGENT_TASK_LABELS: Readonly<Record<string, string>> = {
   'habits.plan_missed_session': 'Hábitos: plano para o treino perdido',
   'habits.plan_reengagement': 'Hábitos: plano para reaproximar o aluno',
   'memory.curate': 'Memória: organizar o que sabemos do aluno',
+  'memory.summarize_conversation': 'Memória: resumir a conversa mais antiga',
   'quality.review_message': 'Qualidade: revisar mensagem enviada',
   'vision.assess_physique': 'Visão: avaliar o físico pelas fotos',
   'vision.classify_whatsapp_image': 'Visão: identificar o tipo de imagem',

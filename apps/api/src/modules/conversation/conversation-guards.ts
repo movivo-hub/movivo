@@ -51,6 +51,7 @@ export const CLINICAL_KINDS: ReadonlySet<SafetySignalKind> = new Set([
 
 export function minutesOf(text: string): number | null {
   const t = fold(text)
+    .replace(/\bmeia hora\b/g, '30 min')
     .replace(/\buma\b/g, '1')
     .replace(/\bmeia\b/g, '30');
   const hm = /\b(\d{1,2})\s*(?:h|hora|horas)\s*(?:e\s*)?(\d{1,2})?\s*(?:min|minutos?)?\b/.exec(t);

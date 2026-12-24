@@ -9,6 +9,8 @@ export const DEFAULT_LOCK_TTL_MS = 60_000;
 
 const RELEASE_SCRIPT = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
 
+const EXTEND_SCRIPT = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end`;
+
 @Injectable()
 export class UserJobLock {
   constructor(
@@ -24,6 +26,10 @@ export class UserJobLock {
     const token = randomUUID();
     const ok = await this.redis.set(this.key(userId), token, 'PX', ttlMs, 'NX');
     return ok === 'OK' ? token : null;
+  }
+
+  async extend(userId: string, token: string, ttlMs: number = DEFAULT_LOCK_TTL_MS): Promise<void> {
+    await this.redis.eval(EXTEND_SCRIPT, 1, this.key(userId), token, ttlMs);
   }
 
   async release(userId: string, token: string): Promise<void> {

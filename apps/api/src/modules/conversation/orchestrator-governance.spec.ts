@@ -33,6 +33,7 @@ describe('governança do atendimento', () => {
       status: 'INFORMED',
       reply: msg.FORBIDDEN_TOPIC_MESSAGE,
       intent: 'FORBIDDEN_TOPIC',
+      guarded: true,
     });
     expect(msg.FORBIDDEN_TOPIC_MESSAGE).toMatch(/treino.*alimentação.*objetivos/);
     expect(msg.FORBIDDEN_TOPIC_MESSAGE).not.toMatch(/profissional|equipe/);

@@ -204,7 +204,7 @@ export const envSchema = z
     ANTHROPIC_API_KEY: z.string().min(1).optional(),
     LLM_PRIMARY_MODEL: z.string().min(1).default('deepseek-v4-pro'),
     LLM_FALLBACK_MODEL: z.string().min(1).default('gpt-4.1'),
-    LLM_SECONDARY_FALLBACK_MODEL: z.string().min(1).default('claude-sonnet-4-5'),
+    LLM_SECONDARY_FALLBACK_MODEL: z.string().min(1).default('claude-sonnet-5-5'),
     LLM_EVAL_MODEL: z.string().min(1).default('deepseek-flash'),
     LLM_DEEPSEEK_HEALTH_DATA_APPROVED: envBoolean.default(false),
     LLM_OPENAI_HEALTH_DATA_APPROVED: envBoolean.default(false),

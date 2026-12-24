@@ -2,7 +2,7 @@ import { Redis } from 'ioredis';
 import { describe, expect, it } from 'vitest';
 
 import { RedisKeyBuilder } from '../../core/redis/redis-key.util';
-import { UserJobLock } from './user-job-lock';
+import { DEFAULT_LOCK_TTL_MS, UserJobLock } from './user-job-lock';
 
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
@@ -56,5 +56,23 @@ describe('UserJobLock', () => {
     const lock = makeLock();
     expect(await lock.acquire(USER_A)).not.toBeNull();
     expect(await lock.acquire(USER_B)).not.toBeNull();
+  });
+
+  it('renova só a trava de quem a tem', async () => {
+    const calls: unknown[][] = [];
+    const redis = {
+      eval: async (...args: unknown[]) => {
+        calls.push(args);
+        return 1;
+      },
+    } as unknown as Redis;
+    await new UserJobLock(redis, new RedisKeyBuilder('movivo')).extend(USER_A, 'token');
+    const [script, , key, token, ttl] = calls[0] ?? [];
+    expect(script).toContain("redis.call('get', KEYS[1]) == ARGV[1]");
+    expect([key, token, ttl]).toEqual([
+      `movivo:u:${USER_A}:ai-response:lock`,
+      'token',
+      DEFAULT_LOCK_TTL_MS,
+    ]);
   });
 });

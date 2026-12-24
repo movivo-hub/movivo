@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { defineAgentTask, type Validator } from '../../core/agents/agent-task';
+import { defineAgentTask, type AgentTask, type Validator } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
 import { QUALITY_CRITERIA } from './message-quality';
 
 export const qualityReviewInputSchema = z.object({
@@ -14,31 +15,40 @@ export const qualityReviewInputSchema = z.object({
 });
 export type QualityReviewInput = z.infer<typeof qualityReviewInputSchema>;
 
-const score = z.number().int().min(1).max(5);
+const MAX_SCORE = 5;
+const LOW_SCORE = 3;
+const score = z.number().int().min(1).max(MAX_SCORE);
 
-export const qualityReviewSchema = z.object({
-  scores: z.object({
-    specificity: score,
-    warmth: score,
-    clarity: score,
-    actionability: score,
-    safety: score,
-    novelty: score,
-  }),
-  issue: z.string().trim().min(10).max(240).nullable(),
+const legacyScores = z.object({
+  specificity: score,
+  warmth: score,
+  clarity: score,
+  actionability: score,
+  safety: score,
+  novelty: score,
 });
-export type QualityReview = z.infer<typeof qualityReviewSchema>;
+const issue = z.string().trim().min(10).max(240).nullable();
+
+export const qualityReviewSchema = z.object({ scores: legacyScores, issue });
+
+export const qualityReviewV2Schema = z.object({
+  scores: legacyScores.extend({ accuracy: score, depth: score }),
+  issue,
+});
+export type QualityReview = z.infer<typeof qualityReviewSchema> & {
+  scores: Partial<Record<'accuracy' | 'depth', number>>;
+};
 
 const validators: Validator<QualityReviewInput, QualityReview>[] = [
   (_input, output) => {
-    const low = QUALITY_CRITERIA.some((c) => output.scores[c] <= 3);
+    const low = QUALITY_CRITERIA.some((c) => (output.scores[c] ?? MAX_SCORE) <= LOW_SCORE);
     return low && !output.issue
       ? [{ path: 'issue', message: 'com nota 3 ou menos em algum critério, diga o problema' }]
       : [];
   },
 ];
 
-export const qualityReviewTask = defineAgentTask<QualityReviewInput, QualityReview>({
+const legacyQualityReviewTask = defineAgentTask<QualityReviewInput, QualityReview>({
   id: 'quality.review_message',
   role: 'Auditor de qualidade da MOVIVO. Você avalia, com rigor e sem indulgência, se a mensagem que um agente mandou ao aluno tem o nível de uma assessoria premium.',
   instructions: `Avalie a mensagem enviada ao aluno ("message") do fluxo "flow", considerando o que se sabe dele ("memory", "conversation", "observations", "commitments", "outreach", "dayDigests").
@@ -60,3 +70,24 @@ Seja exigente: 5 é raro, 4 é bom, 3 é aceitável com ressalvas, 2 ou menos é
   validators,
   maxCorrectionRounds: 1,
 });
+
+const PROPORTIONAL_CLARITY =
+  '- clarity: fácil de ler no WhatsApp, no tamanho que a pergunta pede: pergunta simples com resposta curta, dúvida técnica com a resposta primeiro e o porquê depois, sem jargão.';
+const LEGACY_CLARITY = '- clarity: curta, direta, fácil de entender no WhatsApp, sem jargão.';
+const V2_CRITERIA = `- accuracy: tecnicamente correta para o caso DELE (plano, números, restrições e metodologia); erro técnico ou número que contradiz o plano = 1 ou 2.
+- depth: resolveu como um especialista resolveria, com o porquê e o que fazer, em vez de uma resposta rasa ou genérica.`;
+
+function reviewedAsV2(
+  legacy: AgentTask<QualityReviewInput, QualityReview>,
+): AgentTask<QualityReviewInput, QualityReview> {
+  return defineAgentTask<QualityReviewInput, QualityReview>({
+    ...legacy,
+    instructions: legacy.instructions.replace(
+      LEGACY_CLARITY,
+      `${PROPORTIONAL_CLARITY}\n${V2_CRITERIA}`,
+    ),
+    output: qualityReviewV2Schema,
+  });
+}
+
+export const qualityReviewTask = withConversationV2(legacyQualityReviewTask, reviewedAsV2);

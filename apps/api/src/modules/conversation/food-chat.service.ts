@@ -63,6 +63,11 @@ const QUERY_TTL_SECONDS = 30 * 60;
 export interface FoodChatReply {
   status: 'LOGGED' | 'ASKED' | 'ANSWERED';
   messages: string[];
+  alerts?: string[];
+}
+
+export interface FoodVoice {
+  factsOnly?: boolean;
 }
 
 export interface CorrectionTarget {
@@ -121,7 +126,12 @@ export class FoodChatService {
     return (await this.questions.open(userId)).length > 0;
   }
 
-  async logText(userId: string, text: string, now: Date = new Date()): Promise<FoodChatReply> {
+  async logText(
+    userId: string,
+    text: string,
+    now: Date = new Date(),
+    { factsOnly = false }: FoodVoice = {},
+  ): Promise<FoodChatReply> {
     const [plan, queried] = await Promise.all([
       this.foods.activePlan(userId),
       this.queried(userId),
@@ -154,9 +164,12 @@ export class FoodChatService {
             })),
             'TEXT',
             now,
-            yesterday
-              ? { date: addDays((await this.foods.day(userId, undefined, now)).today, -1) }
-              : {},
+            {
+              factsOnly,
+              ...(yesterday
+                ? { date: addDays((await this.foods.day(userId, undefined, now)).today, -1) }
+                : {}),
+            },
           )
         : { status: 'LOGGED' as const, messages: [] };
     const questions: string[] = [];
@@ -307,6 +320,7 @@ export class FoodChatService {
     text: string,
     target: CorrectionTarget = {},
     now: Date = new Date(),
+    { factsOnly = false }: FoodVoice = {},
   ): Promise<FoodChatReply | null> {
     const today = (await this.foods.day(userId, undefined, now)).today;
     const date = target.yesterday ? addDays(today, -1) : today;
@@ -359,6 +373,7 @@ export class FoodChatService {
     return this.reply(userId, previous.id, fixedMeal, items, 'TEXT', now, {
       corrected: true,
       date: previous.loggedOn,
+      factsOnly,
     });
   }
 
@@ -492,7 +507,7 @@ export class FoodChatService {
     logs: ReadonlyArray<{ logId: string; meal: MealSlot; items: FoodLogItem[] }>,
     source: 'TEXT' | 'PHOTO',
     now: Date,
-    options: { date?: string } = {},
+    options: { date?: string } & FoodVoice = {},
   ): Promise<FoodChatReply> {
     for (const log of logs) {
       await this.foods.confirm(userId, log.logId, { meal: log.meal, items: log.items });
@@ -504,6 +519,7 @@ export class FoodChatService {
     }
     await this.redis.del(this.expectingKey(userId), this.queryKey(userId));
     const messages: string[] = [];
+    const alerts: string[] = [];
     for (const [index, log] of logs.entries()) {
       const reply = await this.reply(userId, log.logId, log.meal, log.items, source, now, {
         corrected: false,
@@ -511,8 +527,9 @@ export class FoodChatService {
         ...options,
       });
       messages.push(...reply.messages);
+      alerts.push(...(reply.alerts ?? []));
     }
-    return { status: 'LOGGED', messages };
+    return { status: 'LOGGED', messages, ...(alerts.length > 0 ? { alerts } : {}) };
   }
 
   private async reply(
@@ -522,7 +539,7 @@ export class FoodChatService {
     items: FoodLogItem[],
     source: 'TEXT' | 'PHOTO',
     now: Date,
-    options: { corrected: boolean; brief?: boolean; date?: string },
+    options: { corrected: boolean; brief?: boolean; date?: string } & FoodVoice,
   ): Promise<FoodChatReply> {
     const [day, plan] = await Promise.all([
       this.foods.day(userId, options.date, now),
@@ -540,37 +557,38 @@ export class FoodChatService {
     const unmatched = unmatchedLabels(items);
     const allergenHit = await this.allergenIn(userId, items, now);
 
-    const comment = options.brief
-      ? null
-      : await this.comment(userId, now, {
-          firstName: day.firstName,
-          mealLabel: MEAL_SLOT_LABELS[meal],
-          items: items.map((i) => ({ label: i.label, grams: i.grams })),
-          meal: {
-            energyKcal: Math.round(mealTotals.energyKcal),
-            proteinG: Math.round(mealTotals.proteinG),
-            carbsG: Math.round(mealTotals.carbsG),
-            fatG: Math.round(mealTotals.fatG),
-          },
-          planned:
-            plannedMeal && mid
+    const comment =
+      options.brief || options.factsOnly
+        ? null
+        : await this.comment(userId, now, {
+            firstName: day.firstName,
+            mealLabel: MEAL_SLOT_LABELS[meal],
+            items: items.map((i) => ({ label: i.label, grams: i.grams })),
+            meal: {
+              energyKcal: Math.round(mealTotals.energyKcal),
+              proteinG: Math.round(mealTotals.proteinG),
+              carbsG: Math.round(mealTotals.carbsG),
+              fatG: Math.round(mealTotals.fatG),
+            },
+            planned:
+              plannedMeal && mid
+                ? {
+                    energyKcal: Math.round(plannedMeal.energyShare * mid),
+                    proteinG: plannedMeal.proteinG,
+                  }
+                : null,
+            dayTotals: day.totals,
+            dayTargets: day.targets
               ? {
-                  energyKcal: Math.round(plannedMeal.energyShare * mid),
-                  proteinG: plannedMeal.proteinG,
+                  energyMinKcal: day.targets.energyKcal.min,
+                  energyMaxKcal: day.targets.energyKcal.max,
+                  proteinG: day.targets.proteinG,
                 }
               : null,
-          dayTotals: day.totals,
-          dayTargets: day.targets
-            ? {
-                energyMinKcal: day.targets.energyKcal.min,
-                energyMaxKcal: day.targets.energyKcal.max,
-                proteinG: day.targets.proteinG,
-              }
-            : null,
-          remainingMeals: remaining.map((slot) => MEAL_SLOT_LABELS[slot]),
-          unmatchedItems: unmatched.length,
-          source,
-        });
+            remainingMeals: remaining.map((slot) => MEAL_SLOT_LABELS[slot]),
+            unmatchedItems: unmatched.length,
+            source,
+          });
     const text = foodLogMessage({
       meal,
       items,
@@ -592,9 +610,11 @@ export class FoodChatService {
       withDay: options.brief !== true,
     });
     const logged = options.corrected ? `Corrigido! ${text}` : text;
+    const alerts = allergenHit ? [msg.allergenLoggedMessage(allergenHit)] : [];
     return {
       status: 'LOGGED',
-      messages: allergenHit ? [msg.allergenLoggedMessage(allergenHit), logged] : [logged],
+      messages: [...alerts, logged],
+      ...(alerts.length > 0 ? { alerts } : {}),
     };
   }
 

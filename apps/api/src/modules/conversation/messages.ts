@@ -1,3 +1,5 @@
+import { CHAT_REPLY, FIXED_CHAT_REPLY_KINDS, type FixedChatReply } from '@movivo/shared';
+
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 
 export const EMERGENCY_MESSAGE =
@@ -8,6 +10,9 @@ export const FORBIDDEN_TOPIC_MESSAGE =
 
 export const ESCALATED_MESSAGE =
   'Isso eu prefiro deixar com a equipe de profissionais da MOVIVO. Já encaminhei o seu caso com tudo que você contou, e eles retornam por aqui. Enquanto isso, vá com calma e priorize como você se sente.';
+
+export const TECHNICAL_HOLD_MESSAGE =
+  'Quero te responder isso com cuidado e não consegui fechar a resposta agora. A equipe da MOVIVO já está com a sua pergunta e te responde por aqui em breve.';
 
 export const HUMAN_REVIEW_MESSAGE =
   'Combinado: pedi a revisão de uma pessoa da equipe de profissionais da MOVIVO. Ela vai olhar o que foi decidido e o motivo, e responde por aqui. Até lá, as mudanças automáticas no seu plano ficam em espera.';
@@ -62,6 +67,10 @@ export function sessionMovedMessage(
   return `Fechado! ${moved.title} ficou para ${moved.day}${rest}.${link}`;
 }
 
+export function noFreeDayMessage(moving: string, occupant: string, day: string): string {
+  return `O treino marcado para ${day} é ${occupant}, e não sobra outro dia livre nesta semana. Qual você prefere fazer nesse dia: ${moving} ou ${occupant}?`;
+}
+
 export function sessionRestoredMessage(
   title: string,
   day: string,
@@ -78,6 +87,16 @@ export function confirmAvailabilityMessage(days: string): string {
 
 export const AVAILABILITY_KEPT_MESSAGE =
   'Tudo bem, deixei a sua semana como estava. Se quiser mudar só um treino de dia, é só me dizer qual e para quando.';
+
+export const SCHEDULE_PROPOSAL_KEPT_MESSAGE = 'Tudo bem, deixei os seus treinos como estavam.';
+
+export const SCHEDULE_PROPOSAL_STALE_MESSAGE =
+  'A sua semana mudou desde que te perguntei, então não mexi em nada. Me conta de novo o que você quer mudar?';
+
+export const SESSIONS_ON_SAME_DAY_MESSAGE =
+  'Há mais de um treino nesse dia, então nenhum mudou de lugar.';
+
+export const NO_SESSION_THAT_DAY_MESSAGE = 'Não há treino marcado nesse dia nesta semana.';
 
 export const PHOTO_CHECK_DISCARDED_MESSAGE =
   'Tudo bem, não registrei essa foto. Quando quiser, me manda de novo ou me conta o que comeu.';
@@ -97,6 +116,19 @@ export function workoutClosedMessage(title: string | null, minutes: number): str
 }
 
 export const FALLBACK_MESSAGE = 'Recebi sua mensagem e já te respondo.';
+
+const FIXED_CHAT_REPLIES: Readonly<Record<FixedChatReply, string>> = {
+  FIXED_ESCALATED: ESCALATED_MESSAGE,
+  FIXED_TECHNICAL: TECHNICAL_HOLD_MESSAGE,
+  FIXED_FALLBACK: FALLBACK_MESSAGE,
+  FIXED_FORBIDDEN_TOPIC: FORBIDDEN_TOPIC_MESSAGE,
+};
+
+export function chatReplySource(reply: string): FixedChatReply | typeof CHAT_REPLY {
+  return (
+    FIXED_CHAT_REPLY_KINDS.find((kind) => reply.includes(FIXED_CHAT_REPLIES[kind])) ?? CHAT_REPLY
+  );
+}
 
 const WEEKDAY_NAMES: Record<string, string> = {
   MON: 'segunda',
@@ -165,11 +197,11 @@ export function swappedMessage(
 }
 
 export function swapScopeQuestion(from: string, to: string): string {
-  return `Posso trocar ${from} por ${to}. Você quer fazer essa troca só no treino de hoje, ou quer que eu atualize o seu protocolo com essa substituição?`;
+  return `Posso trocar ${from} por ${to}. Você quer fazer essa troca só no próximo treino, ou quer que eu atualize o seu protocolo com essa substituição?`;
 }
 
 export function swapTodayMessage(from: string, to: string, why: string): string {
-  return `Combinado! No treino de hoje, faça ${to} no lugar de ${from}. ${why} O seu protocolo continua como está.`;
+  return `Combinado! No próximo treino, faça ${to} no lugar de ${from}. ${why} O seu protocolo continua como está.`;
 }
 
 export const SWAP_DECLINED_MESSAGE = 'Tudo bem, deixei o seu treino como está.';

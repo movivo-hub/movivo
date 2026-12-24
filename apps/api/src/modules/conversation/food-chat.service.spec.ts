@@ -103,7 +103,7 @@ function build(overrides: Record<string, unknown> = {}) {
     queues as never,
     { setContext: vi.fn(), warn: vi.fn() } as never,
   );
-  return { service, foods, redis, store, questions, queues, open, runner };
+  return { service, foods, redis, store, questions, queues, open, runner, state };
 }
 
 describe('FoodChatService · consulta sem registro', () => {
@@ -724,5 +724,39 @@ describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', 
     store.set('meal-log:last', 'log-foto');
     await service.correct(USER, 'na verdade foram 2', {}, NOW);
     expect(foods.replaceItems.mock.calls[0]?.[2]).toBe('DINNER');
+  });
+});
+
+describe('FoodChatService · só os fatos', () => {
+  it('registra e corrige sem pedir comentário a outro modelo', async () => {
+    const { service, foods, runner } = build();
+    const logged = await service.logText(USER, 'comi uma manga', NOW, { factsOnly: true });
+    expect(logged.status).toBe('LOGGED');
+    foods.latestLog.mockResolvedValue({
+      id: 'log-novo',
+      meal: 'AFTERNOON_SNACK',
+      items: [MANGO],
+      loggedOn: '2026-11-11',
+    });
+    const corrected = await service.correct(USER, 'foram duas', {}, NOW, { factsOnly: true });
+    expect(corrected?.messages[0]).toContain('Corrigido!');
+    expect(runner.run).not.toHaveBeenCalled();
+    await service.logText(USER, 'comi uma manga', NOW);
+    expect(runner.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('alimento a que ele tem alergia vai também como alerta à parte', async () => {
+    const { service, state } = build();
+    state.read.mockResolvedValue({
+      slices: {
+        identity: {},
+        safety: { healthRecords: [{ kind: 'FOOD_ALLERGY', summary: 'manga (grave)' }] },
+      },
+      version: 1,
+    });
+    const logged = await service.logText(USER, 'comi uma manga', NOW, { factsOnly: true });
+    expect(logged.alerts).toHaveLength(1);
+    expect(logged.messages).toHaveLength(2);
+    expect(logged.messages[0]).toBe(logged.alerts?.[0]);
   });
 });

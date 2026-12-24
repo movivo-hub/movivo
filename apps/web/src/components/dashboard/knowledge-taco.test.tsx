@@ -126,8 +126,10 @@ describe('KnowledgeTacoPanel', () => {
 
     fireEvent.change(screen.getByTestId('taco-file-input'), { target: { files: [csvFile()] } });
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '597 alimento(s) importado(s) de taco.csv. 2 linha(s) sem dados mínimos foram ignoradas.',
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        '597 alimento(s) importado(s) de taco.csv. 2 linha(s) sem dados mínimos foram ignoradas.',
+      ),
     );
     expect(importTacoCsv).toHaveBeenCalledWith({
       csv: 'Número do Alimento;Descrição\n1;Arroz',

@@ -36,6 +36,16 @@ describe('withReplyTo', () => {
     expect(base.methodology).toHaveBeenCalledWith(['COMMUNICATION']);
   });
 
+  it('na conversa em turnos, a mensagem citada entra na janela', async () => {
+    const window = { turns: [], summary: null };
+    const base = {
+      methodology: vi.fn(),
+      state: vi.fn().mockResolvedValue({ slices: { conversationWindow: window }, version: 1 }),
+    };
+    const state = await withReplyTo(base as never, 'Posso mover?').state(['conversationWindow']);
+    expect(state.slices).toEqual({ conversationWindow: { ...window, replyingTo: 'Posso mover?' } });
+  });
+
   it('tarefa que não lê a conversa recebe o estado sem mudança', async () => {
     const base = sources(undefined);
     const state = await withReplyTo(base as never, 'Posso mover?').state(['memory']);

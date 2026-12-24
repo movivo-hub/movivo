@@ -1,3 +1,4 @@
+import { DEFAULT_BEHAVIOR_FLAGS } from '@movivo/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgentTaskError } from '../../core/agents/agent-runner';
@@ -42,6 +43,7 @@ function build(options: {
   outputs?: unknown[];
   evidence?: (query: string) => unknown[];
   failWith?: Error;
+  engine?: 'routes' | 'agent';
 }) {
   const { tx, calls } = fakeTx(options.selects ?? []);
   const db = { runAsSystem: <T>(work: (t: typeof tx) => Promise<T>) => work(tx) };
@@ -70,6 +72,12 @@ function build(options: {
     retrieval as never,
     stateReader as never,
     methodology as never,
+    {
+      current: async () => ({
+        ...DEFAULT_BEHAVIOR_FLAGS,
+        conversationEngine: options.engine ?? 'routes',
+      }),
+    } as never,
     { setContext: vi.fn(), warn: vi.fn() } as never,
   );
   return { service, runner, retrieval, calls, tx };
@@ -109,6 +117,23 @@ describe('ProtocolGuidanceService.compose', () => {
       query: 'exercício resistido na dor patelofemoral',
       domain: 'TRAINING',
     });
+  });
+
+  it('com o motor em agente, a explicação leva a metodologia do protocolo; sem ele, nenhuma', async () => {
+    const strength = { training: { summary: 'Treino', sessions: [{ modality: 'STRENGTH' }] } };
+    const domainsWith = async (engine: 'routes' | 'agent', delivered: unknown) => {
+      const { service, runner } = build({
+        evidence: () => [{ id: 't1', title: 'Consenso', text: 'x' }],
+        outputs: [{ topics: [topic] }, { message: 'Os estudos indicam...', sourceIds: ['t1'] }],
+        selects: [[], []],
+        engine,
+      });
+      await service.compose('u', delivered as never, NOW);
+      return (runner.run.mock.calls[1]?.[0] as { methodology: string[] }).methodology;
+    };
+    expect(await domainsWith('agent', strength)).toEqual(['STRENGTH', 'SAFETY']);
+    expect(await domainsWith('agent', {})).toEqual(['SAFETY']);
+    expect(await domainsWith('routes', strength)).toEqual([]);
   });
 
   it('com evidência, escreve a mensagem com o primeiro nome e as fontes', async () => {

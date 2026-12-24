@@ -10,6 +10,7 @@ import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
 import { executionSets, sessionExecutions, trainingPlans } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
+import { localDate } from '../../core/time/student-clock';
 import { ConversationStore } from '../conversation/conversation-store';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
@@ -93,11 +94,11 @@ export class TrainingFollowUpService {
     userId: string,
     today: string,
     direction: TrainingFollowUpInput['goalDirection'],
-    identity: { biologicalSex?: string | null } | undefined,
+    identity: { timezone?: string | null; biologicalSex?: string | null } | undefined,
     now: Date,
   ): Promise<TrainingFollowUpResult> {
     const base = await this.db.runAsUser(userId, 'USER', (tx) =>
-      this.buildInput(tx, userId, today, direction),
+      this.buildInput(tx, userId, today, direction, identity?.timezone ?? null),
     );
     if (base === 'NO_PLAN') return { status: 'SKIPPED', reason: 'NO_PLAN' };
     if (base === 'NO_ACTIVITY') return { status: 'SKIPPED', reason: 'NO_ACTIVITY' };
@@ -160,6 +161,7 @@ export class TrainingFollowUpService {
     userId: string,
     today: string,
     direction: TrainingFollowUpInput['goalDirection'],
+    timezone: string | null,
   ): Promise<
     Omit<TrainingFollowUpInput, 'sessionHistory' | 'openCommitments'> | 'NO_PLAN' | 'NO_ACTIVITY'
   > {
@@ -261,7 +263,7 @@ export class TrainingFollowUpService {
       loadMetrics: loadMetricsView(await collectLoadMetrics(tx, userId, today)),
       progression,
       daysSinceProtocolChange: lastPlan?.publishedAt
-        ? daysBetween(lastPlan.publishedAt.toISOString().slice(0, 10), today)
+        ? daysBetween(localDate(lastPlan.publishedAt, timezone), today)
         : null,
     };
   }

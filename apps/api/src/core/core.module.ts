@@ -3,6 +3,7 @@ import { APP_FILTER } from '@nestjs/core';
 
 import { AttendanceRulesModule } from './attendance-rules/attendance-rules.module';
 import { AudioModule } from './audio/audio.module';
+import { BehaviorFlagsModule } from './behavior-flags/behavior-flags.module';
 import { ConfigModule } from './config';
 import { DatabaseModule } from './database';
 import { EventBusModule } from './event-bus/event-bus.module';
@@ -24,6 +25,7 @@ import { ZodExceptionFilter } from './validation/zod-exception.filter';
     AttendanceRulesModule,
     KnowledgeModule,
     AudioModule,
+    BehaviorFlagsModule,
   ],
   exports: [
     ConfigModule,
@@ -35,6 +37,7 @@ import { ZodExceptionFilter } from './validation/zod-exception.filter';
     AttendanceRulesModule,
     KnowledgeModule,
     AudioModule,
+    BehaviorFlagsModule,
   ],
 })
 export class CoreModule {}

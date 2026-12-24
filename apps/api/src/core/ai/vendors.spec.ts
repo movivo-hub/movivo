@@ -90,6 +90,90 @@ describe('PDF no corpo do pedido', () => {
   });
 });
 
+describe('mensagem com várias partes de texto', () => {
+  const request = {
+    model: 'm',
+    system: 's',
+    messages: [
+      {
+        role: 'user' as const,
+        content: [
+          { type: 'text' as const, text: 'ficha', cache: true },
+          { type: 'text' as const, text: 'pergunta' },
+        ],
+      },
+    ],
+    maxOutputTokens: 10,
+    temperature: 0,
+    json: false,
+  };
+
+  async function messagesSent(vendor: DeepSeekVendor | AnthropicVendor, model: string) {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ choices: [], content: [] }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await vendor.complete({ ...request, model }, new AbortController().signal);
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    ) as { messages: unknown[] };
+    vi.unstubAllGlobals();
+    return body.messages;
+  }
+
+  it('no formato de chat, só texto vira uma string, com o mesmo começo para o cache por prefixo', async () => {
+    const messages = await messagesSent(new DeepSeekVendor('k', true), 'deepseek-v4-flash');
+    expect(messages.at(-1)).toEqual({ role: 'user', content: 'ficha\n\npergunta' });
+  });
+
+  it('no formato de chat, texto com imagem segue em partes, com a imagem como endereço de dados', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ choices: [] }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await new OpenAiVendor('k', true).complete(
+      {
+        ...request,
+        model: 'gpt-4.1',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'prato' },
+              { type: 'image', mediaType: 'image/png', base64: 'AAAA' },
+            ],
+          },
+        ],
+      },
+      new AbortController().signal,
+    );
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    ) as { messages: unknown[] };
+    vi.unstubAllGlobals();
+    expect(body.messages.at(-1)).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'prato' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+      ],
+    });
+  });
+
+  it('na Anthropic, a parte marcada leva o ponto de cache', async () => {
+    const messages = await messagesSent(new AnthropicVendor('k', true), 'claude-sonnet-5-5');
+    expect(messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'ficha', cache_control: { type: 'ephemeral' } },
+          { type: 'text', text: 'pergunta' },
+        ],
+      },
+    ]);
+  });
+});
+
 describe('DeepSeek: raciocínio (thinking)', () => {
   async function deepSeekBody(reasoningEffort?: 'low' | 'high' | 'max') {
     const fetchMock = vi.fn(
@@ -265,6 +349,7 @@ describe('DeepSeek: resposta em fluxo quando o raciocínio está ligado', () => 
     expect(body.stream_options).toEqual({ include_usage: true });
     expect(result).toEqual({
       text: '{"a":1}',
+      reasoning: [{ kind: 'text', text: 'r' }],
       usage: { tokensInput: 70, tokensCached: 30, tokensOutput: 12 },
     });
   });
@@ -351,5 +436,230 @@ describe('DeepSeek: resposta em fluxo quando o raciocínio está ligado', () => 
       vi.fn(async () => new Response('fora', { status: 503 })),
     );
     expect((await failure(complete('high'))).kind).toBe('SERVER');
+  });
+});
+
+describe('Anthropic: raciocínio em fluxo', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const sse = (...events: object[]) =>
+    new Response(events.map((e) => `event: x\ndata: ${JSON.stringify(e)}\n\n`).join(''), {
+      status: 200,
+    });
+
+  const complete = (reasoningEffort?: 'medium') =>
+    new AnthropicVendor('k', true).complete(
+      {
+        model: 'claude-sonnet-5-5',
+        system: 's',
+        messages: [{ role: 'user', content: 't' }],
+        maxOutputTokens: 48_000,
+        temperature: 0.3,
+        json: true,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+      },
+      new AbortController().signal,
+    );
+
+  const sentBody = (fetchMock: ReturnType<typeof vi.fn>) =>
+    JSON.parse(
+      String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    ) as Record<string, unknown>;
+
+  it('com esforço pede em fluxo, devolve o raciocínio com a assinatura à parte do texto e soma o uso', async () => {
+    const fetchMock = vi.fn(async () =>
+      sse(
+        {
+          type: 'message_start',
+          message: {
+            usage: {
+              input_tokens: 900,
+              cache_creation_input_tokens: 300,
+              cache_read_input_tokens: 100,
+              output_tokens: 1,
+            },
+          },
+        },
+        { type: 'content_block_start', index: 0, content_block: { type: 'thinking' } },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking: 'pensando' },
+        },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'signature_delta', signature: 'x' },
+        },
+        { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '{"ok":' } },
+        { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'true}' } },
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn' },
+          usage: { output_tokens: 420 },
+        },
+        { type: 'message_stop' },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(complete('medium')).resolves.toEqual({
+      text: '{"ok":true}',
+      reasoning: [{ kind: 'text', text: 'pensando', signature: 'x' }],
+      usage: { tokensInput: 1_200, tokensCached: 100, tokensOutput: 420, tokensCacheWrite: 300 },
+    });
+    const body = sentBody(fetchMock);
+    expect(body.stream).toBe(true);
+    expect(body.thinking).toEqual({ type: 'adaptive' });
+    expect(body.output_config).toEqual({ effort: 'medium' });
+    expect(body.temperature).toBeUndefined();
+  });
+
+  it('erro no meio do fluxo vira falha temporária do fornecedor', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sse({ type: 'error', error: { type: 'overloaded_error', message: 'cheio' } }),
+      ),
+    );
+
+    await expect(complete('medium')).rejects.toMatchObject({ kind: 'TRANSIENT' });
+  });
+
+  it('erro sem detalhes também vira falha temporária', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => sse({ type: 'error' })),
+    );
+
+    await expect(complete('medium')).rejects.toMatchObject({ kind: 'TRANSIENT' });
+  });
+
+  it('fluxo que termina sem uso devolve uso zerado', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sse(
+          { type: 'message_start', message: {} },
+          { type: 'content_block_delta', delta: { type: 'text_delta' } },
+          { type: 'message_delta' },
+          { type: 'message_stop' },
+        ),
+      ),
+    );
+
+    await expect(complete('medium')).resolves.toEqual({
+      text: '',
+      usage: { tokensInput: 0, tokensCached: 0, tokensOutput: 0, tokensCacheWrite: 0 },
+    });
+  });
+
+  it('sem esforço pede a resposta inteira de uma vez', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            content: [{ type: 'text', text: 'oi' }],
+            usage: { input_tokens: 5, output_tokens: 2 },
+          }),
+          { status: 200 },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(complete()).resolves.toEqual({
+      text: 'oi',
+      usage: { tokensInput: 5, tokensCached: 0, tokensOutput: 2, tokensCacheWrite: 0 },
+    });
+    expect(sentBody(fetchMock).stream).toBeUndefined();
+  });
+});
+
+describe('resposta cortada pelo limite de tokens', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const json = (body: object) => new Response(JSON.stringify(body), { status: 200 });
+  const stream = (...events: object[]) =>
+    new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), { status: 200 });
+  const chat = (finish: string) =>
+    json({ choices: [{ message: { content: 'meio' }, finish_reason: finish }] });
+  const chatStream = (finish: string) =>
+    stream({ choices: [{ delta: { content: 'meio' }, finish_reason: finish }] });
+  const claude = (stop: string) =>
+    json({ content: [{ type: 'text', text: 'meio' }], stop_reason: stop });
+  const claudeStream = (stop: string) =>
+    stream(
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'meio' } },
+      { type: 'message_delta', delta: { stop_reason: stop } },
+      { type: 'message_stop' },
+    );
+  const gemini = (finish: string) =>
+    json({ candidates: [{ content: { parts: [{ text: 'meio' }] }, finishReason: finish }] });
+
+  const openAi = new OpenAiVendor('k', true);
+  const deepSeek = new DeepSeekVendor('k', true);
+  const anthropic = new AnthropicVendor('k', true);
+
+  it.each([
+    ['OpenAI', openAi, 'gpt-4.1', undefined, chat, 'length', 'stop'],
+    ['DeepSeek', deepSeek, 'deepseek-v4-pro', undefined, chat, 'length', 'stop'],
+    ['DeepSeek em fluxo', deepSeek, 'deepseek-v4-pro', 'high', chatStream, 'length', 'stop'],
+    ['Anthropic', anthropic, 'claude-sonnet-5-5', undefined, claude, 'max_tokens', 'end_turn'],
+    [
+      'Anthropic em fluxo',
+      anthropic,
+      'claude-sonnet-5-5',
+      'high',
+      claudeStream,
+      'max_tokens',
+      'end_turn',
+    ],
+    ['Gemini', new GeminiVendor('k'), 'gemini-3.8-flash', undefined, gemini, 'MAX_TOKENS', 'STOP'],
+  ] as const)('%s avisa o corte e não avisa o fim normal', async (...row) => {
+    const [, vendor, model, reasoningEffort, reply, cut, normal] = row;
+    const finishing = async (reason: string) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => reply(reason)),
+      );
+      return vendor.complete(
+        {
+          model,
+          system: 's',
+          messages: [{ role: 'user', content: 't' }],
+          maxOutputTokens: 10,
+          temperature: 0,
+          json: false,
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+        },
+        new AbortController().signal,
+      );
+    };
+    expect(await finishing(cut)).toMatchObject({ text: 'meio', truncated: true });
+    expect(await finishing(normal)).not.toHaveProperty('truncated');
+  });
+
+  it('resposta sem conteúdo nenhum vira texto vazio, sem aviso de corte', async () => {
+    const request = {
+      model: 'gemini-3.8-flash',
+      system: 's',
+      messages: [{ role: 'user' as const, content: 't' }],
+      maxOutputTokens: 10,
+      temperature: 0,
+      json: false,
+    };
+    for (const vendor of [anthropic, new GeminiVendor('k')]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => json({})),
+      );
+      const result = await vendor.complete(request, new AbortController().signal);
+      expect(result.text).toBe('');
+      expect(result).not.toHaveProperty('truncated');
+    }
   });
 });

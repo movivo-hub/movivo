@@ -106,3 +106,26 @@ describe('RecordUpdateService · mudança na alimentação pelo chat', () => {
     expect(result.reply).toContain(FOOD_CONTEXT_MESSAGE);
   });
 });
+
+describe('RecordUpdateService · peso de hoje', () => {
+  it.each([
+    ['2026-11-11', 'P1'],
+    ['2026-11-04', null],
+  ])('último peso em %s: referência %s', async (date, weightRef) => {
+    const { service } = serviceWith([], []);
+    const internals = service as unknown as Record<string, unknown>;
+    internals.snapshot = vi.fn(async () => ({
+      input: { today: '2026-11-11', weights: [{ ref: 'P1', date, kg: 83 }] },
+    }));
+    internals.apply = vi.fn(async () => 'Peso de hoje: 82 kg');
+    expect(await service.recordWeight(USER, 82)).toEqual({
+      status: 'EXECUTED',
+      reply: 'Peso de hoje: 82 kg',
+    });
+    expect(internals.apply).toHaveBeenCalledWith(
+      USER,
+      { type: 'WEIGHT', kg: 82, weightRef },
+      expect.anything(),
+    );
+  });
+});

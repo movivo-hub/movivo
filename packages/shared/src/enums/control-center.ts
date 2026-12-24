@@ -32,6 +32,7 @@ export const ControlCenterCapability = {
   MARKETING_WRITE: 'control_center.marketing.write',
   SYSTEM_OPERATE: 'control_center.system.operate',
   SYSTEM_SECRETS_WRITE: 'control_center.system.secrets.write',
+  BEHAVIOR_FLAGS_WRITE: 'control_center.system.behavior_flags.write',
   SYSTEM_DEPLOY: 'control_center.system.deploy',
   STAFF_MANAGE: 'control_center.staff.manage',
   AI_CONFIG_READ: 'control_center.ai.config.read',

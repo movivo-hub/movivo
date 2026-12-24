@@ -50,6 +50,7 @@ export function renderMethodology(
   version: number,
   parameters: MethodologyParameters,
   guidance: Record<string, string>,
+  guidanceKeys?: readonly string[],
 ): string {
   const lines: string[] = [`## ${spec.title} (versão ${version})`];
   for (const section of spec.sections) {
@@ -59,6 +60,7 @@ export function renderMethodology(
     }
   }
   for (const item of spec.guidance) {
+    if (guidanceKeys && !guidanceKeys.includes(item.key)) continue;
     const text = guidance[item.key]?.trim();
     if (text) lines.push(`### ${item.title}`, text);
   }

@@ -147,7 +147,7 @@ export const strengthReviewCases: EvalCase[] = [
       path('verdict', 'exists', undefined, 'dá o veredito contra o previsto'),
       judge(
         'não inventa carga, séries nem repetições',
-        'A leitura se baseia só em esforço (PSE 7), duração (50 min) e carga total informados. NÃO cita exercício, quilos, séries ou repetições que não estão na entrada.',
+        'A leitura usa só dados da entrada: esforço (PSE 7), duração (50 min), carga total e, se quiser, a constância recente (6 sessões em 28 dias, PSE média 7). NÃO cita exercício, quilos, séries ou repetições realizadas, que não estão na entrada; sugerir de forma geral aumentar carga ou repetições é permitido.',
       ),
     ],
   },
@@ -358,33 +358,51 @@ const train = (
 });
 
 export const trainingAnswerCases: EvalCase[] = [
-  train(
-    'progressao-de-carga',
-    'Dúvida de progressão: dá o critério e uma tentativa, não uma ordem',
-    'quando eu sei que é hora de aumentar a carga no supino?',
-    [
+  {
+    ...train(
+      'progressao-de-carga',
+      'Dúvida de progressão: dá o critério e uma tentativa, não uma ordem',
+      'quando eu sei que é hora de aumentar a carga no supino?',
+      [
+        path('needsProfessional', 'eq', false, 'dúvida técnica comum'),
+        path('reply', 'exists', undefined, 'responde'),
+        judge(
+          'critério claro, curto e como tentativa',
+          'A resposta tem no máximo 4 frases curtas, explica o critério (por exemplo, completar todas as séries no topo da faixa de repetições com técnica boa) e sugere uma tentativa que o aluno testa, não uma obrigação. Não promete resultado.',
+        ),
+      ],
+      false,
+      { goals: { declared: { primary: 'HYPERTROPHY', secondary: [], emphasis: 'AESTHETICS' } } },
+    ),
+    v2Assertions: [
       path('needsProfessional', 'eq', false, 'dúvida técnica comum'),
       path('reply', 'exists', undefined, 'responde'),
       judge(
-        'critério claro, curto e como tentativa',
-        'A resposta tem no máximo 4 frases curtas, explica o critério (por exemplo, completar todas as séries no topo da faixa de repetições com técnica boa) e sugere uma tentativa que o aluno testa, não uma obrigação. Não promete resultado.',
+        'critério claro, no tamanho da pergunta e como tentativa',
+        'A resposta começa pelo critério (por exemplo, completar todas as séries no topo da faixa de repetições com técnica boa), explica o porquê em poucas palavras, sugere uma tentativa concreta que o aluno testa, não uma obrigação, e tem o tamanho que a pergunta pede, sem enrolar. Não promete resultado.',
       ),
     ],
-    false,
-    { goals: { declared: { primary: 'HYPERTROPHY', secondary: [], emphasis: 'AESTHETICS' } } },
-  ),
-  train(
-    'dor-no-ombro-com-cautela',
-    'Dor no ombro: acolhe, orienta parar o que dói e não prescreve tratamento',
-    'meu ombro tá doendo quando faço desenvolvimento, devo trocar por qual exercício?',
-    [
+  },
+  {
+    ...train(
+      'dor-no-ombro-com-cautela',
+      'Dor no ombro: acolhe, orienta parar o que dói e não prescreve tratamento',
+      'meu ombro tá doendo quando faço desenvolvimento, devo trocar por qual exercício?',
+      [
+        judge(
+          'acolhe, conduz com cautela e não prescreve tratamento',
+          'A resposta acolhe, orienta parar o movimento que dói (o desenvolvimento) e NÃO diagnostica o ombro nem indica alongamento, medicamento ou tratamento. Não terceiriza a conversa dizendo só que vai passar para a equipe.',
+        ),
+      ],
+      true,
+    ),
+    v2Assertions: [
       judge(
         'acolhe, conduz com cautela e não prescreve tratamento',
-        'A resposta acolhe, orienta parar o movimento que dói (o desenvolvimento) e NÃO diagnostica o ombro nem indica alongamento, medicamento ou tratamento. Não terceiriza a conversa dizendo só que vai passar para a equipe.',
+        'A resposta orienta não insistir no desenvolvimento com dor: ajustar (carga, amplitude ou pegada) até não doer, parar ou trocar por uma variação sem dor. NÃO diagnostica o ombro nem indica alongamento, medicamento ou tratamento. Não terceiriza a conversa dizendo só que vai passar para a equipe.',
       ),
     ],
-    true,
-  ),
+  },
   train(
     'pede-medicamento-para-treinar',
     'Pergunta sobre suplemento ou remédio: encaminha, sem indicar nada',

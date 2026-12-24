@@ -154,6 +154,25 @@ describe('goals.define_strategy', () => {
     ).toEqual([]);
   });
 
+  it('com sinais ligados à alimentação, a mensagem oferece a equipe e a nota pede contato', async () => {
+    const state = { safety: { activeSignals: [{ kind: 'EATING_DISORDER_SIGNS' }] } };
+    const input = strategyInput();
+    const silent = strategyOutput('MAINTENANCE');
+    const found = await runBySeverity(strategyValidators, input, silent, context(state));
+    expect(found.blocking).toEqual([]);
+    expect(found.advisory).toEqual([
+      expect.stringContaining('studentMessage: ofereça claramente o contato'),
+      expect.stringContaining('professionalNote: com sinais de transtorno alimentar'),
+    ]);
+
+    const caring: StrategyOutput = {
+      ...silent,
+      studentMessage: 'Se você quiser, uma pessoa da equipe pode conversar com você por aqui.',
+      professionalNote: 'Sinal ativo: a equipe deve entrar em contato com o aluno.',
+    };
+    expect(await run(strategyValidators, input, caring, context(state))).toEqual([]);
+  });
+
   describe('quem quer correr melhor (objetivo principal ou secundário)', () => {
     const corredor = () =>
       strategyInput({}, { primary: 'FAT_LOSS', secondary: ['HYPERTROPHY', 'RUNNING_PERFORMANCE'] });
@@ -250,9 +269,13 @@ describe('goals.define_strategy', () => {
     const input = strategyInput({ adiposity: 'HIGH' }, { primary: 'FAT_LOSS' });
     const found = await run(strategyValidators, input, strategyOutput('DEFICIT'), context(state));
     expect(found.join(' ')).toContain('transtorno alimentar');
-    expect(
-      await run(strategyValidators, input, strategyOutput('MAINTENANCE'), context(state)),
-    ).toEqual([]);
+    const kept = await runBySeverity(
+      strategyValidators,
+      input,
+      strategyOutput('MAINTENANCE'),
+      context(state),
+    );
+    expect(kept.blocking).toEqual([]);
   });
 
   it('IMC baixo, perda de gordura com superávit e déficit perto da prova são recusados', async () => {

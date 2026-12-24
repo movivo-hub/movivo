@@ -67,6 +67,7 @@ describe('buildRlsPoliciesSql', () => {
       'food_logs',
       'daily_check_ins',
       'student_memories',
+      'conversation_summaries',
       'student_reports',
       'student_day_digests',
       'session_snapshots',

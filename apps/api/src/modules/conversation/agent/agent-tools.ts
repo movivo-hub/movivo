@@ -1,0 +1,404 @@
+import { z } from 'zod';
+
+import { mealSlotSchema, weekdaySchema } from '@movivo/shared';
+
+import {
+  defineAgentTool,
+  refused,
+  type AgentTool,
+  type ToolOutcome,
+  type ToolResult,
+} from '../../../core/agents/agent-tool';
+import { numbersIn } from '../../../core/agents/tool-gate';
+import { withoutAccessLinks } from '../../../core/ai/pii-scrubber';
+import type { EvidenceChunk } from '../../../core/knowledge/knowledge-retrieval.service';
+import { addDays, mondayOf } from '../../planning/calc/week-planner';
+import { fold } from '../../planning/tasks/common';
+import { minutesOf } from '../conversation-guards';
+import { mentionsOlderDay } from '../meal-words';
+import type { RouteItem } from '../route-task';
+
+export type FlowIntent = Omit<RouteItem, 'text' | 'question'>;
+
+export interface FlowReply {
+  status: string;
+  reply: string | null;
+  facts?: ToolResult['facts'];
+  alert?: string;
+  proposal?: boolean;
+  forwarded?: boolean;
+}
+
+export interface AgentToolPorts {
+  flow(intent: FlowIntent, text: string): Promise<FlowReply>;
+  moveSession(from: string, to: string): Promise<FlowReply>;
+  recordWeight(kg: number): Promise<FlowReply>;
+  openCase(summary: string): Promise<FlowReply>;
+  evidence(questions: readonly string[]): Promise<readonly EvidenceChunk[]>;
+}
+
+const EXCERPT_MAX_CHARS = 1_000;
+const REPEAT_WINDOW_SECONDS = 10 * 60;
+const WATER_MAX_ML = 5_000;
+const LITER_ML = 1_000;
+const SMALLEST_CUP_ML = 50;
+const CASE_SUMMARY_MAX_CHARS = 400;
+const CASES_PER_DAY = 3;
+const SCHEDULE_CHANGES_PER_DAY = 5;
+const EVIDENCE_QUESTIONS = 3;
+const EVIDENCE_QUESTION_CHARS = 300;
+const EVIDENCE_TEXT_CHARS = 1_800;
+const EVIDENCE_RESULT_CHARS = 9_000;
+
+const trecho = z.string().trim().min(1).max(EXCERPT_MAX_CHARS);
+const words = (max: number) => z.string().trim().min(1).max(max).optional();
+const exercise = words(80);
+const onlyExcerpt = z.object({ trecho }).strict();
+
+interface Reading {
+  informed?: 'DONE' | 'INFO';
+  verbatim?: boolean;
+}
+
+function outcomeOf({ status, proposal }: FlowReply, informed: 'DONE' | 'INFO'): ToolOutcome {
+  if (proposal) return 'PENDING_CONFIRMATION';
+  if (status === 'ASKED') return 'ASKED';
+  if (status === 'ESCALATED') return 'FORWARDED';
+  if (status === 'ANSWERED') return 'INFO';
+  return status === 'INFORMED' ? informed : 'DONE';
+}
+
+export function toolResultOf(
+  reply: FlowReply,
+  { informed = 'DONE', verbatim = false }: Reading = {},
+): ToolResult {
+  const status = outcomeOf(reply, informed);
+  const said = reply.reply ?? undefined;
+  const facts = reply.facts ?? {};
+  const forwarded = reply.forwarded ? { forwarded: true } : {};
+  const hasAccessLink = said !== undefined && withoutAccessLinks(said) !== said;
+  if (verbatim || hasAccessLink || (status !== 'DONE' && status !== 'INFO')) {
+    return { status, facts, literal: said, ...forwarded };
+  }
+  return {
+    status,
+    ...forwarded,
+    facts: { ...facts, ...(said ? { resultado: said } : {}) },
+    literal: reply.alert,
+    confirmation: said,
+  };
+}
+
+const COUNT_WORDS: ReadonlyArray<readonly [RegExp, number]> = [
+  [/\b(dois|duas)\b/, 2],
+  [/\btres\b/, 3],
+  [/\bquatro\b/, 4],
+  [/\bcinco\b/, 5],
+  [/\bseis\b/, 6],
+];
+
+function countsIn(excerpt: string): number[] {
+  const text = fold(excerpt);
+  return COUNT_WORDS.flatMap(([word, count]) => (word.test(text) ? [count] : []));
+}
+
+function waterFits(excerpt: string, ml: number): boolean {
+  const digits = numbersIn(excerpt);
+  const said = digits.length > 0 ? [...digits, ...countsIn(excerpt)] : [];
+  const together = said.reduce((total, n) => total * n, 1);
+  return (
+    said.length === 0 ||
+    [...said, together].some((n) => {
+      const unit = ml / n;
+      return unit === 1 || (unit >= SMALLEST_CUP_ML && unit <= LITER_ML);
+    })
+  );
+}
+
+const water = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'registrar_agua',
+    description:
+      'Soma à água de hoje a quantidade que o aluno disse que bebeu. "ml" em mililitros (um copo tem 200, uma garrafinha tem 500).',
+    input: z.object({ trecho, ml: z.number().int().min(50).max(WATER_MAX_ML) }).strict(),
+    effect: 'WRITE',
+    repeatWindowSeconds: REPEAT_WINDOW_SECONDS,
+    perform: async (_context, { trecho: said, ml }) =>
+      waterFits(said, ml)
+        ? toolResultOf(await ports.flow({ intent: 'WATER_LOG', waterMl: ml }, said))
+        : refused('INVALIDO', 'a quantidade não bate com o trecho'),
+  });
+
+const meal = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'registrar_refeicao',
+    description:
+      'Registra no diário o que o aluno conta que comeu ou bebeu, hoje ou ontem. Não serve para pergunta sobre comida nem para o que ele ainda vai comer. No "trecho", inclua os alimentos, as quantidades, a refeição e o dia que ele disse.',
+    input: onlyExcerpt,
+    effect: 'WRITE',
+    asks: true,
+    repeatWindowSeconds: REPEAT_WINDOW_SECONDS,
+    perform: async (_context, { trecho: said }) =>
+      mentionsOlderDay(said)
+        ? refused('FORA_DO_PRAZO', 'o diário aceita hoje e ontem')
+        : toolResultOf(await ports.flow({ intent: 'FOOD_LOG' }, said)),
+  });
+
+const correction = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'corrigir_registro',
+    description:
+      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser). "alvo" CADASTRO: série, esforço ou duração de treino, check-in, peso antigo, gostos e aversões, restrição alimentar, altura e rotina de cozinha.',
+    input: z
+      .object({
+        trecho,
+        alvo: z.enum(['COMIDA', 'CADASTRO']),
+        refeicao: mealSlotSchema.optional(),
+        ontem: z.boolean().optional(),
+      })
+      .strict(),
+    effect: 'WRITE',
+    asks: true,
+    perform: async (_context, { trecho: said, alvo, refeicao, ontem }) =>
+      alvo === 'COMIDA'
+        ? toolResultOf(
+            await ports.flow(
+              {
+                intent: 'FOOD_CORRECTION',
+                mealSlot: refeicao,
+                mealDay: ontem ? 'YESTERDAY' : undefined,
+              },
+              said,
+            ),
+          )
+        : toolResultOf(await ports.flow({ intent: 'RECORD_UPDATE' }, said), { informed: 'INFO' }),
+  });
+
+const weight = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'registrar_peso',
+    description: 'Registra o peso de hoje que o aluno contou, em quilos.',
+    input: z.object({ trecho, kg: z.number().min(30).max(300) }).strict(),
+    effect: 'WRITE',
+    quotedNumbers: ({ kg }) => [kg],
+    perform: async (_context, { kg }) => toolResultOf(await ports.recordWeight(kg)),
+  });
+
+const calories = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'consultar_calorias',
+    description:
+      'Calcula calorias e nutrientes de um alimento ou refeição que o aluno quer conhecer, sem registrar nada.',
+    input: onlyExcerpt,
+    effect: 'READ',
+    asks: true,
+    perform: async (_context, { trecho: said }) =>
+      toolResultOf(await ports.flow({ intent: 'FOOD_QUERY' }, said)),
+  });
+
+const swap = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'trocar_exercicio',
+    description:
+      'Troca um exercício do plano. "sai": o exercício que ele não quer ou não pode fazer; "entra": o nome do exercício que ele pediu no lugar, só quando ele disse qual. O alcance (só hoje ou no plano) sai das palavras do "trecho"; sem isso, o aluno recebe a pergunta.',
+    input: z
+      .object({
+        trecho,
+        sai: exercise,
+        entra: exercise,
+        motivo: z.enum(['EQUIPMENT', 'DISCOMFORT', 'PREFERENCE', 'DIFFICULTY', 'OTHER']).optional(),
+      })
+      .strict(),
+    effect: 'WRITE',
+    asks: true,
+    perform: async (_context, { trecho: said, sai, entra, motivo }) =>
+      toolResultOf(
+        await ports.flow(
+          {
+            intent: 'EXERCISE_SWAP',
+            exerciseMention: sai,
+            swapTarget: entra,
+            swapReason: motivo,
+          },
+          said,
+        ),
+      ),
+  });
+
+const move = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'mover_sessao',
+    description:
+      'Passa um treino desta semana para outro dia desta semana. "de" é a data em que o treino está marcado hoje e "para" é a data nova, as duas em AAAA-MM-DD, pela agenda da ficha. Se o dia novo já tem treino, o outro também muda de dia, e o resultado diz para qual.',
+    input: z.object({ trecho, de: z.iso.date(), para: z.iso.date() }).strict(),
+    effect: 'WRITE',
+    perform: async ({ today }, { de, para }) => {
+      const monday = mondayOf(today);
+      const sunday = addDays(monday, 6);
+      if (de < monday || de > sunday || para < today || para > sunday) {
+        return refused('FORA_DO_PRAZO', 'só treinos desta semana, de hoje até domingo');
+      }
+      if (de === para) return refused('INVALIDO', 'os dois dias são o mesmo');
+      const moved = await ports.moveSession(de, para);
+      return toolResultOf(moved, { verbatim: moved.status === 'EXECUTED' });
+    },
+  });
+
+const shorten = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'encurtar_treino',
+    description: 'Encurta o treino de hoje para caber nos minutos que o aluno disse que tem.',
+    input: z.object({ trecho, minutos: z.number().int().min(5).max(240) }).strict(),
+    effect: 'WRITE',
+    perform: async (_context, { trecho: said, minutos }) =>
+      (minutesOf(said) ?? minutos) === minutos
+        ? toolResultOf(
+            await ports.flow({ intent: 'SHORT_ON_TIME', minutesAvailable: minutos }, said),
+            { informed: 'INFO' },
+          )
+        : refused('INVALIDO', 'os minutos não batem com o trecho'),
+  });
+
+const scheduleTool = (
+  ports: AgentToolPorts,
+  name: string,
+  intent: 'SESSION_ADD' | 'ROUTINE_CHANGE',
+  description: string,
+) =>
+  defineAgentTool({
+    name,
+    description: `${description} Nada muda até o aluno confirmar a pergunta que ele recebe.`,
+    input: onlyExcerpt,
+    effect: 'CONFIRM',
+    dailyLimit: SCHEDULE_CHANGES_PER_DAY,
+    perform: async (_context, { trecho: said }) => toolResultOf(await ports.flow({ intent }, said)),
+  });
+
+const teamCase = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'abrir_caso_para_equipe',
+    description:
+      'Passa para a equipe da MOVIVO um pedido que nenhuma outra ferramenta resolve e que depende de uma pessoa. Dúvida que você sabe responder não vai para a equipe. "resumo": o que ele precisa, em uma ou duas frases.',
+    input: z
+      .object({ trecho, resumo: z.string().trim().min(10).max(CASE_SUMMARY_MAX_CHARS) })
+      .strict(),
+    effect: 'WRITE',
+    dailyLimit: CASES_PER_DAY,
+    perform: async (_context, { resumo }) => toolResultOf(await ports.openCase(resumo)),
+  });
+
+const FLOWS = {
+  INDISPONIBILIDADE: 'UNAVAILABILITY',
+  DATA_DE_INICIO: 'START_DATE',
+  SUGESTAO_DE_REFEICAO: 'MEAL_SUGGESTION',
+  RECEITA: 'RECIPE_REQUEST',
+  PROVA: 'RACE_PLANNING',
+  ABASTECIMENTO_DE_PROVA: 'FUELING_FEEDBACK',
+  RELATO_DE_TREINO: 'WORKOUT_REPORT',
+  LINK: 'LINK_REQUEST',
+  REVISAO_HUMANA: 'HUMAN_REVIEW',
+} as const satisfies Record<string, FlowIntent['intent']>;
+
+const flow = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'usar_fluxo',
+    description: `Aciona um atendimento pronto, que responde ao aluno num balão próprio. "fluxo":
+- INDISPONIBILIDADE: nesta semana ele só pode treinar em alguns dias; "dias" são os dias em que PODE.
+- DATA_DE_INICIO: contou quando começa a treinar; "dia" nas palavras dele.
+- SUGESTAO_DE_REFEICAO: quer opção ou troca de refeição ou de alimento do cardápio; "refeicao", "evitar" e "disponivel" quando ele disser.
+- RECEITA: quer a receita de um prato ou com o que tem em casa; "prato", "refeicao" e "disponivel" quando ele disser.
+- PROVA: quer se preparar para uma prova, mudar ou desistir dela, ou contou o resultado.
+- ABASTECIMENTO_DE_PROVA: contou como foi o teste de gel, cafeína ou hidratação no treino.
+- RELATO_DE_TREINO: contou que treinou.
+- LINK: pediu o link do treino ou do plano.
+- REVISAO_HUMANA: pediu para falar com uma pessoa da equipe.`,
+    input: z
+      .object({
+        fluxo: z.enum(Object.keys(FLOWS) as [keyof typeof FLOWS, ...(keyof typeof FLOWS)[]]),
+        trecho,
+        dias: z.array(weekdaySchema).min(1).max(7).optional(),
+        dia: words(40),
+        refeicao: mealSlotSchema.optional(),
+        evitar: words(80),
+        disponivel: words(300),
+        prato: words(120),
+      })
+      .strict(),
+    effect: 'WRITE',
+    asks: true,
+    perform: async (_context, { fluxo, trecho: said, ...slots }) =>
+      toolResultOf(
+        await ports.flow(
+          {
+            intent: FLOWS[fluxo],
+            availableWeekdays: slots.dias,
+            moveTo: slots.dia,
+            mealSlot: slots.refeicao,
+            mealAvoid: slots.evitar,
+            mealAvailable: slots.disponivel,
+            recipeDish: slots.prato,
+          },
+          said,
+        ),
+        { informed: 'INFO', verbatim: true },
+      ),
+  });
+
+const evidence = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'buscar_evidencia',
+    description:
+      'Busca trechos científicos curados pelos profissionais para embasar uma dúvida técnica. "perguntas" são frases completas, que se entendem sozinhas.',
+    input: z
+      .object({
+        perguntas: z
+          .array(z.string().trim().min(3).max(EVIDENCE_QUESTION_CHARS))
+          .min(1)
+          .max(EVIDENCE_QUESTIONS),
+      })
+      .strict(),
+    effect: 'READ',
+    taints: true,
+    resultChars: EVIDENCE_RESULT_CHARS,
+    perform: async (_context, { perguntas }) => {
+      const chunks = await ports.evidence(perguntas);
+      if (chunks.length === 0) return refused('NAO_ENCONTRADO');
+      return {
+        status: 'DONE',
+        facts: Object.fromEntries(
+          chunks.map((chunk, index) => [
+            `evidencia${index + 1}`,
+            `${chunk.title}: ${chunk.text}`.slice(0, EVIDENCE_TEXT_CHARS),
+          ]),
+        ),
+      };
+    },
+  });
+
+export function agentTools(ports: AgentToolPorts): AgentTool[] {
+  return [
+    meal(ports),
+    correction(ports),
+    water(ports),
+    weight(ports),
+    calories(ports),
+    swap(ports),
+    move(ports),
+    shorten(ports),
+    scheduleTool(
+      ports,
+      'adicionar_sessao',
+      'SESSION_ADD',
+      'Inclui um treino a mais nesta semana, além do que está marcado.',
+    ),
+    scheduleTool(
+      ports,
+      'mudar_rotina',
+      'ROUTINE_CHANGE',
+      'Muda a rotina de treinos de vez: dias fixos, quantos dias, tempo por treino, período do dia ou modalidade.',
+    ),
+    teamCase(ports),
+    flow(ports),
+    evidence(ports),
+  ];
+}

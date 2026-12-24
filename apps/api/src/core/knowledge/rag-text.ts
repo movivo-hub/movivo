@@ -102,3 +102,22 @@ export function pickDiverse<T extends { documentId: string | null }>(
   }
   return picked;
 }
+
+export function interleaveUnique<T extends { id: string }>(
+  lists: readonly (readonly T[])[],
+  limit: number,
+): T[] {
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  const longest = Math.max(0, ...lists.map((list) => list.length));
+  for (let rank = 0; rank < longest; rank++) {
+    for (const list of lists) {
+      if (merged.length >= limit) return merged;
+      const item = list[rank];
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}

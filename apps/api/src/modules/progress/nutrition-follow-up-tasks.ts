@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { mealSlotSchema } from '@movivo/shared';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { fold, outputLanguageViolations } from '../planning/tasks/common';
 import { loadMetricsViewSchema } from './analyst-tasks';
 import {
@@ -169,6 +171,7 @@ A avaliação física visual ("bodyComposition": faixa de gordura por foto, comp
 
 Regras: 1. Leituras específicas, com números da semana. 2. "nextStep" é UM passo pequeno e concreto. 3. Sem diagnóstico, remédio, suplemento fora do plano, nem promessa de resultado. 4. Sem culpa: dia fora do plano é dado, não falha. 5. Não repita o que já foi dito se "daysSinceLastFollowUp" for baixo: traga algo novo.`,
   tier: 'REASONING',
+  reasoningEffort: 'medium',
   methodology: ['NUTRITION', 'ADHERENCE', 'RECOVERY'],
   state: [
     'identity',
@@ -222,10 +225,11 @@ export const nutritionTalkValidators: Validator<NutritionTalkInput, NutritionTal
     ),
 ];
 
-export const nutritionTalkTask = defineAgentTask<NutritionTalkInput, NutritionTalk>({
-  id: 'communication.nutrition_follow_up',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Você conversa sobre a alimentação dele como alguém que acompanha de verdade: reconhece o que está bom, explica o que viu e dá um passo pequeno.',
-  instructions: `Escreva 1 a 3 mensagens curtas de WhatsApp com o retorno nutricional da semana, a partir da leitura do especialista ("followUp").
+export const nutritionTalkTask = withConversationV2(
+  defineAgentTask<NutritionTalkInput, NutritionTalk>({
+    id: 'communication.nutrition_follow_up',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Você conversa sobre a alimentação dele como alguém que acompanha de verdade: reconhece o que está bom, explica o que viu e dá um passo pequeno.',
+    instructions: `Escreva 1 a 3 mensagens curtas de WhatsApp com o retorno nutricional da semana, a partir da leitura do especialista ("followUp").
 
 Regras:
 1. Comece pelo que está bom (use um fato de "findings"). Se "firstName" existir, use-o uma vez.
@@ -233,11 +237,13 @@ Regras:
 2b. Se "followUp.commitmentReview" tiver itens, reconheça o que foi cumprido (KEPT) com um fato, e trate o resto sem cobrança (o que atrapalhou, o que dá para ajustar).
 3. Termine com o "nextStep" e, se houver, a "question" (uma pergunta só, fácil de responder).
 4. Sem numerologia desnecessária, sem culpa, sem lista de nutrientes, sem remédio ou diagnóstico, sem promessa de resultado.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION'],
-  state: ['identity', 'memory', 'conversation'],
-  input: nutritionTalkInputSchema,
-  output: nutritionTalkSchema,
-  validators: nutritionTalkValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION'],
+    state: ['identity', 'memory', 'conversation'],
+    input: nutritionTalkInputSchema,
+    output: nutritionTalkSchema,
+    validators: nutritionTalkValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);

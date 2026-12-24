@@ -415,12 +415,12 @@ export class EvolutionHttpTransport implements EvolutionTransport, WhatsappTrans
     }
   }
 
-  async sendTyping(to: string): Promise<void> {
+  async sendTyping(to: string, durationMs: number = TYPING_PING_MS): Promise<void> {
     if (!this.apiKey || this.sandbox?.isSandboxed(to)) return;
     const instanceName = await this.currentInstanceName().catch(() => null);
     if (!instanceName) return;
     try {
-      await this.sendPresence(instanceName, to, 'composing', TYPING_PING_MS);
+      await this.sendPresence(instanceName, to, 'composing', durationMs);
     } catch {
       this.logger.info('indicador de digitação falhou (ignorado)');
     }

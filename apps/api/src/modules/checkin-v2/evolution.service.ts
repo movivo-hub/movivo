@@ -76,7 +76,7 @@ export class EvolutionService {
         .select()
         .from(bodyMeasurements)
         .where(eq(bodyMeasurements.userId, userId))
-        .orderBy(asc(bodyMeasurements.measuredOn));
+        .orderBy(asc(bodyMeasurements.measuredOn), asc(bodyMeasurements.createdAt));
       const measurements: EvolutionView['measurements'] = {};
       for (const m of measures) {
         (measurements[m.kind] ??= []).push({ on: m.measuredOn, value: m.value });

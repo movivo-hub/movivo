@@ -112,8 +112,8 @@ describe('Caso de protocolo de prova na Fila', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Protocolo de suplementação da prova' }),
     ).toBeVisible();
-    expect(api.getRaceFuelingByCase).toHaveBeenCalledWith(FUELING_CASE_ID, expect.anything());
     const assessment = await screen.findByRole('region', { name: 'Avaliação da meta' });
+    expect(api.getRaceFuelingByCase).toHaveBeenCalledWith(FUELING_CASE_ID, expect.anything());
     expect(within(assessment).getByText('Incompatível com o momento atual')).toBeVisible();
     expect(within(assessment).getByText('2h00min (5:41/km)')).toBeVisible();
     const limits = screen.getByRole('region', { name: 'Limites calculados para este aluno' });

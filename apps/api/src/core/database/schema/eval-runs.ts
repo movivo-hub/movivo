@@ -14,6 +14,7 @@ import { staff } from './staff';
 
 export interface EvalCaseResult {
   caseId: string;
+  safetyCritical?: boolean;
   pass: boolean;
   score: number;
   assertions: { description: string; pass: boolean; detail: string }[];
@@ -27,7 +28,7 @@ export const evalRuns = pgTable(
   {
     id: primaryKeyColumn(),
     taskId: varchar('task_id', { length: 60 }).notNull(),
-    promptVersion: varchar('prompt_version', { length: 64 }).notNull(),
+    promptVersion: varchar('prompt_version', { length: 160 }).notNull(),
     methodologyVersions: jsonb('methodology_versions').$type<Record<string, number>>().notNull(),
     vendor: varchar('vendor', { length: 16 }),
     model: varchar('model', { length: 80 }),

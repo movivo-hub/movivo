@@ -1,6 +1,15 @@
 import { z } from 'zod';
 
-import { defineAgentTask, type Validator, type Violation } from '../../../core/agents/agent-task';
+import { coachedModalitySchema, type SessionModality } from '@movivo/shared';
+
+import {
+  asAdvisory,
+  defineAgentTask,
+  type AgentTask,
+  type MethodologyDomain,
+  type Validator,
+  type Violation,
+} from '../../../core/agents/agent-task';
 import { coordinatorInputSchema } from './coordinator';
 import { internalLanguageViolations, outputLanguageViolations, STUDENT_TEXT_RULE } from './common';
 
@@ -160,6 +169,7 @@ Regras:
 - sourceIds: os ids dos trechos que sustentam a mensagem.
 - ${STUDENT_TEXT_RULE}`,
   tier: 'REASONING',
+  reasoningEffort: 'medium',
   methodology: [],
   state: [],
   input: explanationMessageInputSchema,
@@ -167,3 +177,72 @@ Regras:
   validators: explanationMessageValidators,
   maxCorrectionRounds: 2,
 });
+
+const METHODOLOGY_IN_EXPLANATION = `Metodologia recebida:
+- Ela serve para explicar a escolha feita (item 2) e como acompanhar (item 3). Nunca a apresente como estudo: "os estudos indicam" sai só dos trechos de evidência.
+- Use ao menos um trecho de evidência de cada ponto e ponha o id dele em sourceIds.
+- Em ponto de dor, 3/10 é o alvo durante o treino e no dia seguinte. O número da metodologia para interromper o exercício é o ponto de parar na hora. Diga os dois sem misturar.`;
+
+const EVERY_TOPIC_CITED: Validator<ExplanationMessageInput, ExplanationMessageOutput> = (
+  input,
+  output,
+) =>
+  input.topics.flatMap((topic, i): Violation[] =>
+    topic.evidence.some(({ id }) => output.sourceIds.includes(id))
+      ? []
+      : [
+          {
+            path: 'sourceIds',
+            message: `o ponto ${i + 1} não cita nenhum trecho de evidência: use ao menos um dos ids dele`,
+          },
+        ],
+  );
+
+const STUDY_SENTENCE = /\b(?:estudos?|pesquisas?|ci[eê]ncia)\b/i;
+const numbersOf = (text: string) => text.match(/\d+(?:[.,]\d+)?/g) ?? [];
+
+const STUDY_NUMBERS_FROM_EVIDENCE: Validator<ExplanationMessageInput, ExplanationMessageOutput> = (
+  input,
+  output,
+) => {
+  const known = new Set(
+    input.topics.flatMap((topic) => topic.evidence.flatMap(({ text }) => numbersOf(text))),
+  );
+  const invented = output.message
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => STUDY_SENTENCE.test(sentence))
+    .flatMap(numbersOf)
+    .filter((number) => !known.has(number));
+  return asAdvisory(
+    invented.map((number) => ({
+      path: 'message',
+      message: `o número ${number} aparece em frase sobre estudos e não está nos trechos de evidência`,
+    })),
+  );
+};
+
+export function explanationDomains(
+  topics: ExplanationMessageInput['topics'],
+  modalities: readonly SessionModality[],
+): MethodologyDomain[] {
+  const about = (domain: z.infer<typeof domainSchema>) =>
+    topics.some((topic) => topic.domain === domain);
+  const coached = coachedModalitySchema.options.filter((modality) => modalities.includes(modality));
+  return [
+    ...(about('TRAINING')
+      ? [...coached, ...(coached.length > 1 ? (['HYBRID'] as const) : []), 'SAFETY' as const]
+      : []),
+    ...(about('NUTRITION') ? (['NUTRITION'] as const) : []),
+  ];
+}
+
+export function explanationWithMethodology(
+  methodology: readonly MethodologyDomain[],
+): AgentTask<ExplanationMessageInput, ExplanationMessageOutput> {
+  return defineAgentTask({
+    ...explanationMessageTask,
+    instructions: `${explanationMessageTask.instructions}\n\n${METHODOLOGY_IN_EXPLANATION}`,
+    methodology,
+    validators: [...explanationMessageValidators, EVERY_TOPIC_CITED, STUDY_NUMBERS_FROM_EVIDENCE],
+  });
+}

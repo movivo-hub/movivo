@@ -12,20 +12,22 @@ import {
 import type { AgentContextSources } from '../../core/agents/agent-context';
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
+import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 import { mealTarget } from '../planning/calc/menu';
 import { FoodCandidatesService } from '../nutrition/food-candidates.service';
 import { FoodLogService } from '../nutrition/food-log.service';
 import {
   ADAPT_ENERGY_TOLERANCE,
-  mealAdaptTask,
   type MealAdaptInput,
   type MealAdaptOutput,
 } from '../nutrition/meal-adapt-task';
+import { mealAdaptTaskFor } from '../nutrition/meal-adapt-variants';
 import { trackedSlots } from '../nutrition/meal-routine';
-import { recipeTask, type RecipeInput, type RecipeOutput } from '../nutrition/recipe-task';
+import { type RecipeInput, type RecipeOutput } from '../nutrition/recipe-task';
+import { recipeTaskFor } from '../nutrition/recipe-variants';
 import { StudentStateReader } from '../student-state/student-state.reader';
-import { mealByClock } from './meal-clock';
+import { mealByClock, plannedSlot } from './meal-clock';
 import { macroLine, recipeGaps, recipeReply, recipeScore, recipeTarget } from './recipe-reply';
 import * as msg from './messages';
 
@@ -69,6 +71,7 @@ export class MealCoachService {
     private readonly runner: AgentRunner,
     private readonly state: StudentStateReader,
     private readonly methodology: PublishedMethodologyReader,
+    private readonly flags: BehaviorFlagsReader,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(MealCoachService.name);
@@ -107,6 +110,7 @@ export class MealCoachService {
     const sources = this.sources(userId, now);
     const persona = await this.persona(userId, now);
     let issue: string | null = null;
+    const task = mealAdaptTaskFor((await this.flags.current()).conversationQuality);
     let fallback: MealCoachReply = {
       status: 'INFORMED',
       reply: msg.MEAL_SUGGESTION_FAILED_MESSAGE,
@@ -116,7 +120,7 @@ export class MealCoachService {
       try {
         output = (
           await this.runner.run(
-            mealAdaptTask,
+            task,
             { ...input, previousIssue: issue },
             { userId, sources, persona },
           )
@@ -185,6 +189,7 @@ export class MealCoachService {
     };
     const sources = this.sources(userId, now);
     const persona = await this.persona(userId, now);
+    const task = recipeTaskFor((await this.flags.current()).conversationQuality);
     let issue: string | null = null;
     let best: { score: number; reply: string } | null = null;
     for (let attempt = 0; attempt < RECIPE_ATTEMPTS; attempt += 1) {
@@ -192,7 +197,7 @@ export class MealCoachService {
       try {
         output = (
           await this.runner.run(
-            recipeTask,
+            task,
             { ...input, previousIssue: issue },
             { userId, sources, persona },
           )
@@ -241,13 +246,10 @@ export class MealCoachService {
     const { userId, now } = request;
     const plan = await this.foods.activePlan(userId);
     if (!plan) return { status: 'INFORMED', reply: msg.NO_NUTRITION_PLAN_MESSAGE };
-    const slot =
-      request.slot ??
-      mealByClock(
-        plan.meals.map((m) => m.slot),
-        now,
-        request.timezone,
-      );
+    const slots = plan.meals.map((m) => m.slot);
+    const slot = request.slot
+      ? plannedSlot(request.slot, slots)
+      : mealByClock(slots, now, request.timezone);
     const meal = plan.meals.find((m) => m.slot === slot);
     if (!meal) {
       return {

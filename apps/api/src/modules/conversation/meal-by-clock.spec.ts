@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { plannedSlot } from './meal-clock';
 import { mealByClock } from './orchestrator.service';
 
 const at = (iso: string) => new Date(iso);
@@ -19,5 +20,21 @@ describe('refeição pela hora local', () => {
     expect(
       mealByClock(['BREAKFAST', 'LUNCH'], at('2026-11-04T01:30:00Z'), 'America/Sao_Paulo'),
     ).toBeNull();
+  });
+});
+
+describe('refeição pedida pelo aluno', () => {
+  it('fica a pedida quando está no plano', () => {
+    expect(plannedSlot('DINNER', plan)).toBe('DINNER');
+  });
+
+  it('lanche que não está no plano usa o lanche que existe', () => {
+    expect(plannedSlot('PRE_WORKOUT', plan)).toBe('AFTERNOON_SNACK');
+    expect(plannedSlot('SUPPER', ['LUNCH', 'MORNING_SNACK'])).toBe('MORNING_SNACK');
+  });
+
+  it('refeição principal fora do plano ou plano sem lanche: não adivinha', () => {
+    expect(plannedSlot('BREAKFAST', ['LUNCH', 'AFTERNOON_SNACK'])).toBeNull();
+    expect(plannedSlot('PRE_WORKOUT', ['LUNCH', 'DINNER'])).toBeNull();
   });
 });

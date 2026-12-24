@@ -1,3 +1,4 @@
+import { localDate } from '../../core/time/student-clock';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
 
 export type FollowUpScope = 'DAILY' | 'TRAINING_DAY' | 'MISSED_SESSION' | 'WEEKLY';
@@ -20,16 +21,7 @@ export interface FollowUpFacts {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function localDateOf(at: Date, timezone: string): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(at);
-  } catch {
-    return at.toISOString().slice(0, 10);
-  }
+  return localDate(at, timezone);
 }
 
 export function protocolDeliveredAt(plans: readonly PublishedPlan[]): Date | null {

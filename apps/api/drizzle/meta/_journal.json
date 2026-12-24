@@ -925,6 +925,27 @@
       "when": 1795120400000,
       "tag": "0131_orientacao_e_pesquisa",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1795206800000,
+      "tag": "0132_chaves_de_comportamento",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1795293200000,
+      "tag": "0133_resumo_da_conversa",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1797947268042,
+      "tag": "0134_versao_do_prompt_maior",
+      "breakpoints": true
     }
   ]
 }

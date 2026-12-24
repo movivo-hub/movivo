@@ -32,6 +32,10 @@ export class CircuitBreaker {
     this.halfOpenInFlight = false;
   }
 
+  release(): void {
+    this.halfOpenInFlight = false;
+  }
+
   recordFailure(): void {
     const t = this.now();
     if (this.state() === 'HALF_OPEN') {

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import {
   AGENT_PROFILE_STARTERS,
@@ -11,14 +11,20 @@ import {
 
 import { PublishedAgentProfiles } from '../../core/agents/agent-profile.reader';
 import { AgentTaskRegistry } from '../../core/agents/agent-task-registry';
-import { agentProfiles } from '../../core/database/schema';
+import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
+import { agentProfiles, evalRuns, type EvalCaseResult } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { AuditService } from '../admin/audit.service';
+import { AGENT_TASK_ID } from '../conversation/agent/agent-chat-task';
 import { EvaluationService, type EvalRunSummary } from '../evaluation/evaluation.service';
+import { meetsPublicationRule } from '../evaluation/publication-rule';
+import { profileContradictions } from './profile-contradictions';
 
 type AgentProfileRow = typeof agentProfiles.$inferSelect;
 
 const MAX_TEST_SPEND_BRL = 5;
+
+const failuresOf = (results: readonly EvalCaseResult[]) => results.filter(({ pass }) => !pass);
 
 const OPEN_STATUSES: readonly string[] = ['DRAFT', 'TESTING'];
 
@@ -36,6 +42,7 @@ export class AgentProfilesService {
     private readonly evaluation: EvaluationService,
     private readonly published: PublishedAgentProfiles,
     private readonly audit: AuditService,
+    private readonly flags: BehaviorFlagsReader,
   ) {}
 
   async overview() {
@@ -131,7 +138,18 @@ export class AgentProfilesService {
     );
     const profileOverride = { agent, version: row.version, content: row.content };
     const evaluations: EvalRunSummary[] = [];
-    const taskIds = AGENT_PROFILE_TASKS[agent].filter((t) => evaluable.has(t));
+    const { conversationEngine } = await this.flags.current();
+    const taskIds = AGENT_PROFILE_TASKS[agent].filter(
+      (t) => evaluable.has(t) && (t !== AGENT_TASK_ID || conversationEngine === 'agent'),
+    );
+    const qualityCases = taskIds
+      .flatMap((taskId) => this.registry.get(taskId).cases)
+      .filter((evalCase) => !evalCase.safetyCritical).length;
+    const approved = () =>
+      meetsPublicationRule(
+        evaluations.flatMap((evaluation) => evaluation.results),
+        qualityCases,
+      );
     let spentBrl = 0;
     for (const taskId of taskIds) {
       if (spentBrl >= MAX_TEST_SPEND_BRL) break;
@@ -142,12 +160,9 @@ export class AgentProfilesService {
       });
       evaluations.push(summary);
       spentBrl += summary.costBrl;
-      if (!summary.passed) break;
+      if (!approved()) break;
     }
-    const passed =
-      evaluations.length > 0 &&
-      evaluations.length === taskIds.length &&
-      evaluations.every((e) => e.passed);
+    const passed = evaluations.length > 0 && evaluations.length === taskIds.length && approved();
     await this.db.runAsSystem((tx) =>
       tx
         .update(agentProfiles)
@@ -165,11 +180,18 @@ export class AgentProfilesService {
         casesPassed: e.casesPassed,
         casesTotal: e.casesTotal,
         costBrl: e.costBrl,
+        failures: failuresOf(e.results).map(({ caseId }) => this.failureView(e.taskId, caseId)),
       })),
     };
   }
 
+  private failureView(taskId: string, caseId: string) {
+    const evalCase = this.registry.get(taskId).cases.find(({ id }) => id === caseId);
+    return { title: evalCase?.title ?? caseId, safetyCritical: evalCase?.safetyCritical ?? true };
+  }
+
   async publish(id: string, staffId: string) {
+    const { conversationQuality } = await this.flags.current();
     const saved = await this.db.runAsSystem(async (tx) => {
       const [row] = await tx
         .select()
@@ -179,6 +201,12 @@ export class AgentProfilesService {
       if (!row) throw new NotFoundException('Versão da ficha não encontrada.');
       if (row.status !== 'TESTING') {
         throw new ConflictException('A ficha precisa passar nos testes antes de ser publicada.');
+      }
+      const contradictions = conversationQuality === 'v2' ? profileContradictions(row.content) : [];
+      if (contradictions.length > 0) {
+        throw new ConflictException(
+          `A ficha contradiz a conversa nova: ${contradictions.map((c) => `"${c.excerpt}"`).join('; ')}`,
+        );
       }
       await tx
         .update(agentProfiles)
@@ -190,13 +218,25 @@ export class AgentProfilesService {
         .where(eq(agentProfiles.id, id))
         .returning();
       if (!published) throw new Error('falha ao publicar a ficha');
+      const runs = await tx
+        .select({ taskId: evalRuns.taskId, results: evalRuns.results })
+        .from(evalRuns)
+        .where(inArray(evalRuns.id, row.evalRunIds));
+      const acceptedFailures = runs.flatMap(({ taskId, results }) =>
+        failuresOf(results).map(({ caseId }) => ({ taskId, caseId })),
+      );
       await this.audit.append(tx, {
         actorId: staffId,
         userId: staffId,
         action: 'agent_profile.publish',
         entityType: 'agent_profile',
         entityId: id,
-        changes: { agent: row.agent, version: row.version, evalRunIds: row.evalRunIds },
+        changes: {
+          agent: row.agent,
+          version: row.version,
+          evalRunIds: row.evalRunIds,
+          acceptedFailures,
+        },
       });
       return published;
     });

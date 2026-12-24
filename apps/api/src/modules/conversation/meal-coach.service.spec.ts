@@ -1,3 +1,4 @@
+import { DEFAULT_BEHAVIOR_FLAGS } from '@movivo/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgentTaskError } from '../../core/agents/agent-runner';
@@ -62,7 +63,13 @@ const estimated = (energyKcal: number, unmatchedItems = 0) => ({
 });
 
 function build(
-  over: { plan?: unknown; runs?: unknown[]; estimates?: unknown[]; day?: unknown } = {},
+  over: {
+    plan?: unknown;
+    runs?: unknown[];
+    estimates?: unknown[];
+    day?: unknown;
+    quality?: 'legacy' | 'v2';
+  } = {},
 ) {
   const foods = {
     activePlan: vi.fn().mockResolvedValue('plan' in over ? over.plan : PLAN),
@@ -89,6 +96,12 @@ function build(
     runner as never,
     state as never,
     methodology as never,
+    {
+      current: async () => ({
+        ...DEFAULT_BEHAVIOR_FLAGS,
+        conversationQuality: over.quality ?? 'legacy',
+      }),
+    } as never,
     logger as never,
   );
   return { service, foods, runner, logger };
@@ -107,6 +120,15 @@ const request = (over: Partial<MealCoachRequest> = {}): MealCoachRequest => ({
 });
 
 describe('MealCoachService · orientação de refeição', () => {
+  it('com a chave em v2, usa a variante sem teto de frases', async () => {
+    const { service, runner } = build({ quality: 'v2' });
+
+    await service.handle(request());
+
+    const task = (runner.run.mock.calls[0] as unknown as [{ instructions: string }])[0];
+    expect(task.instructions).not.toMatch(/3 a 5 frases/);
+  });
+
   it('sem plano ativo avisa que a sugestão depende do plano', async () => {
     const { service, runner } = build({ plan: null });
     expect(await service.handle(request())).toEqual({

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
+import { withConversationV2 } from '../../core/agents/text-output';
+import { spokenSafely } from '../planning/tasks/speech-safety';
 import { fold, outputLanguageViolations } from '../planning/tasks/common';
 import { loadMetricsViewSchema } from './analyst-tasks';
 import { toneViolations } from './tasks';
@@ -213,10 +215,11 @@ export const specialistTalkValidators: Validator<SpecialistTalkInput, Specialist
     ),
 ];
 
-export const specialistTalkTask = defineAgentTask<SpecialistTalkInput, SpecialistTalk>({
-  id: 'communication.specialist_daily',
-  role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Você conta o que o especialista viu hoje, com cuidado, sem alarme, e faz uma pergunta fácil.',
-  instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp a partir da leitura do especialista ("reading").
+export const specialistTalkTask = withConversationV2(
+  defineAgentTask<SpecialistTalkInput, SpecialistTalk>({
+    id: 'communication.specialist_daily',
+    role: 'Quem acompanha o aluno de perto pelo WhatsApp (a persona da MOVIVO). Você conta o que o especialista viu hoje, com cuidado, sem alarme, e faz uma pergunta fácil.',
+    instructions: `Escreva 1 a 2 mensagens curtas de WhatsApp a partir da leitura do especialista ("reading").
 
 Regras:
 1. Comece com cuidado, não com o dado. Traduza a leitura em linguagem simples, como alguém que repara nele ("vi que o sono andou curto esses dias…"). Nada de lista de números.
@@ -225,11 +228,13 @@ Regras:
 2c. Se "acknowledgeOnly" for verdadeiro, agradeça por ele ter contado, diga que anotou e que o treino segue como está, e deixe a porta aberta para ele pedir ajuste. Curto.
 3. Termine com a "question", com as suas palavras, se ela existir. Uma pergunta só.
 4. Use "memory" e "conversation" para não repetir o que já foi dito. Se "firstName" existir, use-o uma vez. Sem diagnóstico, sem remédio, sem culpa, sem promessa.`,
-  tier: 'STANDARD',
-  methodology: ['COMMUNICATION'],
-  state: ['identity', 'memory', 'conversation'],
-  input: specialistTalkInputSchema,
-  output: specialistTalkSchema,
-  validators: specialistTalkValidators,
-  maxCorrectionRounds: 2,
-});
+    tier: 'STANDARD',
+    methodology: ['COMMUNICATION'],
+    state: ['identity', 'memory', 'conversation'],
+    input: specialistTalkInputSchema,
+    output: specialistTalkSchema,
+    validators: specialistTalkValidators,
+    maxCorrectionRounds: 2,
+  }),
+  spokenSafely(),
+);

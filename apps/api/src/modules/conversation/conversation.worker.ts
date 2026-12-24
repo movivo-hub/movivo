@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
+
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { PinoLogger } from 'nestjs-pino';
 
+import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
 import { AttendanceService } from '../../core/database/attendance.service';
 import { HealthConsentService } from '../../core/database/health-consent.service';
 import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
@@ -17,15 +20,17 @@ import { UserJobLock } from '../whatsapp/user-job-lock';
 import type { AiResponseJob } from '../whatsapp/whatsapp-inbound.service';
 import { ConversationStore } from './conversation-store';
 import { isOnlyAcknowledgements, withoutAcknowledgements } from './inbound-acknowledgement';
-import { FALLBACK_MESSAGE } from './messages';
+import { chatReplySource, FALLBACK_MESSAGE } from './messages';
 import { PhotoConsentRevocationService } from './photo-consent-revocation.service';
 import { ConversationOrchestrator } from './orchestrator.service';
+import { TYPING_KEEP_ALIVE_MS, whileTyping } from './typing-keep-alive';
 
 const MAX_MESSAGE_CHARS = 4000;
 const ORPHAN_BATCH_RETRIGGER_MS = 5_000;
 
 interface BatchEntry {
   text: string;
+  ts?: number;
   messageId?: string;
   replyTo?: string;
 }
@@ -42,6 +47,7 @@ export class ConversationWorker implements OnModuleInit {
     private readonly orchestrator: ConversationOrchestrator,
     private readonly photoConsent: PhotoConsentRevocationService,
     private readonly outreach: OutreachService,
+    private readonly flags: BehaviorFlagsReader,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -98,7 +104,11 @@ export class ConversationWorker implements OnModuleInit {
       const kept = withoutAcknowledgements(texts);
       const message = kept.join(' ').slice(0, MAX_MESSAGE_CHARS);
 
-      await this.store.persistTurn({ userId, direction: 'INBOUND', content: message });
+      const inboundId = await this.store.persistTurn({
+        userId,
+        direction: 'INBOUND',
+        content: message,
+      });
 
       const privacyReply = await this.photoConsent.handle(userId, message);
       if (privacyReply) {
@@ -113,31 +123,56 @@ export class ConversationWorker implements OnModuleInit {
       }
 
       await this.scheduleMemoryCuration(userId);
-      await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-typing', {
-        userId,
-        type: 'TYPING',
-      } satisfies WhatsappOutboundJob);
+      await this.typing(userId);
 
-      const result = await this.orchestrator.handle({
-        userId,
-        text: message,
-        messageIds: entries.flatMap((e) => (e.messageId ? [e.messageId] : [])),
-        replyTo: entries.findLast((e) => e.replyTo)?.replyTo,
-        correlationId,
-      });
+      const handle = () =>
+        this.orchestrator.handle({
+          userId,
+          text: message,
+          messageIds: entries.flatMap((e) => (e.messageId ? [e.messageId] : [])),
+          replyTo: entries.findLast((e) => e.replyTo)?.replyTo,
+          correlationId,
+          receivedAt: Math.min(...entries.map((e) => e.ts ?? Date.now())),
+        });
+      const result =
+        (await this.flags.current()).conversationQuality === 'v2'
+          ? await whileTyping(handle, () => this.keepAlive(userId, token))
+          : await handle();
       if (result.reply) {
         await this.store.persistTurn({
           userId,
           direction: 'OUTBOUND',
           content: result.reply,
           validationPassed: true,
+          sourceType: result.source ?? chatReplySource(result.reply),
         });
         await this.deliver(userId, correlationId, result.reply);
       }
+      if (result.guarded && inboundId) await this.markGuarded(userId, inboundId);
       return { status: result.status };
     } finally {
       await this.lock.release(userId, token);
-      await this.requeueOrphanedBatch(userId, batchKey, correlationId);
+      await this.requeueOrphanedBatch(userId, batchKey);
+    }
+  }
+
+  private async keepAlive(userId: string, token: string): Promise<void> {
+    await Promise.all([this.lock.extend(userId, token), this.typing(userId, TYPING_KEEP_ALIVE_MS)]);
+  }
+
+  private async typing(userId: string, typingMs?: number): Promise<void> {
+    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-typing', {
+      userId,
+      type: 'TYPING',
+      ...(typingMs ? { typingMs } : {}),
+    } satisfies WhatsappOutboundJob);
+  }
+
+  private async markGuarded(userId: string, turnId: string): Promise<void> {
+    try {
+      await this.store.markGuarded(userId, turnId);
+    } catch (err: unknown) {
+      this.logger.warn({ userId, err, event: 'guarded_turn_not_marked' }, 'turno não marcado');
     }
   }
 
@@ -185,7 +220,14 @@ export class ConversationWorker implements OnModuleInit {
       try {
         const parsed = JSON.parse(raw) as BatchEntry;
         return parsed.text
-          ? [{ text: parsed.text, messageId: parsed.messageId, replyTo: parsed.replyTo }]
+          ? [
+              {
+                text: parsed.text,
+                ts: parsed.ts,
+                messageId: parsed.messageId,
+                replyTo: parsed.replyTo,
+              },
+            ]
           : [];
       } catch {
         return [];
@@ -193,14 +235,15 @@ export class ConversationWorker implements OnModuleInit {
     });
   }
 
-  private async requeueOrphanedBatch(
-    userId: string,
-    batchKey: string,
-    correlationId: string,
-  ): Promise<void> {
+  private async requeueOrphanedBatch(userId: string, batchKey: string): Promise<void> {
     try {
       if ((await this.redis.llen(batchKey)) === 0) return;
-      const followUp: AiResponseJob = { userId, batchKey, correlationId, enqueuedAt: Date.now() };
+      const followUp: AiResponseJob = {
+        userId,
+        batchKey,
+        correlationId: randomUUID(),
+        enqueuedAt: Date.now(),
+      };
       await this.queues.enqueue(QUEUE.aiResponse, 'agent-response', followUp, {
         delay: ORPHAN_BATCH_RETRIGGER_MS,
       });
@@ -223,6 +266,7 @@ export class ConversationWorker implements OnModuleInit {
       type: 'CONVERSATION_MESSAGE',
       text: FALLBACK_MESSAGE,
       dedupeId: `dlq_${correlationId}`,
+      sourceType: chatReplySource(FALLBACK_MESSAGE),
     };
     await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-message', fallback, {
       jobId: `agent-message_dlq_${correlationId}`,

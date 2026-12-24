@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import type { GatewayRequest, GatewayResult, TierRoute } from '../ai/ai.types';
-import { REASONING_LIMITS } from '../ai/reasoning';
+import { CHAT_REASONING_LIMITS, chatReasoning, REASONING_LIMITS } from '../ai/reasoning';
 import type { ModelGateway } from '../ai/model-gateway';
 import type { TenantDatabase } from '../database/tenant-database.service';
 import type { AgentContextSources } from './agent-context';
 import { PublishedAgentProfiles } from './agent-profile.reader';
-import { AgentRunner, AgentTaskError, extractJson, violationRule } from './agent-runner';
+import { AgentRunner, AgentTaskError, violationRule } from './agent-runner';
+import { extractJson } from './task-output';
 import { advisoryValidator, asAdvisory, defineAgentTask, isBlocking } from './agent-task';
+import { CONSTITUTION, CONSTITUTION_V2 } from './constitution';
 
 const task = defineAgentTask({
   id: 'teste.sessoes',
@@ -56,6 +58,49 @@ function gatewayReplying(...texts: string[]) {
 }
 
 describe('AgentRunner', () => {
+  it('manda o agora do aluno junto dos dados quando o estado traz o relógio', async () => {
+    const { gateway, requests } = gatewayReplying('{"sessoes":3,"motivo":"3 dias livres"}');
+    const now = {
+      data: '2026-12-17',
+      diaDaSemana: 'quinta-feira',
+      hora: '22:00',
+      fuso: 'America/Sao_Paulo',
+    };
+    const withClock: AgentContextSources = {
+      ...sources,
+      state: async () => ({ slices: {}, version: 7, now }),
+    };
+    await new AgentRunner(gateway).run(
+      task,
+      { diasDisponiveis: 3 },
+      { userId: null, sources: withClock },
+    );
+    const content = String(requests[0]?.messages[0]?.content);
+    expect(content).toContain(`"agora":${JSON.stringify(now)}`);
+  });
+
+  it('tira a identidade do aluno dos dados antes de enviar, sem mexer em lesão e data', async () => {
+    const { gateway, requests } = gatewayReplying('{"sessoes":3,"motivo":"3 dias livres"}');
+    const withIdentity: AgentContextSources = {
+      ...sources,
+      state: async () => ({
+        slices: {
+          availability: { nota: 'Sou a Ana Paula Leite. Lesão no joelho direito em 2023-05-10.' },
+        },
+        version: 7,
+        identity: { fullName: 'Ana Paula Leite', email: null, phoneNumber: null },
+      }),
+    };
+    await new AgentRunner(gateway).run(
+      task,
+      { diasDisponiveis: 3 },
+      { userId: null, sources: withIdentity },
+    );
+    const content = String(requests[0]?.messages[0]?.content);
+    expect(content).toContain('Sou a Ana. Lesão no joelho direito em 2023-05-10.');
+    expect(content).not.toContain('Leite');
+  });
+
   it('devolve a saída válida na primeira rodada, com versões de estado e metodologia', async () => {
     const { gateway, requests } = gatewayReplying('{"sessoes":3,"motivo":"3 dias livres"}');
     const result = await new AgentRunner(gateway).run(
@@ -317,6 +362,7 @@ describe('AgentRunner', () => {
     expect(result.correctionRounds).toBe(1);
     expect(result.modelRunIds).toEqual(['run-1', 'run-2']);
     expect(requests[1]?.messages.at(-1)?.content).toContain('mais sessões que dias disponíveis');
+    expect(requests.map((request) => request.correction)).toEqual([undefined, true]);
   });
 
   it('desvio da metodologia não reprova: a saída sai na primeira rodada com os desvios anotados', async () => {
@@ -432,7 +478,67 @@ describe('AgentRunner', () => {
     expect(requests[0]?.routeOverride).toBeUndefined();
     expect(requests[0]?.routeOverrides).toHaveLength(2);
     expect(requests[0]?.routeOverrides?.[0]).toMatchObject({ vendor: 'DEEPSEEK', ...expected });
+    expect(requests[1]?.routeOverrides?.[0]).toMatchObject({ vendor: 'DEEPSEEK', ...expected });
     expect(requests[3]?.routeOverride).toMatchObject({ vendor: 'OPENAI', ...expected });
+  });
+
+  it('no chat, a correção pensa pouco em qualquer fornecedor', async () => {
+    const chat = defineAgentTask({
+      ...task,
+      id: 'teste.correcao',
+      maxCorrectionRounds: 1,
+      ...chatReasoning('medium'),
+    });
+    const { gateway, requests, routesFor } = gatewayReplying(
+      '{"sessoes":9,"motivo":"a"}',
+      '{"sessoes":8,"motivo":"b"}',
+      '{"sessoes":7,"motivo":"c"}',
+      '{"sessoes":3,"motivo":"3 dias livres"}',
+    );
+    const route = (vendor: TierRoute['vendor'], model: string): TierRoute => ({
+      vendor,
+      model,
+      maxOutputTokens: 1_000,
+      timeoutMs: 1_000,
+      temperature: 0.4,
+      vision: false,
+    });
+    routesFor.mockResolvedValue([
+      route('DEEPSEEK', 'deepseek-v4-pro'),
+      route('ANTHROPIC', 'claude-sonnet-5-5'),
+    ]);
+    await new AgentRunner(gateway).run(chat, { diasDisponiveis: 3 }, { userId: null, sources });
+    const efforts = requests.map(
+      (request) => (request.routeOverrides?.[0] ?? request.routeOverride)?.reasoningEffort,
+    );
+    expect(efforts).toEqual(['medium', 'low', 'medium', 'low']);
+  });
+
+  it('com raciocínio de chat, a rota usa o teto e o tempo limite do chat', async () => {
+    const chat = defineAgentTask({ ...task, id: 'teste.chat', ...chatReasoning('low') });
+    const { gateway, requests, routesFor } = gatewayReplying('{"sessoes":3,"motivo":"ok"}');
+    routesFor.mockResolvedValue([
+      {
+        vendor: 'DEEPSEEK',
+        model: 'deepseek-v4-pro',
+        maxOutputTokens: 1_000,
+        timeoutMs: 1_000,
+        temperature: 0.4,
+        vision: false,
+      },
+    ]);
+    await new AgentRunner(gateway).run(
+      chat,
+      { diasDisponiveis: 3 },
+      { userId: null, sources, routeReason: 'simples:low' },
+    );
+    expect(requests[0]?.routeReason).toBe('simples:low');
+    expect(requests[0]?.routeOverrides?.[0]).toMatchObject({
+      reasoningEffort: 'low',
+      maxOutputTokens: CHAT_REASONING_LIMITS.maxOutputTokens,
+      timeoutMs: CHAT_REASONING_LIMITS.timeoutMs,
+    });
+    expect(chat.promptVersion).not.toBe(task.promptVersion);
   });
 
   it('sem severidade, a violação bloqueia', () => {
@@ -444,6 +550,23 @@ describe('AgentRunner', () => {
   it('a versão do prompt muda quando a instrução muda', () => {
     const other = defineAgentTask({ ...task, instructions: `${task.instructions} Seja breve.` });
     expect(other.promptVersion).not.toBe(task.promptVersion);
+  });
+
+  it('a constituição da tarefa substitui a padrão e entra na versão do prompt', async () => {
+    const own = defineAgentTask({ ...task, constitution: CONSTITUTION_V2 });
+    const { gateway, requests } = gatewayReplying('{"sessoes":3,"motivo":"3 dias livres"}');
+
+    await new AgentRunner(gateway).run(own, { diasDisponiveis: 3 }, { userId: null, sources });
+
+    expect(own.promptVersion).not.toBe(task.promptVersion);
+    expect(requests[0]?.system.startsWith(CONSTITUTION_V2)).toBe(true);
+    const plain = gatewayReplying('{"sessoes":3,"motivo":"3 dias livres"}');
+    await new AgentRunner(plain.gateway).run(
+      task,
+      { diasDisponiveis: 3 },
+      { userId: null, sources },
+    );
+    expect(plain.requests[0]?.system.startsWith(CONSTITUTION)).toBe(true);
   });
 
   it('a ficha do agente entra antes do papel e marca a versão do prompt', async () => {
