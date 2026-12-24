@@ -18,6 +18,12 @@ export function dailyLinkMessage(
   link: string,
   greeting: string,
 ): string {
+  if (titles.length === 0) {
+    return [
+      `${greeting}, ${bold(firstName)}! Hoje não tem treino no seu plano.`,
+      `Abra aqui para contar como você está, registrar suas refeições e ver sua evolução: ${link}`,
+    ].join(WHATSAPP_BUBBLE_SEPARATOR);
+  }
   return [
     `${greeting}, ${bold(firstName)}! Hoje no seu plano: ${bold(listTitles(titles))}.`,
     `Abra aqui para ver o treino e registrar quando terminar: ${link}`,

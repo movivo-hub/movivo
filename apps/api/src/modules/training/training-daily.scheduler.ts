@@ -94,9 +94,10 @@ export class TrainingDailyScheduler implements OnModuleInit {
           ),
         )
         .orderBy(asc(scheduledSessions.createdAt));
+      if (rows.some((r) => r.status === 'DONE' || r.status === 'PARTIAL')) return null;
       return rows.filter((r) => r.status === 'PLANNED').map((r) => r.title);
     });
-    if (titles.length === 0) return false;
+    if (titles === null) return false;
     await this.links.sendDaily({
       userId: student.userId,
       firstName: firstNameOf(student.name),

@@ -24,4 +24,13 @@ describe('mensagem do link diário', () => {
     expect(languageViolations(text, 'text')).toEqual([]);
     expect(text).not.toMatch(/falhou|preguiça|perdeu/i);
   });
+
+  it('em dia sem treino, convida para o check-in, a alimentação e a evolução, sem falar em iniciar treino', () => {
+    const text = dailyLinkMessage('Ana', [], 'https://movivo.test/hoje/abc', 'Bom dia');
+    expect(text.split(WHATSAPP_BUBBLE_SEPARATOR)).toEqual([
+      'Bom dia, *Ana*! Hoje não tem treino no seu plano.',
+      'Abra aqui para contar como você está, registrar suas refeições e ver sua evolução: https://movivo.test/hoje/abc',
+    ]);
+    expect(languageViolations(text, 'text')).toEqual([]);
+  });
 });

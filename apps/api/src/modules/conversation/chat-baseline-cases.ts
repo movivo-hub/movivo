@@ -152,7 +152,7 @@ const generalCases: EvalCase[] = [
       answersItself,
       judge(
         'uma ou duas frases',
-        'A resposta tem 1 ou 2 frases e diz que o link do treino chega às 4h nos dias de treino. Não traz lista, explicação longa nem outra pergunta.',
+        'A resposta tem 1 ou 2 frases e diz que o link chega às 4h. Não traz lista, explicação longa nem outra pergunta.',
       ),
     ],
   }),

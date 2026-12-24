@@ -60,7 +60,7 @@ export const CRON_SCRIPTS: readonly CronScript[] = [
     kind: 'CRON',
     name: 'Link do dia (check-in e treino)',
     description:
-      'Envia por WhatsApp o link do dia a cada aluno com plano ativo: a página abre o check-in diário em etapas, o cartão do treino e o registro. Também marca como perdidas as sessões que ficaram para trás. A varredura roda a cada minuto e dispara às 04:00 do fuso de cada aluno.',
+      'Envia por WhatsApp o link do dia a cada aluno com plano ativo: a página abre o check-in diário em etapas e, quando há treino, o cartão do treino e o registro. Sai todo dia, inclusive nos dias sem treino, a partir do dia em que o aluno começa. Também marca como perdidas as sessões que ficaram para trás. A varredura roda a cada minuto e dispara às 04:00 do fuso de cada aluno.',
     queue: QUEUE.trainingDaily,
     schedulerId: 'daily-training-scan',
     cron: '* * * * * (UTC)',
