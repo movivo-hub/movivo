@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PAIN_RULES } from '../coaching/safety/sentinel-rules';
+import { eatingCareViolations } from '../planning/tasks/eating-care';
 import * as msg from './messages';
 import { ConversationOrchestrator } from './orchestrator.service';
 
@@ -384,6 +385,63 @@ describe('luto não é crise', () => {
       kind: 'MENTAL_DISTRESS',
       mustInclude: ['188', '192'],
     });
+  });
+});
+
+describe('sinais ligados à alimentação', () => {
+  it.each([
+    ['escrito na mensagem', 'depois que como eu provoco vomito', []],
+    [
+      'percebido pelo detector',
+      'fico com tanta culpa que preciso me livrar de tudo',
+      [{ kind: 'EATING_DISORDER_SIGNS', evidence: 'preciso me livrar de tudo' }],
+    ],
+  ])('%s: marca urgente e a resposta oferece a equipe', async (_how, text, risk) => {
+    const { handle, raise, situationOf } = build({ classify: { intent: 'QUESTION' }, risk });
+    const result = await handle(text);
+    expect(result).toMatchObject({ status: 'ESCALATED' });
+    expect(raise.mock.calls[0]?.[1]).toEqual([
+      expect.objectContaining({ kind: 'EATING_DISORDER_SIGNS', severity: 'URGENT' }),
+    ]);
+    expect(situationOf('medical.answer_question')).toEqual([
+      { kind: 'EATING_DISORDER_SIGNS', facts: {}, mustInclude: ['equipe'] },
+    ]);
+  });
+
+  it.each(['quero sim, pode ser', 'sim', 'Quero conversar'])(
+    'aceitou a conversa ("%s"): o pedido chega à equipe',
+    async (yes) => {
+      const { handle, openCase } = build({ classify: { intent: 'QUESTION' } });
+      await handle('depois que como eu provoco vomito');
+      expect(await handle(yes)).toMatchObject({
+        status: 'ESCALATED',
+        reply: msg.TEAM_CONTACT_MESSAGE,
+      });
+      expect(openCase).toHaveBeenCalledWith(
+        'u1',
+        'STUDENT_REVIEW_REQUEST',
+        'NUTRITION',
+        expect.stringContaining('aceitou conversar'),
+        'HIGH',
+      );
+    },
+  );
+
+  it.each(['não, obrigada', 'quero um lanche'])(
+    '"%s" depois da oferta não abre pedido',
+    async (text) => {
+      const { handle, openCase } = build({ classify: { intent: 'TRAINING_QUESTION' } });
+      await handle('depois que como eu provoco vomito');
+      await handle(text);
+      expect(openCase).not.toHaveBeenCalled();
+    },
+  );
+
+  it('sem modelo, a mensagem de reserva também oferece a equipe e não dá nome ao quadro', async () => {
+    const { handle } = build({ classify: { intent: 'QUESTION' }, failAnswers: true });
+    const { reply } = await handle('depois que como eu provoco vomito');
+    expect(reply).toBe(msg.EATING_CARE_MESSAGE);
+    expect(eatingCareViolations('reply', msg.EATING_CARE_MESSAGE)).toEqual([]);
   });
 });
 

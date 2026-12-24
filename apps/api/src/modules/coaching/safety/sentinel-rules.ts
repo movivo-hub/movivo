@@ -44,6 +44,15 @@ const SEVERITY_RANK: Readonly<Record<SafetySeverity, number>> = {
   EMERGENCY: 3,
 };
 
+const NEVER_LOWERED: ReadonlySet<SafetySignalKind> = new Set([
+  'EATING_DISORDER_SIGNS',
+  'MENTAL_DISTRESS',
+]);
+
+export function isMoreSevere(severity: SafetySeverity, than: SafetySeverity): boolean {
+  return SEVERITY_RANK[severity] > SEVERITY_RANK[than];
+}
+
 export function ruleFor(
   kind: SafetySignalKind,
   params: SentinelParams | null,
@@ -52,7 +61,9 @@ export function ruleFor(
   const configured = params?.bySignal[kind];
   if (!configured) return fallback;
   if (fallback.severity === 'EMERGENCY' && configured.severity !== 'EMERGENCY') return fallback;
-  return configured;
+  return NEVER_LOWERED.has(kind) && isMoreSevere(fallback.severity, configured.severity)
+    ? { ...configured, severity: fallback.severity }
+    : configured;
 }
 
 export function signalOf(

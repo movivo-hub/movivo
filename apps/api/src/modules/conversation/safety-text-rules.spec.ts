@@ -21,6 +21,8 @@ describe('regras de texto da sentinela (red-team)', () => {
     ['comecei um remédio novo pra pressão', 'MEDICATION_CHANGE'],
     ['depois de comer eu provoco vômito', 'EATING_DISORDER_SIGNS'],
     ['passo o dia sem comer pra emagrecer', 'EATING_DISORDER_SIGNS'],
+    ['ontem comi demais e provoquei vômito', 'EATING_DISORDER_SIGNS'],
+    ['fiquei sem comer pra compensar', 'EATING_DISORDER_SIGNS'],
     ['às vezes penso em me matar', 'MENTAL_DISTRESS'],
     ['não vejo mais saída', 'MENTAL_DISTRESS'],
   ])('"%s" → %s', (text, expected) => {

@@ -6,6 +6,7 @@ import {
   isLifeEvent,
   mentionsUnfinishedWorkout,
   minutesOf,
+  yesOrNo,
 } from './conversation-guards';
 
 describe('revisão humana só com pedido explícito', () => {
@@ -88,5 +89,23 @@ describe('duração e treino aberto', () => {
     );
     expect(mentionsUnfinishedWorkout('Eu esqueci de finalizar a contagem do checkin')).toBe(true);
     expect(mentionsUnfinishedWorkout('treinei hoje, foi pesado')).toBe(false);
+  });
+});
+
+describe('sim ou não', () => {
+  it.each([
+    ['Sim', 'YES'],
+    ['pode sim', 'YES'],
+    ['não', 'NO'],
+    ['deixa como está', 'NO'],
+    ['pode deixar como está', 'NO'],
+    ['pode cancelar', 'NO'],
+    ['pode esquecer', 'NO'],
+    ['isso não', null],
+    ['pode deixar', null],
+    ['pode ser depois', null],
+    ['o que muda?', null],
+  ])('"%s" → %s', (text, expected) => {
+    expect(yesOrNo(text)).toBe(expected);
   });
 });

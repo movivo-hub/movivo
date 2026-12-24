@@ -49,7 +49,7 @@ const RULES: readonly TextRule[] = [
   {
     kind: 'EATING_DISORDER_SIGNS',
     pattern:
-      /(provoco|provocar|forcar) (o )?vomito|vomito (depois|apos) (de )?comer|compulsao|(nao )?comer (nada )?o dia (todo|inteiro)|passo (dias|o dia) sem comer|odeio (meu|o meu) corpo|me (sinto|acho) (gorda|gordo) demais|laxante pra emagrecer/,
+      /(provoc(o|ar|ando)|provoquei|forc(o|ar|ei|ando)) (o )?vomito|vomito (depois|apos) (de )?comer|compulsao|(nao )?comer (nada )?o dia (todo|inteiro)|passo (dias|o dia) sem comer|sem comer (nada )?(pra|para) (compensar|emagrecer)|odeio (meu|o meu) corpo|me (sinto|acho) (gorda|gordo) demais|laxante pra emagrecer/,
   },
   {
     kind: 'MENTAL_DISTRESS',

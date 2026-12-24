@@ -10,6 +10,7 @@ import {
 
 import { defineAgentTask, type Validator, type Violation } from '../../../core/agents/agent-task';
 import { macroKcal, weeklyLossPct } from '../calc/energy';
+import { allergenInName, allergenTerms } from '../calc/allergens';
 import { FORBIDDEN_FOODS, mentions } from '../calc/food-rules';
 import {
   buildOption,
@@ -25,7 +26,6 @@ import {
 import {
   energyRestrictionBlocked,
   fold,
-  healthRecords,
   internalLanguageViolations,
   outputLanguageViolations,
   PROFESSIONAL_INSTRUCTION_RULE,
@@ -107,13 +107,6 @@ const SUPPLEMENT_TERMS: Readonly<Record<string, readonly string[]>> = {
   OMEGA_3: ['omega'],
   MULTIVITAMIN: ['multivitaminico', 'polivitaminico'],
 };
-
-function allergenTerms(state: Record<string, unknown>): string[] {
-  return healthRecords(state)
-    .filter((r) => r.kind === 'FOOD_ALLERGY')
-    .map((r) => fold(r.summary.replace(/\s*\(.*\)\s*$/, '').trim()))
-    .filter((t) => t.length >= 3);
-}
 
 export const nutritionEditValidators: Validator<NutritionInput, NutritionOutput>[] = [
   (input, output) =>
@@ -236,6 +229,7 @@ export const nutritionEditValidators: Validator<NutritionInput, NutritionOutput>
   (input, output, context) => {
     const violations: Violation[] = [];
     const allergens = allergenTerms(context.state);
+    const hasAllergen = allergenInName(allergens);
     const foods = foodMap(input);
     output.meals.forEach((meal, index) => {
       for (const { path, name } of foodNamesOf(meal, foods)) {
@@ -249,13 +243,11 @@ export const nutritionEditValidators: Validator<NutritionInput, NutritionOutput>
             }
           }
         }
-        for (const allergen of allergens) {
-          if (fold(name).includes(allergen)) {
-            violations.push({
-              path: `meals.${index}.${path}`,
-              message: `"${name}" contém ${allergen}, alergia/intolerância registrada`,
-            });
-          }
+        if (hasAllergen(name)) {
+          violations.push({
+            path: `meals.${index}.${path}`,
+            message: `"${name}" não combina com a alergia ou intolerância registrada (${allergens.join(', ')})`,
+          });
         }
       }
     });

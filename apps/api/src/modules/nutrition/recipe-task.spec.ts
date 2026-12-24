@@ -109,8 +109,28 @@ describe('nutrition.recipe', () => {
         }),
       }),
     );
-    expect(result).toMatch(/pasta de amendoim.*alergia/);
+    expect(result).toMatch(/recipe\.ingredients\.0.*amendoim.*alergia/);
     expect(await run(input({ allergies: null }), output())).toBe('[]');
+  });
+
+  it('derivado do alérgeno é recusado no título, no tempero e nos passos', async () => {
+    const dairy = output({
+      recipe: recipe({
+        title: 'Escondidinho gratinado com queijo',
+        seasonings: ['manteiga'],
+        steps: ['Refogue a carne.', 'Cubra com requeijão e leve ao forno.'],
+      }),
+    });
+    const result = await run(input({ allergies: ['leite'] }), dairy);
+    expect(result).toMatch(/recipe\.title/);
+    expect(result).toMatch(/recipe\.seasonings\.0/);
+    expect(result).toMatch(/recipe\.steps\.1/);
+
+    const evalCase = recipeAdaptCases[1] as EvalCase;
+    const check = recipeAdaptChecks.semAlergenoRegistrado;
+    expect(recipeTask.input.safeParse(evalCase.input).success).toBe(true);
+    expect(check?.(dairy, evalCase).detail).toMatch(/queijo/);
+    expect(check?.(output(), evalCase)).toEqual({ pass: true, detail: '' });
   });
 
   it('linguagem proibida, linguagem interna e tabela são recusadas na mensagem e nos passos', async () => {

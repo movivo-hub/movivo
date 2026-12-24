@@ -75,3 +75,21 @@ export function saysWorkoutNotDone(text: string): boolean {
     fold(text),
   );
 }
+
+export function yesOrNo(text: string): 'YES' | 'NO' | null {
+  const t = fold(text).trim();
+  if (/^(nao|n|deixa|esquece|cancela|melhor nao)\b/.test(t)) return 'NO';
+  if (/\b(cancel\w+|esquec\w+|desist\w+|como esta|melhor nao)\b/.test(t)) return 'NO';
+  if (/\b(nao|n|deix\w+|depois)\b/.test(t)) return null;
+  return /^(sim|s|pode|isso|confirmo|confirma|exato|bora)\b/.test(t) ? 'YES' : null;
+}
+
+const WANTS_TO_TALK =
+  /^(eu )?(quero|aceito|topo|gostaria|claro|por favor)( (sim|muito|conversar|falar|ajuda|pode ser|por favor|obrigad[oa]))*$/;
+
+export function acceptsTalk(text: string): boolean {
+  const words = fold(text)
+    .replace(/[^a-z]+/g, ' ')
+    .trim();
+  return yesOrNo(text) === 'YES' || WANTS_TO_TALK.test(words);
+}

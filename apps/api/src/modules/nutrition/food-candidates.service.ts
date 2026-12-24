@@ -4,6 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { foodItems } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
+import { allergenTerms } from '../planning/calc/allergens';
 import {
   cleanFoodName,
   selectFoodCandidates,
@@ -60,16 +61,14 @@ export class FoodCandidatesService {
 
   async preferencesOf(userId: string): Promise<StudentFoodPreferences> {
     const read = await this.state.read(userId, ['safety', 'preferences']);
-    const records = healthRecords(read.slices as Record<string, unknown>);
+    const slices = read.slices as Record<string, unknown>;
+    const records = healthRecords(slices);
     const notes = records.filter((r) => r.kind === 'NOTES').map((r) => r.summary);
     const find = (pattern: RegExp) =>
       notes.map((note) => pattern.exec(note)?.[1]?.trim()).find((value) => Boolean(value)) ?? null;
     const declared = declaredFoodPreferences(read.slices.preferences);
     return {
-      allergenTerms: records
-        .filter((r) => r.kind === 'FOOD_ALLERGY')
-        .map((r) => fold(r.summary.replace(/\s*\(.*\)\s*$/, '').trim()))
-        .filter((term) => term.length >= 3),
+      allergenTerms: allergenTerms(slices),
       ...mergeFoodPreferences({ liked: find(LIKED), disliked: find(DISLIKED) }, declared),
     };
   }

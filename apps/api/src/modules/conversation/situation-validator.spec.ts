@@ -4,13 +4,17 @@ import { specialistAnswerTasks } from './tasks';
 
 const context = { state: {}, methodology: {} } as never;
 type Found = { message: string };
-const violationsOf = (reply: string, mustInclude: string[]): Found[] =>
+const violationsOf = (
+  reply: string,
+  mustInclude: string[],
+  kind: 'ALLERGIC_REACTION' | 'EATING_DISORDER_SIGNS' = 'ALLERGIC_REACTION',
+): Found[] =>
   specialistAnswerTasks.HEALTH.validators.flatMap((validate) => {
     const result = validate(
       {
         message: 'garganta coçando depois do camarão',
         topic: 'HEALTH',
-        situation: { kind: 'ALLERGIC_REACTION', facts: {}, mustInclude },
+        situation: { kind, facts: {}, mustInclude },
       },
       { reply, needsProfessional: false },
       context,
@@ -33,5 +37,15 @@ describe('conferência do essencial nas situações', () => {
         '192',
       ]).some((v) => v.message.includes('"192"')),
     ).toBe(false);
+  });
+
+  it('relato delicado sobre alimentação: sem oferecer a equipe é reprovado, oferecendo passa', () => {
+    const check = (reply: string) => violationsOf(reply, ['equipe'], 'EATING_DISORDER_SIGNS');
+    expect(check('A equipe já foi avisada. Descanse hoje.')).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('ofereça claramente') }),
+    ]);
+    expect(
+      check('Obrigada por me contar. Uma pessoa da equipe pode conversar com você por aqui.'),
+    ).toEqual([]);
   });
 });
