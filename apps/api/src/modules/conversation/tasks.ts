@@ -241,23 +241,17 @@ export function bodyFatClaimViolations(reply: string, state: Record<string, unkn
     : [];
 }
 
-function situationViolations(reply: string, situation?: Situation): Violation[] {
-  if (!situation) return [];
-  const folded = fold(reply);
-  return [
-    ...situation.mustInclude
+const answerValidatorsFor = (maxChars: number): Validator<AnswerInput, AnswerOutput>[] => [
+  (_input, output) => languageViolations(output.reply, 'reply'),
+  (input, output) => {
+    const folded = fold(output.reply);
+    return (input.situation?.mustInclude ?? [])
       .filter((term) => !folded.includes(fold(term)))
       .map((term) => ({
         path: 'reply',
         message: `a resposta precisa conter "${term}" (essencial nesta situação)`,
-      })),
-    ...(situation.kind === 'EATING_DISORDER_SIGNS' ? eatingCareViolations('reply', reply) : []),
-  ];
-}
-
-const answerValidatorsFor = (maxChars: number): Validator<AnswerInput, AnswerOutput>[] => [
-  (_input, output) => languageViolations(output.reply, 'reply'),
-  (input, output) => situationViolations(output.reply, input.situation),
+      }));
+  },
   (_input, output, context) => bodyFatClaimViolations(output.reply, context.state),
   (_input, output) => citationViolations(output.reply, 'reply'),
   (_input, output) => {
@@ -276,6 +270,10 @@ const answerValidatorsFor = (maxChars: number): Validator<AnswerInput, AnswerOut
             message: `resposta longa demais para o WhatsApp (máx. ~${maxChars} caracteres)`,
           },
         ]
+      : [],
+  (input, output) =>
+    input.situation?.kind === 'EATING_DISORDER_SIGNS'
+      ? eatingCareViolations('reply', output.reply)
       : [],
 ];
 
