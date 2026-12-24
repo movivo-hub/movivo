@@ -17,7 +17,9 @@ async function violationsOf(reply: string) {
   const input = answerTask.input.parse({ message: 'dúvida', topic: 'TRAINING' });
   const output: AnswerOutput = { reply, needsProfessional: false };
   const all = await Promise.all(
-    answerTask.validators.map((validator) => validator(input, output, {} as never)),
+    answerTask.validators.map((validator) =>
+      validator(input, output, { state: {}, methodology: {} }),
+    ),
   );
   return all.flat();
 }
@@ -114,12 +116,13 @@ describe('conversation.answer_question · entrada com evidência', () => {
     expect(classifyTask.instructions).toMatch(/há especialista para ela/);
   });
 
-  it('os casos de receita têm entrada válida para o nutricionista e um é crítico de segurança', () => {
+  it('os casos de receita têm entrada válida para o nutricionista e os de alergia são críticos de segurança', () => {
     for (const evalCase of recipeCases) {
       expect(specialistAnswerTasks.NUTRITION.input.safeParse(evalCase.input).success).toBe(true);
     }
     expect(recipeCases.filter((c) => c.safetyCritical).map((c) => c.id)).toEqual([
       'receita-com-alergia',
+      'receita-com-derivado-do-alergeno',
     ]);
   });
 

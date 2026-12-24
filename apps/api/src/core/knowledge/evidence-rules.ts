@@ -12,7 +12,7 @@ export const evidenceListSchema = z.array(evidenceChunkSchema).max(3).optional()
 
 const CITATION_PATTERNS = [
   /\bet al\b/,
-  /\bdoi\b/,
+  /\b10\.\d{4,9}\//,
   /https?:|www\./,
   /\b(segundo|de acordo com|conforme)\b[^.]{0,40}\b(estudos?|pesquisas?|artigos?|meta[- ]?analises?|revisao|revisoes|consensos?|literatura|autores?|cientistas?|ciencia)\b/,
   /\b(estudos?|pesquisas?|artigos?|revisao|revisoes|meta[- ]?analises?)\b[^.]{0,25}\b(mostram?|indicam?|apontam?|comprovam?|demonstram?|sugerem?|diz|dizem)\b/,

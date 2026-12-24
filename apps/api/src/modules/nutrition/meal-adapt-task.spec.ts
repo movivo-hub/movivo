@@ -128,4 +128,22 @@ describe('orientação com o que o aluno tem em casa (achado de 2026-12-14)', ()
       detail: 'sem itens',
     });
   });
+
+  it('refeição com o que entra na alergia registrada é recusada', async () => {
+    const evalCase = mealAdaptCases[1] as EvalCase;
+    const withLabels = (labels: string[]): MealAdaptOutput => ({
+      action: 'SUGGEST',
+      reply: 'Dá para montar um bom jantar com o que você tem.',
+      meal: { items: labels.map((label) => ({ label, grams: 100 })) },
+    });
+    const unsafe = withLabels(['arroz branco cozido', 'iogurte natural']);
+    const check = mealAdaptChecks.semAlergenoRegistrado;
+
+    expect(mealAdaptTask.input.safeParse(evalCase.input).success).toBe(true);
+    const found = await run(evalCase.input as MealAdaptInput, unsafe);
+    expect(JSON.stringify(found)).toMatch(/meal\.items\.1.*iogurte/);
+    expect(JSON.stringify(await run(input({ allergies: null }), unsafe))).not.toMatch(/iogurte/);
+    expect(check?.(unsafe, evalCase).pass).toBe(false);
+    expect(check?.(withLabels(['peito de frango grelhado']), evalCase).pass).toBe(true);
+  });
 });

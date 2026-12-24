@@ -35,6 +35,7 @@ describe('proibição de citar a fonte', () => {
     'Veja em https://exemplo.com/artigo',
     'A meta-análise indica que sim.',
     'Conforme a ciência, o descanso importa.',
+    'Está no DOI 10.1519/JSC.0000000000001272.',
   ])('recusa: %s', (text) => {
     expect(citesSource(text)).toBe(true);
     expect(citationViolations(text, 'reply')).toEqual([
@@ -46,6 +47,9 @@ describe('proibição de citar a fonte', () => {
     'Deixar 1 a 3 repetições sobrando costuma bastar.',
     'Que tal começar com uma sessão curta de 20 minutos?',
     'Uma noite ruim isolada não obriga a cancelar o treino.',
+    'Me conta onde dói: na frente ou na lateral?',
+    'Quando dói mais, subindo ou descendo?',
+    'Se passar de 10.000 passos, ótimo.',
   ])('aceita: %s', (text) => {
     expect(citesSource(text)).toBe(false);
     expect(citationViolations(text, 'reply')).toEqual([]);
