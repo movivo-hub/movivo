@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ValidationContext } from '../../core/agents/agent-task';
-import {
-  dayReviewValidators,
-  loggingGapMessageValidators,
-  loggingGapPlanValidators,
-  type DayReviewInput,
-  type LoggingGapInput,
-} from './meal-routine-tasks';
+import { dayReviewValidators, type DayReviewInput } from './meal-routine-tasks';
 
 const ctx: ValidationContext = { state: {}, methodology: {} };
 const run = async <I, O>(
@@ -45,65 +39,5 @@ describe('leitura do dia', () => {
       pattern: 'OVER_TARGET',
     });
     expect(JSON.stringify(found)).toContain('números fora dos dados');
-  });
-});
-
-describe('falha de registro', () => {
-  const input: LoggingGapInput = {
-    daysWithoutLog: 3,
-    loggedDaysLast14: 6,
-    remindersLast3Days: 6,
-    previousOutreachLast14: 0,
-    daysSinceWeight: 21,
-    nutritionist: {
-      priority: 'BOTH' as const,
-      whyItMatters:
-        'Com o seu peso de domingo e uma foto do prato eu ajusto o plano antes de você perder tempo.',
-      easiestWay: 'Uma foto do almoço e o peso no check-in de domingo já bastam.',
-    },
-    talkedRecently: true,
-    trainedLast7Days: 3,
-    checkIn: null,
-  };
-  const plan = {
-    strategy: 'SIMPLIFY' as const,
-    hypotheses: ['Pode ser que o registro esteja pesado na rotina corrida.'],
-    question: 'Topa mandar só a foto do almoço por uns dias?',
-    rationale: 'Treina e conversa, mas não registra: reduzir a fricção.',
-  };
-
-  it('escalar exige 5 dias sem registro e uma tentativa anterior', async () => {
-    expect(await run(loggingGapPlanValidators, input, plan)).toEqual([]);
-    const escalate = { ...plan, strategy: 'ESCALATE' as const };
-    expect(JSON.stringify(await run(loggingGapPlanValidators, input, escalate))).toContain(
-      'ESCALATE',
-    );
-    expect(
-      await run(
-        loggingGapPlanValidators,
-        { ...input, daysWithoutLog: 6, previousOutreachLast14: 1 },
-        escalate,
-      ),
-    ).toEqual([]);
-  });
-
-  it('a mensagem termina em pergunta e não cobra', async () => {
-    const base = {
-      firstName: 'Ana',
-      daysWithoutLog: 3,
-      daysSinceWeight: 21,
-      plan,
-      nutritionist: input.nutritionist,
-    };
-    expect(
-      await run(loggingGapMessageValidators, base, {
-        messages: ['Vi que você segue firme nos treinos! Topa mandar só a foto do almoço?'],
-      }),
-    ).toEqual([]);
-    const found = await run(loggingGapMessageValidators, base, {
-      messages: ['Você não registrou nada nesses dias.'],
-    });
-    expect(JSON.stringify(found)).toContain('sem cobrança');
-    expect(JSON.stringify(found)).toContain('pergunta');
   });
 });

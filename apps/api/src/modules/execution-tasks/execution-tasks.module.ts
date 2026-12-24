@@ -48,13 +48,7 @@ import { memoryCurationTask } from '../progress/memory-tasks';
 import { cycleCareCases, cycleCareTask } from '../progress/cycle-care-tasks';
 import { followUpCases } from '../progress/follow-up-cases';
 import { qualityReviewTask } from '../progress/message-quality-tasks';
-import {
-  commitmentNudgeTask,
-  reengagementMessageTask,
-  reengagementPlanTask,
-  trackingGapTask,
-} from '../progress/reengagement-tasks';
-import { missedSessionMessageTask, missedSessionPlanTask } from '../progress/missed-session-tasks';
+import { reengagementMessageTask, reengagementPlanTask } from '../progress/reengagement-tasks';
 import { painAssessmentTask, painGuidanceTask } from '../progress/pain-tasks';
 import {
   enduranceReviewTask,
@@ -72,11 +66,7 @@ import {
   trainingDailyTask,
   wellbeingDailyTask,
 } from '../progress/daily-specialists-tasks';
-import {
-  dayReviewTask,
-  loggingGapMessageTask,
-  loggingGapPlanTask,
-} from '../progress/meal-routine-tasks';
+import { dayReviewTask } from '../progress/meal-routine-tasks';
 import { strengthDomainCases } from './strength-domain-cases';
 
 @Module({ providers: [AgentCaseRunner] })
@@ -94,8 +84,6 @@ export class ExecutionTasksModule implements OnModuleInit {
     this.registry.register(trainingDailyTask, followUpCases[trainingDailyTask.id] ?? []);
     this.registry.register(wellbeingDailyTask, followUpCases[wellbeingDailyTask.id] ?? []);
     this.registry.register(specialistTalkTask, followUpCases[specialistTalkTask.id] ?? []);
-    this.registry.register(loggingGapPlanTask, []);
-    this.registry.register(loggingGapMessageTask, []);
     this.registry.register(foodLogTask, foodLogCases, foodLogChecks);
     this.registry.register(foodResolveTask, foodResolveCases, foodResolveChecks);
     this.registry.register(recordUpdateTask, recordUpdateCases);
@@ -133,14 +121,10 @@ export class ExecutionTasksModule implements OnModuleInit {
     this.registry.register(strengthReviewTask, strengthDomainCases[strengthReviewTask.id] ?? []);
     this.registry.register(enduranceReviewTask, []);
     this.registry.register(workoutFeedbackTask, []);
-    this.registry.register(missedSessionPlanTask, []);
-    this.registry.register(missedSessionMessageTask, []);
     this.registry.register(memoryCurationTask, []);
     this.registry.register(conversationSummaryTask, []);
     this.registry.register(reengagementPlanTask, followUpCases[reengagementPlanTask.id] ?? []);
     this.registry.register(reengagementMessageTask, []);
-    this.registry.register(commitmentNudgeTask, []);
-    this.registry.register(trackingGapTask, followUpCases[trackingGapTask.id] ?? []);
     this.registry.register(qualityReviewTask, []);
     this.registry.register(photoComparisonTask, []);
     this.registry.register(cycleReviewTask, strengthDomainCases[cycleReviewTask.id] ?? []);

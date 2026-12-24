@@ -681,11 +681,8 @@ describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', 
     expect(foods.draftsFromText).toHaveBeenCalled();
   });
 
-  it('lembrete marca que esperamos um registro; a pergunta aberta aparece para a rotina', async () => {
+  it('a pergunta aberta aparece para a conversa', async () => {
     const { service, open } = build();
-    expect(await service.isExpecting(USER)).toBe(false);
-    await service.markExpecting(USER);
-    expect(await service.isExpecting(USER)).toBe(true);
     expect(await service.hasOpenQuestion(USER)).toBe(false);
     open.push({ logId: 'log-1', choices: ['LUNCH'] });
     expect(await service.hasOpenQuestion(USER)).toBe(true);

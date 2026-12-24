@@ -1,12 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { PinoLogger } from 'nestjs-pino';
 
 import {
   MEAL_SLOT_LABELS,
   personaOf,
-  type DeclaredGoalKind,
   type DailyTargets,
   type MealSlot,
   type NutritionPlanStructure,
@@ -15,23 +14,18 @@ import {
 import type { AgentContextSources } from '../../core/agents/agent-context';
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
 import {
-  bodyMeasurements,
-  conversations,
   dailyCheckIns,
   foodLogs,
   nutritionPlans,
   scheduledSessions,
-  sessionExecutions,
 } from '../../core/database/schema';
 import {
   TenantDatabase,
   type TenantTransaction,
 } from '../../core/database/tenant-database.service';
 import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
-import { DecisionPipeline } from '../coaching/decision/decision-pipeline.service';
 import { ConversationStore } from '../conversation/conversation-store';
 import { FoodChatService } from '../conversation/food-chat.service';
-import { OutboxRelay } from '../domain-events/outbox-relay';
 import type { FollowUpJob } from '../jobs/follow-up.contract';
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
@@ -40,11 +34,7 @@ import {
   dayIsClosable,
   dayTotals,
   daySummaryBlock,
-  LOG_REMINDERS,
-  logReminderAt,
-  logReminderMessage,
   missingSlots,
-  reminderIsQuieted,
   SUMMARY_DEADLINE,
   SUMMARY_EARLIEST,
   toMinutes,
@@ -52,36 +42,17 @@ import {
   type LoggedMeal,
 } from '../nutrition/meal-routine';
 import { addDays } from '../planning/calc/week-planner';
-import { todayIn } from '../planning/plan-generation.service';
-import { OutreachService } from '../student-state/outreach.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { loadEligibleStudents, localParts } from '../training/eligibility';
 import { AgentMessenger } from './agent-messenger';
-import { trackingGapTask } from './reengagement-tasks';
-import { daysBetween } from './silence';
-import { GOAL_DIRECTION } from './weekly-review.service';
-import {
-  dayReviewTask,
-  ESCALATE_MIN_DAYS,
-  loggingGapMessageTask,
-  loggingGapPlanTask,
-  type LoggingGapInput,
-} from './meal-routine-tasks';
+import { dayReviewTask } from './meal-routine-tasks';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
 
-const REMINDER_PAUSE_AFTER_GAP_DAYS = 3;
-const GAP_OUTREACH_AFTER_DAYS = 2;
-const GAP_RUN_TIME = '14:00';
 const DAY_TTL_SECONDS = 36 * 3_600;
-const GAP_MARKER_TTL_SECONDS = 3 * 86_400;
-const GAP_COUNT_TTL_SECONDS = 14 * 86_400;
-const WEIGH_GAP_DAYS = 15;
-const WEIGH_MARKER_TTL_SECONDS = 7 * 86_400;
 const HISTORY_DAYS = 14;
 
 export type MealRoutineResult =
-  | { status: 'SENT'; kind: 'REMINDER' | 'DAY_SUMMARY' | 'LOGGING_GAP' | 'MEAL_ASSUMED' }
-  | { status: 'SKIPPED'; reason: string };
+  { status: 'SENT'; kind: 'DAY_SUMMARY' | 'MEAL_ASSUMED' } | { status: 'SKIPPED'; reason: string };
 
 interface DayData {
   structure: NutritionPlanStructure;
@@ -90,19 +61,6 @@ interface DayData {
   dayType: 'TRAINING' | 'REST';
   waterMl: number | null;
   raceDay: RaceDay | null;
-}
-
-export function gapDaysOf(
-  logged: ReadonlySet<string>,
-  today: string,
-  planStartsOn: string,
-): number {
-  let days = 0;
-  for (let day = addDays(today, -1); day >= planStartsOn && days < 60; day = addDays(day, -1)) {
-    if (logged.has(day)) break;
-    days += 1;
-  }
-  return days;
 }
 
 @Injectable()
@@ -116,9 +74,6 @@ export class MealRoutineService {
     private readonly store: ConversationStore,
     private readonly messenger: AgentMessenger,
     private readonly foodChat: FoodChatService,
-    private readonly pipeline: DecisionPipeline,
-    private readonly outbox: OutboxRelay,
-    private readonly outreach: OutreachService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -133,13 +88,6 @@ export class MealRoutineService {
       const local = localParts(now, student.timezone);
       if (!local) continue;
       const jobs: Array<{ job: FollowUpJob; id: string }> = [];
-      const reminder = logReminderAt(local.time);
-      if (reminder) {
-        jobs.push({
-          job: { kind: 'MEAL_REMINDER', userId: student.userId, at: reminder.at },
-          id: `meal-reminder_${student.userId}_${local.date}_${reminder.at.replace(':', '')}`,
-        });
-      }
       const minutes = toMinutes(local.time);
       if (
         minutes >= toMinutes(SUMMARY_EARLIEST) &&
@@ -149,12 +97,6 @@ export class MealRoutineService {
         jobs.push({
           job: { kind: 'DAY_SUMMARY', userId: student.userId },
           id: `day-summary_${student.userId}_${local.date}_${local.time.replace(':', '')}`,
-        });
-      }
-      if (local.time === GAP_RUN_TIME) {
-        jobs.push({
-          job: { kind: 'LOGGING_GAP', userId: student.userId },
-          id: `logging-gap_${student.userId}_${local.date}`,
         });
       }
       for (const { job, id } of jobs) {
@@ -177,48 +119,6 @@ export class MealRoutineService {
       }
     }
     return { status: 'SCANNED', eligible: eligible.length, queued };
-  }
-
-  async reminder(userId: string, at: string, now: Date = new Date()): Promise<MealRoutineResult> {
-    const reminder = logReminderAt(at);
-    if (!reminder) return { status: 'SKIPPED', reason: 'UNKNOWN_TIME' };
-    const { firstName, timezone } = await this.store.loadUser(userId);
-    const today = todayIn(timezone, now);
-    const data = await this.db.runAsUser(userId, 'USER', (tx) => this.dayData(tx, userId, today));
-    if (!data) return { status: 'SKIPPED', reason: 'NO_PLAN' };
-
-    const loggedDates = new Set(data.logs.map((l) => l.loggedOn));
-    if (gapDaysOf(loggedDates, today, data.planStartsOn) >= REMINDER_PAUSE_AFTER_GAP_DAYS) {
-      return { status: 'SKIPPED', reason: 'PAUSED_BY_LOGGING_GAP' };
-    }
-    const loggedAt = data.logs.flatMap((log) => {
-      const local = localParts(log.createdAt, timezone);
-      return local?.date === today ? [local.time] : [];
-    });
-    if (reminderIsQuieted(reminder, loggedAt)) {
-      return { status: 'SKIPPED', reason: 'LOGGED_RECENTLY' };
-    }
-    if (await this.foodChat.hasOpenQuestion(userId)) {
-      return { status: 'SKIPPED', reason: 'MEAL_QUESTION_OPEN' };
-    }
-
-    const stamp = at.replace(':', '');
-    const marker = this.keys.forUser(userId, 'meal-reminder', today, stamp);
-    if ((await this.redis.set(marker, '1', 'EX', DAY_TTL_SECONDS, 'NX')) === null) {
-      return { status: 'SKIPPED', reason: 'ALREADY_SENT' };
-    }
-    try {
-      await this.messenger.sendFixedText(
-        userId,
-        [logReminderMessage(at, firstName)],
-        `meal-reminder_${today}_${stamp}`,
-      );
-      await this.foodChat.markExpecting(userId);
-      return { status: 'SENT', kind: 'REMINDER' };
-    } catch (error) {
-      await this.redis.del(marker);
-      throw error;
-    }
   }
 
   async answerTimeout(
@@ -319,141 +219,6 @@ export class MealRoutineService {
     }
   }
 
-  async loggingGap(userId: string, now: Date = new Date()): Promise<MealRoutineResult> {
-    const { firstName, timezone } = await this.store.loadUser(userId);
-    const today = todayIn(timezone, now);
-    const data = await this.db.runAsUser(userId, 'USER', (tx) => this.dayData(tx, userId, today));
-    if (!data) return { status: 'SKIPPED', reason: 'NO_PLAN' };
-
-    const loggedDates = new Set(data.logs.map((l) => l.loggedOn));
-    const gapDays = gapDaysOf(loggedDates, today, data.planStartsOn);
-    const context = await this.db.runAsUser(userId, 'USER', (tx) =>
-      this.gapContext(tx, userId, today),
-    );
-    const daysOnPlan = daysBetween(data.planStartsOn, today);
-    const mealGap = !loggedDates.has(today) && gapDays >= GAP_OUTREACH_AFTER_DAYS;
-    const weighGap =
-      context.daysSinceWeight === null
-        ? daysOnPlan >= WEIGH_GAP_DAYS
-        : context.daysSinceWeight >= WEIGH_GAP_DAYS;
-    if (!mealGap && !weighGap) {
-      return { status: 'SKIPPED', reason: loggedDates.has(today) ? 'LOGGED_TODAY' : 'NO_GAP' };
-    }
-
-    const markerKey = mealGap ? 'recent' : 'weigh-recent';
-    const marker = this.keys.forUser(userId, 'logging-gap', markerKey);
-    const markerTtl = mealGap ? GAP_MARKER_TTL_SECONDS : WEIGH_MARKER_TTL_SECONDS;
-    if ((await this.redis.set(marker, '1', 'EX', markerTtl, 'NX')) === null) {
-      return { status: 'SKIPPED', reason: 'ALREADY_REACHED' };
-    }
-    if (!(await this.outreach.tryAcquireToday(userId, today))) {
-      await this.redis.del(marker);
-      return { status: 'SKIPPED', reason: 'OTHER_CONTACT_TODAY' };
-    }
-    const giveUp = async (reason: string): Promise<MealRoutineResult> => {
-      await this.redis.del(marker);
-      await this.outreach.release(userId, today);
-      return { status: 'SKIPPED', reason };
-    };
-    try {
-      const countKey = this.keys.forUser(userId, 'logging-gap', 'count');
-      const previousOutreach = Number((await this.redis.get(countKey)) ?? 0);
-      const sources = this.sources(userId, now);
-      const goalsRead = await this.state.read(userId, ['goals'], now);
-      const declared = (
-        goalsRead.slices.goals as { declared?: { primary?: DeclaredGoalKind } } | null
-      )?.declared;
-      const daysWithoutLog = mealGap ? gapDays + 1 : 0;
-
-      let nutritionist;
-      try {
-        nutritionist = (
-          await this.runner.run(
-            trackingGapTask,
-            {
-              goalDirection: (declared?.primary && GOAL_DIRECTION[declared.primary]) || 'MAINTAIN',
-              daysWithoutMealLog: daysWithoutLog,
-              loggedMealDaysLast14: loggedDates.size,
-              daysSinceWeight: context.daysSinceWeight,
-              weightPointsLast8Weeks: context.weightPoints,
-              daysOnPlan: Math.min(3650, daysOnPlan),
-            },
-            { userId, sources },
-          )
-        ).output;
-      } catch (error) {
-        if (!(error instanceof AgentTaskError)) throw error;
-        return giveUp('NO_VALID_NUTRITION_READING');
-      }
-
-      const input: LoggingGapInput = {
-        daysWithoutLog: Math.max(1, daysWithoutLog),
-        loggedDaysLast14: loggedDates.size,
-        remindersLast3Days: await this.remindersSent(userId, today),
-        previousOutreachLast14: previousOutreach,
-        daysSinceWeight: context.daysSinceWeight,
-        nutritionist,
-        talkedRecently: context.talkedRecently,
-        trainedLast7Days: context.trainedLast7Days,
-        checkIn: context.checkIn,
-      };
-      let plan;
-      try {
-        plan = (await this.runner.run(loggingGapPlanTask, input, { userId, sources })).output;
-      } catch (error) {
-        if (!(error instanceof AgentTaskError)) throw error;
-        return giveUp('NO_VALID_PLAN');
-      }
-
-      let messages: string[];
-      try {
-        messages = (
-          await this.runner.run(
-            loggingGapMessageTask,
-            {
-              firstName,
-              daysWithoutLog: input.daysWithoutLog,
-              daysSinceWeight: context.daysSinceWeight,
-              plan,
-              nutritionist,
-            },
-            { userId, sources, persona: await this.persona(userId, now) },
-          )
-        ).output.messages;
-      } catch (error) {
-        if (!(error instanceof AgentTaskError)) throw error;
-        return giveUp('NO_VALID_MESSAGE');
-      }
-      await this.messenger.send(userId, messages, `logging-gap_${today}`);
-      await this.outreach.record(userId, 'LOGGING_GAP', { strategy: plan.strategy });
-      await this.redis.incr(countKey);
-      await this.redis.expire(countKey, GAP_COUNT_TTL_SECONDS);
-
-      if (plan.strategy === 'ESCALATE' && mealGap && input.daysWithoutLog >= ESCALATE_MIN_DAYS) {
-        await this.db.runAsSystem((tx) =>
-          this.pipeline.openCase(tx, {
-            userId,
-            kind: 'NO_APPLICABLE_POLICY',
-            domain: 'NUTRITION',
-            summary: `O agente de hábitos acolheu o aluno após ${input.daysWithoutLog} dias sem registro alimentar (${plan.rationale})`,
-            subject: { source: 'LOGGING_GAP', date: today },
-            priority: 'NORMAL',
-          }),
-        );
-        await this.outbox.flushSoon();
-      }
-      this.logger.info(
-        { event: 'logging_gap_outreach', userId, strategy: plan.strategy, mealGap, weighGap },
-        'busca ativa de registro e pesagem enviada',
-      );
-      return { status: 'SENT', kind: 'LOGGING_GAP' };
-    } catch (error) {
-      await this.redis.del(marker);
-      await this.outreach.release(userId, today);
-      throw error;
-    }
-  }
-
   private async dayData(
     tx: TenantTransaction,
     userId: string,
@@ -510,78 +275,6 @@ export class MealRoutineService {
       waterMl: check?.waterMl ?? null,
       raceDay: (await loadRaceDays(tx, userId, today, today)).get(today) ?? null,
     };
-  }
-
-  private async gapContext(tx: TenantTransaction, userId: string, today: string) {
-    const [talked] = await tx
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.userId, userId),
-          eq(conversations.direction, 'INBOUND'),
-          eq(conversations.mirror, false),
-          gte(conversations.createdAt, new Date(Date.parse(`${today}T00:00:00Z`) - 2 * 86_400_000)),
-        ),
-      )
-      .limit(1);
-    const trained = await tx
-      .select({ id: sessionExecutions.id })
-      .from(sessionExecutions)
-      .where(
-        and(
-          eq(sessionExecutions.userId, userId),
-          inArray(sessionExecutions.status, ['COMPLETED', 'PARTIAL']),
-          gte(sessionExecutions.performedOn, addDays(today, -6)),
-        ),
-      );
-    const [check] = await tx
-      .select()
-      .from(dailyCheckIns)
-      .where(and(eq(dailyCheckIns.userId, userId), gte(dailyCheckIns.onDate, addDays(today, -3))))
-      .orderBy(desc(dailyCheckIns.onDate))
-      .limit(1);
-    const weights = await tx
-      .select({ date: bodyMeasurements.measuredOn })
-      .from(bodyMeasurements)
-      .where(
-        and(
-          eq(bodyMeasurements.userId, userId),
-          eq(bodyMeasurements.kind, 'WEIGHT'),
-          gte(bodyMeasurements.measuredOn, addDays(today, -56)),
-        ),
-      )
-      .orderBy(desc(bodyMeasurements.measuredOn));
-    const [lastWeight] = weights.length
-      ? [weights[0]]
-      : await tx
-          .select({ date: bodyMeasurements.measuredOn })
-          .from(bodyMeasurements)
-          .where(and(eq(bodyMeasurements.userId, userId), eq(bodyMeasurements.kind, 'WEIGHT')))
-          .orderBy(desc(bodyMeasurements.measuredOn))
-          .limit(1);
-    return {
-      daysSinceWeight: lastWeight ? daysBetween(lastWeight.date, today) : null,
-      weightPoints: Math.min(8, weights.length),
-      talkedRecently: Boolean(talked),
-      trainedLast7Days: Math.min(14, trained.length),
-      checkIn: check
-        ? { energy: check.energy, sleep: check.sleep, mood: check.mood, stress: check.stress }
-        : null,
-    };
-  }
-
-  private async remindersSent(userId: string, today: string): Promise<number> {
-    let total = 0;
-    for (const offset of [0, 1, 2]) {
-      for (const { at } of LOG_REMINDERS) {
-        const exists = await this.redis.exists(
-          this.keys.forUser(userId, 'meal-reminder', addDays(today, -offset), at.replace(':', '')),
-        );
-        total += exists;
-      }
-    }
-    return Math.min(30, total);
   }
 
   private async persona(userId: string, now: Date) {

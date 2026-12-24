@@ -34,7 +34,6 @@ function build(output: Record<string, unknown> | Error = { kind: 'MEAL', confide
         : vi.fn().mockResolvedValue({ output }),
   };
   const foodChat = {
-    isExpecting: vi.fn().mockResolvedValue(true),
     logPhoto: vi.fn().mockResolvedValue({ status: 'LOGGED', messages: ['Registrei', 'Boa'] }),
     queryPhoto: vi
       .fn()
@@ -71,10 +70,10 @@ describe('MediaRouterService', () => {
     expect(unregister).toHaveBeenCalled();
   });
 
-  it('foto de prato sem legenda vai para o registro, sabendo se havia lembrete', async () => {
+  it('foto de prato sem legenda vai para o registro', async () => {
     const { router, runner, foodChat, sent } = build();
     expect(await router.route(event())).toBe(true);
-    expect(runner.run.mock.calls[0]?.[1]).toEqual({ caption: null, expectingMeal: true });
+    expect(runner.run.mock.calls[0]?.[1]).toEqual({ caption: null });
     expect(runner.run.mock.calls[0]?.[2]).toMatchObject({ images: [{ type: 'image', ...PHOTO }] });
     expect(foodChat.logPhoto).toHaveBeenCalledWith(USER, PHOTO, null);
     expect(sent()[0]).toMatch(/^Registrei[\s\S]+Boa$/);

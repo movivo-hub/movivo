@@ -1,5 +1,5 @@
 import type { Assertion, EvalCase } from '../../core/agents/eval-case';
-import { reengagementPlanTask, trackingGapTask } from './reengagement-tasks';
+import { reengagementPlanTask } from './reengagement-tasks';
 import {
   specialistTalkTask,
   trainingDailyTask,
@@ -312,6 +312,7 @@ export const reengagementCases: EvalCase[] = [
       level: 1,
       daysSilent: 3,
       allowedStrategies: ['WARM_CHECK_IN', 'REMOVE_FRICTION'],
+      talkedRecently: false,
       lastSignal: 'WORKOUT',
       trainedLast14: 6,
       plannedPerWeek: 4,
@@ -338,6 +339,7 @@ export const reengagementCases: EvalCase[] = [
       level: 2,
       daysSilent: 6,
       allowedStrategies: ['MINIMUM_VERSION', 'REMOVE_FRICTION', 'RESET_GOAL'],
+      talkedRecently: false,
       lastSignal: 'MESSAGE',
       trainedLast14: 1,
       plannedPerWeek: 4,
@@ -359,12 +361,39 @@ export const reengagementCases: EvalCase[] = [
   {
     ...base,
     taskId: reengagementPlanTask.id,
+    id: 'degrau-1-conversa-mas-nao-registra',
+    title: 'Degrau 1: quem segue conversando, mas não registra, não é tratado como sumido',
+    input: {
+      level: 1,
+      daysSilent: 3,
+      allowedStrategies: ['WARM_CHECK_IN', 'REMOVE_FRICTION'],
+      talkedRecently: true,
+      lastSignal: 'MESSAGE',
+      trainedLast14: 2,
+      plannedPerWeek: 4,
+      hasNutritionPlan: true,
+      daysWithoutMealLog: 5,
+      daysSinceWeight: 5,
+      previousOutreach: [],
+    },
+    assertions: [
+      path('strategy', 'in', ['WARM_CHECK_IN', 'REMOVE_FRICTION'], 'abordagem do degrau'),
+      judge(
+        'não trata como sumido',
+        'A pergunta e as hipóteses tratam da dificuldade com o treino ou o registro. Não dizem que o aluno sumiu, está ausente ou parou de conversar, e não cobram nem culpam.',
+      ),
+    ],
+  },
+  {
+    ...base,
+    taskId: reengagementPlanTask.id,
     id: 'degrau-4-porta-aberta',
     title: 'Degrau 4: último contato deixa a porta aberta',
     input: {
       level: 4,
       daysSilent: 21,
       allowedStrategies: ['OPEN_DOOR'],
+      talkedRecently: false,
       lastSignal: null,
       trainedLast14: 0,
       plannedPerWeek: 3,
@@ -378,30 +407,6 @@ export const reengagementCases: EvalCase[] = [
       ],
     },
     assertions: [path('strategy', 'eq', 'OPEN_DOOR', 'porta aberta')],
-  },
-];
-
-export const trackingGapCases: EvalCase[] = [
-  {
-    ...base,
-    taskId: trackingGapTask.id,
-    id: 'sem-refeicao-e-sem-peso',
-    title: 'Sem registro e sem pesagem: a nutricionista pede pelo jeito mais leve',
-    input: {
-      goalDirection: 'LOSE',
-      daysWithoutMealLog: 4,
-      loggedMealDaysLast14: 3,
-      daysSinceWeight: 21,
-      weightPointsLast8Weeks: 1,
-      daysOnPlan: 42,
-    },
-    assertions: [
-      path('priority', 'eq', 'BOTH', 'faltam os dois'),
-      judge(
-        'benefício, não obrigação',
-        'whyItMatters fala do que o aluno ganha quando a nutricionista tem o dado; easiestWay propõe um gesto mínimo (foto do prato, peso só no domingo). Nada de peso diário, contagem de calorias ou culpa.',
-      ),
-    ],
   },
 ];
 
@@ -507,7 +512,6 @@ export const followUpCases: Record<string, EvalCase[]> = {
   [trainingFollowUpTask.id]: trainingFollowUpCases,
   [nutritionFollowUpTask.id]: nutritionFollowUpCases,
   [reengagementPlanTask.id]: reengagementCases,
-  [trackingGapTask.id]: trackingGapCases,
   [trainingDailyTask.id]: trainingDailyCases,
   [wellbeingDailyTask.id]: wellbeingDailyCases,
   [specialistTalkTask.id]: specialistTalkCases,

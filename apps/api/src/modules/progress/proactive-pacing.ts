@@ -1,12 +1,8 @@
 export const PROACTIVE_FLOWS: ReadonlySet<string> = new Set([
-  'missed',
   'training',
   'nutrition',
-  'meal-reminder',
   'day-summary',
-  'logging-gap',
   'silence',
-  'nudge',
 ]);
 export const PROACTIVE_LIMIT = 3;
 export const PROACTIVE_WINDOW_MS = 3 * 3_600_000;

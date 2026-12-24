@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { reengagementPlanTask, trackingGapTask } from './reengagement-tasks';
+import { reengagementPlanTask } from './reengagement-tasks';
 import {
   specialistTalkTask,
   trainingDailyTask,
@@ -14,7 +14,6 @@ const tasks = [
   trainingFollowUpTask,
   nutritionFollowUpTask,
   reengagementPlanTask,
-  trackingGapTask,
   trainingDailyTask,
   wellbeingDailyTask,
   specialistTalkTask,

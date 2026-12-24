@@ -17,16 +17,13 @@ function build(options: { started?: boolean } = {}) {
     workers: { create: vi.fn() },
     pain: { handle: ok('PAIN') },
     feedback: { handle: ok('FEEDBACK') },
-    missed: { handle: ok('MISSED') },
     curator: { handle: ok('CURATED') },
     nutrition: { handle: ok('NUTRITION') },
     training: { handle: ok('TRAINING') },
     specialistScan: { scan: ok('SPECIALIST_SCAN') },
     mealRoutine: {
       scan: ok('MEAL_SCAN'),
-      reminder: ok('REMINDER'),
       daySummary: ok('SUMMARY'),
-      loggingGap: ok('GAP'),
       answerTimeout: ok('ASSUMED'),
     },
     specialistDaily: { handle: ok('DAILY_READ') },
@@ -79,8 +76,6 @@ describe('FollowUpWorker', () => {
       [{ kind: 'WORKOUT_FEEDBACK', userId: USER, executionId: 'e' }, { status: 'FEEDBACK' }],
       [{ kind: 'SPECIALIST_DAILY', userId: USER, source: 'CHAT' }, { status: 'DAILY_READ' }],
       [{ kind: 'DAY_SUMMARY', userId: USER }, { status: 'SUMMARY' }],
-      [{ kind: 'LOGGING_GAP', userId: USER }, { status: 'GAP' }],
-      [{ kind: 'MISSED_SESSION', userId: USER }, { status: 'MISSED' }],
       [{ kind: 'NUTRITION_FOLLOW_UP', userId: USER }, { status: 'NUTRITION' }],
       [{ kind: 'TRAINING_FOLLOW_UP', userId: USER }, { status: 'TRAINING' }],
       [{ kind: 'MEMORY_CURATE', userId: USER }, { status: 'CURATED' }],
@@ -90,7 +85,6 @@ describe('FollowUpWorker', () => {
         { kind: 'CARE', userId: USER, task: 'DAILY' },
         { cycle: { status: 'CYCLE' }, care: { status: 'SILENCE' } },
       ],
-      [{ kind: 'MEAL_REMINDER', userId: USER, at: '12:00' }, { status: 'REMINDER' }],
       [{ kind: 'MEAL_ANSWER_TIMEOUT', userId: USER, logId: 'log-1' }, { status: 'ASSUMED' }],
     ];
     for (const [job, expected] of cases) {
@@ -99,13 +93,13 @@ describe('FollowUpWorker', () => {
   });
 
   it('antes de o acompanhamento começar, nada de cobrança; o que o aluno fez segue normal', async () => {
-    const { worker, missed, pain, followUpStart } = build({ started: false });
-    expect(await worker.process({ kind: 'MISSED_SESSION', userId: USER })).toEqual({
+    const { worker, care, pain, followUpStart } = build({ started: false });
+    expect(await worker.process({ kind: 'CARE', userId: USER, task: 'DAILY' })).toEqual({
       status: 'SKIPPED',
       reason: 'FOLLOW_UP_NOT_STARTED',
     });
-    expect(missed.handle).not.toHaveBeenCalled();
-    expect(followUpStart.allows).toHaveBeenCalledWith(USER, 'MISSED_SESSION', expect.any(Date));
+    expect(care.daily).not.toHaveBeenCalled();
+    expect(followUpStart.allows).toHaveBeenCalledWith(USER, 'DAILY', expect.any(Date));
     expect(await worker.process({ kind: 'PAIN', userId: USER, executionId: 'e' })).toEqual({
       status: 'PAIN',
     });
@@ -130,24 +124,40 @@ describe('FollowUpWorker', () => {
       kind: 'DEFERRED_MESSAGE',
       userId: USER,
       messages: ['Bom dia!'],
-      dedupeId: 'meal-reminder_2026-12-15_0800',
+      dedupeId: 'cycle_reassessment_c1',
       fixedText: true,
     };
     expect(await worker.process(job)).toEqual({ status: 'SENT' });
     expect(messenger.sendFixedText).toHaveBeenCalledWith(
       USER,
       ['Bom dia!'],
-      'meal-reminder_2026-12-15_0800',
+      'cycle_reassessment_c1',
     );
     expect(messenger.send).not.toHaveBeenCalled();
   });
 
-  it('o lembrete leva o horário e o prazo da pergunta leva o registro', async () => {
+  it('cobrança antiga que ficou na fila é descartada sem mandar nada', async () => {
+    const { worker, messenger } = build();
+    for (const kind of ['MEAL_REMINDER', 'LOGGING_GAP', 'MISSED_SESSION']) {
+      expect(await worker.process({ kind, userId: USER } as unknown as FollowUpJob)).toEqual({
+        status: 'SKIPPED',
+        reason: 'RETIRED_JOB',
+      });
+    }
+    expect(messenger.send).not.toHaveBeenCalled();
+  });
+
+  it('treino perdido não gera mensagem ao aluno', async () => {
+    const { worker, handlers } = build();
+    await worker.onModuleInit();
+    const types = handlers.register.mock.calls.flatMap(([handler]) => handler.eventTypes);
+    expect(types).toEqual(['SessionExecuted', 'CheckInSubmitted']);
+  });
+
+  it('o prazo da pergunta leva o registro', async () => {
     const { worker, mealRoutine } = build();
     const now = at('2026-12-14T12:00:00');
-    await worker.process({ kind: 'MEAL_REMINDER', userId: USER, at: '12:00' }, now);
     await worker.process({ kind: 'MEAL_ANSWER_TIMEOUT', userId: USER, logId: 'log-1' }, now);
-    expect(mealRoutine.reminder).toHaveBeenCalledWith(USER, '12:00', now);
     expect(mealRoutine.answerTimeout).toHaveBeenCalledWith(USER, 'log-1', now);
   });
 

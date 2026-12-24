@@ -100,12 +100,12 @@ describe('SystemScriptsService.list', () => {
         {
           processedOn: 2_000,
           finishedOn: 3_000,
-          returnvalue: { status: 'SCANNED', eligible: 10, sent: 4 },
+          returnvalue: { status: 'SCANNED', missed: 4 },
         },
       ),
       fakeJob(
         { kind: 'SCAN' },
-        { processedOn: 9_000, finishedOn: 9_500, returnvalue: { sent: 99 } },
+        { processedOn: 9_000, finishedOn: 9_500, returnvalue: { missed: 99 } },
       ),
     ]);
     const { data } = await service.list(ADMIN);
@@ -114,7 +114,7 @@ describe('SystemScriptsService.list', () => {
     expect(workout?.lastRun).toEqual({
       state: 'COMPLETED',
       at: new Date(3_000).toISOString(),
-      summary: '10 elegíveis · 4 na fila de envio',
+      summary: '4 sessões marcadas como perdidas',
     });
   });
 

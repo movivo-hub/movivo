@@ -78,7 +78,6 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
         imageKindTask,
         {
           caption: event.caption ?? null,
-          expectingMeal: await this.foodChat.isExpecting(event.userId),
         },
         { userId: event.userId, sources: NO_CONTEXT, images: [{ type: 'image', ...photo }] },
       );

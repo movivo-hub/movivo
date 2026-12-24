@@ -18,7 +18,6 @@ import { CycleCareService } from './cycle-care.service';
 import { MealRoutineService } from './meal-routine.service';
 import { MessageQualityService } from './message-quality.service';
 import { SpecialistDailyService } from './specialist-daily.service';
-import { MissedSessionService } from './missed-session.service';
 import { SessionSnapshotService } from './session-snapshot.service';
 import { SpecialistFollowUpScheduler } from './specialist-follow-up.scheduler';
 import { NutritionFollowUpService } from './nutrition-follow-up.service';
@@ -41,7 +40,6 @@ export class FollowUpWorker implements OnModuleInit {
     private readonly workers: WorkerFactory,
     private readonly pain: PainGuidanceService,
     private readonly feedback: WorkoutFeedbackService,
-    private readonly missed: MissedSessionService,
     private readonly curator: MemoryCuratorService,
     private readonly nutrition: NutritionFollowUpService,
     private readonly training: TrainingFollowUpService,
@@ -71,11 +69,6 @@ export class FollowUpWorker implements OnModuleInit {
       name: 'follow-up.check-in-submitted',
       eventTypes: ['CheckInSubmitted'],
       handle: (event) => this.onCheckInSubmitted(event),
-    });
-    this.handlers.register({
-      name: 'follow-up.session-missed',
-      eventTypes: ['SessionMissed'],
-      handle: (event) => this.onSessionMissed(event),
     });
     this.workers.create<FollowUpJob>(QUEUE.studentFollowUp, (job) => this.process(job.data));
     await this.queues
@@ -147,16 +140,10 @@ export class FollowUpWorker implements OnModuleInit {
           source: data.source,
           replyAlways: data.replyAlways,
         });
-      case 'MEAL_REMINDER':
-        return this.mealRoutine.reminder(data.userId, data.at, now);
       case 'MEAL_ANSWER_TIMEOUT':
         return this.mealRoutine.answerTimeout(data.userId, data.logId, now);
       case 'DAY_SUMMARY':
         return this.mealRoutine.daySummary(data.userId);
-      case 'LOGGING_GAP':
-        return this.mealRoutine.loggingGap(data.userId);
-      case 'MISSED_SESSION':
-        return this.missed.handle(data.userId);
       case 'NUTRITION_FOLLOW_UP':
         return this.nutrition.handle(data.userId);
       case 'TRAINING_FOLLOW_UP':
@@ -169,6 +156,8 @@ export class FollowUpWorker implements OnModuleInit {
             : this.care.closeDigest(data.userId);
       case 'MEMORY_CURATE':
         return this.curator.handle(data.userId);
+      default:
+        return { status: 'SKIPPED', reason: 'RETIRED_JOB' };
     }
   }
 
@@ -217,15 +206,6 @@ export class FollowUpWorker implements OnModuleInit {
     await this.queues.enqueue(QUEUE.studentFollowUp, 'specialist-daily', job, {
       jobId: `specialist-daily_${userId}_${todayIn(timezone, new Date())}`,
       delay: SPECIALIST_DAILY_DELAY_MS,
-    });
-  }
-
-  private async onSessionMissed(event: DomainEvent): Promise<void> {
-    if (!event.userId) return;
-    const { timezone } = await this.store.loadUser(event.userId);
-    const job: FollowUpJob = { kind: 'MISSED_SESSION', userId: event.userId };
-    await this.queues.enqueue(QUEUE.studentFollowUp, 'missed-session', job, {
-      jobId: `missed-session_${event.userId}_${todayIn(timezone, new Date())}`,
     });
   }
 }

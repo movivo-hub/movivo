@@ -32,47 +32,6 @@ export function closestMeal(localTime: string, slots: readonly MealSlot[]): Meal
   return candidates.reduce((best, slot) => (distance(slot) < distance(best) ? slot : best));
 }
 
-export interface LogReminder {
-  at: string;
-  quietSince: string | null;
-}
-
-export const LOG_REMINDERS: readonly LogReminder[] = [
-  { at: '08:00', quietSince: null },
-  { at: '12:00', quietSince: '00:00' },
-  { at: '19:00', quietSince: null },
-  { at: '21:30', quietSince: '19:00' },
-];
-
-export function logReminderAt(localTime: string): LogReminder | null {
-  return LOG_REMINDERS.find((reminder) => reminder.at === localTime) ?? null;
-}
-
-export function reminderIsQuieted(reminder: LogReminder, loggedAt: readonly string[]): boolean {
-  const since = reminder.quietSince;
-  return since !== null && loggedAt.some((time) => time >= since && time < reminder.at);
-}
-
-export function logReminderMessage(at: string, firstName: string | null): string {
-  const name = firstName ? `, ${firstName}` : '';
-  const lead = (text: string) =>
-    firstName ? `${firstName}, ${text}` : text.charAt(0).toUpperCase() + text.slice(1);
-  switch (at) {
-    case '08:00':
-      return `Bom dia${name}! Lembrete do dia: registre por aqui as suas refeições de hoje. Pode mandar foto, áudio ou texto, e me diga qual refeição é (café da manhã, almoço, lanche...).`;
-    case '12:00':
-      return lead(
-        'não esquece de registrar as suas refeições de hoje: manda foto, áudio ou texto e me diz qual refeição é.',
-      );
-    case '19:00':
-      return `Boa noite${name}! Já registrou as suas refeições de hoje? Manda foto, áudio ou texto do que comeu e me diz qual refeição foi.`;
-    default:
-      return lead(
-        'antes de fechar o dia: se faltou registrar alguma refeição, manda aqui (foto, áudio ou texto) e me diz qual refeição foi.',
-      );
-  }
-}
-
 export interface LoggedMeal {
   slot: MealSlot;
   energyKcal: number;

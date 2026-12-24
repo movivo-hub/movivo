@@ -56,22 +56,16 @@ export type ScriptDefinition = CronScript | RoutineScript | TerminalScript | Hos
 export const CRON_SCRIPTS: readonly CronScript[] = [
   {
     id: 'training-daily-scan',
-    targetable: true,
     kind: 'CRON',
-    name: 'Link do dia (check-in e treino)',
+    name: 'Fechar treinos vencidos',
     description:
-      'Envia por WhatsApp o link do dia a cada aluno com plano ativo: a página abre o check-in diário em etapas, o cartão do treino e o registro. Também marca como perdidas as sessões que ficaram para trás. A varredura roda a cada minuto e dispara às 04:00 do fuso de cada aluno.',
+      'Marca como perdidas as sessões que passaram do dia sem registro, para a adesão e a revisão semanal ficarem certas. Não manda mensagem ao aluno.',
     queue: QUEUE.trainingDaily,
     schedulerId: 'daily-training-scan',
     cron: '* * * * * (UTC)',
-    schedule: 'Todo dia às 04:00 (fuso de cada aluno)',
-    runEffect:
-      'Fecha agora as sessões vencidas e envia o link de hoje aos alunos elegíveis que ainda não o receberam. Quem já recebeu não recebe de novo.',
-    resultLabels: {
-      eligible: 'elegíveis',
-      sent: 'na fila de envio',
-      missed: 'sessões marcadas como perdidas',
-    },
+    schedule: 'A cada minuto',
+    runEffect: 'Fecha agora as sessões vencidas. Nenhum aluno recebe mensagem.',
+    resultLabels: { missed: 'sessões marcadas como perdidas' },
   },
   {
     id: 'plan-rollover-scan',
@@ -135,14 +129,13 @@ export const CRON_SCRIPTS: readonly CronScript[] = [
     kind: 'CRON',
     name: 'Rotina alimentar no WhatsApp',
     description:
-      'Lembra o aluno de registrar cada refeição no horário dela, com a primeira opção do cardápio; fecha o dia com o resumo de calorias, macros e água quando tudo foi registrado ou às 23:30; e, se o registro some por dois dias ou mais, a especialista de hábitos puxa conversa às 14:00. A varredura roda a cada minuto e dispara no fuso de cada aluno.',
+      'Para quem registrou alguma refeição no dia, fecha o dia com o resumo de calorias, macros e água quando tudo foi registrado ou às 23:30. Não manda lembrete de refeição. A varredura roda a cada minuto e dispara no fuso de cada aluno.',
     queue: QUEUE.studentFollowUp,
     schedulerId: 'meal-routine-scan',
     cron: '* * * * * (UTC)',
-    schedule:
-      'Lembretes 07:30, 10:00, 12:30, 15:30, 19:30 e 21:30; resumo do dia a cada 15 min das 19:00 às 23:30; busca ativa às 14:00 (fuso de cada aluno)',
+    schedule: 'Resumo do dia a cada 15 min das 19:00 às 23:30 (fuso de cada aluno)',
     runEffect:
-      'Varre agora os alunos que estão em horário de lembrete, de resumo ou de busca ativa neste minuto. Quem já recebeu a mensagem do dia não recebe de novo.',
+      'Varre agora os alunos que estão em horário de resumo neste minuto. Quem já recebeu o resumo do dia não recebe de novo.',
     resultLabels: { eligible: 'elegíveis', queued: 'na fila' },
   },
   {
@@ -151,12 +144,12 @@ export const CRON_SCRIPTS: readonly CronScript[] = [
     kind: 'CRON',
     name: 'Cuidado diário do aluno',
     description:
-      'Três rotinas por aluno no relógio local dele. Às 11:00, a escada de silêncio: quem fica 3, 6, 10 e 21 dias sem dar sinal recebe, a cada degrau, um contato com abordagem escolhida pelo especialista de hábitos (a equipe é avisada a partir do 10º dia), e quem está ativo recebe o lembrete do meio da semana do passo combinado. Às 21:00, o estudo da noite: os especialistas leem o dia inteiro do aluno (check-in, relatos do chat, treino, alimentação, peso). Às 23:50, fecha o estudo do dia. No máximo um contato proativo por dia.',
+      'Três rotinas por aluno no relógio local dele. Às 11:00, a escada de contato: quem completa 3, 6, 10 e 21 dias sem registrar treino nem refeição recebe, a cada degrau, um contato com abordagem escolhida pelo especialista de hábitos (a equipe é avisada a partir do 10º dia); antes de 3 dias, nada é cobrado. Às 21:00, o estudo da noite: os especialistas leem o dia inteiro do aluno (check-in, relatos do chat, treino, alimentação, peso). Às 23:50, fecha o estudo do dia. No máximo um contato proativo por dia.',
     queue: QUEUE.studentFollowUp,
     schedulerId: 'care-scan',
     cron: '* * * * * (UTC)',
     schedule:
-      'Todo dia: 11:00 silêncio e combinado, 21:00 estudo da noite, 23:50 fecho do dia (fuso de cada aluno)',
+      'Todo dia: 11:00 contato após 3 dias sem registro, 21:00 estudo da noite, 23:50 fecho do dia (fuso de cada aluno)',
     runEffect:
       'Enfileira agora as três rotinas para todos os alunos elegíveis, ignorando o horário. Quem já recebeu contato proativo hoje não recebe de novo.',
     resultLabels: { eligible: 'elegíveis', scheduled: 'na fila' },

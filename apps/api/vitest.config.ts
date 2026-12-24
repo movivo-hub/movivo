@@ -74,10 +74,10 @@ export default defineConfig({
       ],
       thresholds: {
         autoUpdate: (atual) => Math.floor(atual),
-        statements: 75,
-        branches: 67,
-        functions: 75,
-        lines: 76,
+        statements: 77,
+        branches: 70,
+        functions: 77,
+        lines: 78,
         'src/modules/coaching/policy/autonomy-policy.ts': {
           statements: 100,
           branches: 100,

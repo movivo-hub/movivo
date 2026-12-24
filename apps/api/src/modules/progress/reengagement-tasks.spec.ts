@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { ValidationContext } from '../../core/agents/agent-task';
 import {
-  commitmentNudgeValidators,
   reengagementMessageValidators,
   reengagementPlanValidators,
-  trackingGapValidators,
   type ReengagementPlanInput,
 } from './reengagement-tasks';
 
@@ -20,6 +18,7 @@ const input: ReengagementPlanInput = {
   level: 2,
   daysSilent: 6,
   allowedStrategies: ['MINIMUM_VERSION', 'REMOVE_FRICTION', 'RESET_GOAL'],
+  talkedRecently: false,
   lastSignal: 'MESSAGE',
   trainedLast14: 1,
   plannedPerWeek: 4,
@@ -76,7 +75,7 @@ describe('plano de reengajamento', () => {
 });
 
 describe('mensagens proativas', () => {
-  const msgInput = { firstName: 'Ana', level: 2, daysSilent: 6, plan };
+  const msgInput = { firstName: 'Ana', level: 2, daysSilent: 6, talkedRecently: false, plan };
 
   it('terminam em pergunta, sem culpa, e a versão mínima traz números', async () => {
     expect(
@@ -94,59 +93,5 @@ describe('mensagens proativas', () => {
         messages: ['Ana, senti sua falta. Topa recomeçar leve?'],
       }),
     ).toContain('quantos treinos');
-  });
-
-  it('o lembrete do combinado não cobra', async () => {
-    const nudge = {
-      firstName: 'Ana',
-      commitment: {
-        source: 'TRAINING' as const,
-        text: 'Fechar 4 sessões com RIR 1 a 2',
-        daysOpen: 3,
-        daysLeft: 4,
-      },
-      progress: { sessionsDone: 2, mealDaysLogged: 3, studentMessages: 5 },
-    };
-    expect(
-      await run(commitmentNudgeValidators, nudge, {
-        messages: ['Ana, já são 2 sessões do nosso combinado. Como está indo?'],
-      }),
-    ).toBe('[]');
-    expect(
-      await run(commitmentNudgeValidators, nudge, {
-        messages: ['Você não cumpriu o combinado ainda.'],
-      }),
-    ).toContain('sem cobrança');
-  });
-});
-
-describe('leitura da nutricionista sobre falha de registro', () => {
-  const base = {
-    goalDirection: 'LOSE' as const,
-    daysWithoutMealLog: 4,
-    loggedMealDaysLast14: 3,
-    daysSinceWeight: 21,
-    weightPointsLast8Weeks: 1,
-    daysOnPlan: 42,
-  };
-  const out = {
-    priority: 'BOTH' as const,
-    whyItMatters:
-      'Com o seu peso de domingo e uma foto do prato eu ajusto o plano antes de você perder tempo.',
-    easiestWay: 'Uma foto do almoço e o peso no check-in de domingo já bastam.',
-  };
-
-  it('a prioridade precisa bater com a falha real', async () => {
-    expect(await run(trackingGapValidators, base, out)).toBe('[]');
-    expect(
-      await run(
-        trackingGapValidators,
-        { ...base, daysSinceWeight: 5 },
-        { ...out, priority: 'WEIGHT' as const },
-      ),
-    ).toContain('menos de 14 dias');
-    expect(await run(trackingGapValidators, { ...base, daysWithoutMealLog: 0 }, out)).toContain(
-      'só há falha nos dois',
-    );
   });
 });
