@@ -311,5 +311,5 @@ export function startDateMessage(day: string): string {
 }
 
 export function slotPreferenceMessage(slot: string): string {
-  return `Anotado: você prefere treinar ${slot}. O treino continua o mesmo: é só fazer no período que for melhor para você e, quando quiser o link, me pedir por aqui.`;
+  return `Anotado: você prefere treinar ${slot}. O treino continua o mesmo e o link do dia chega no horário de sempre, então é só fazer no período que for melhor para você.`;
 }

@@ -1,7 +1,7 @@
 import { localDate } from '../../core/time/student-clock';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
 
-export type FollowUpScope = 'DAILY' | 'WEEKLY';
+export type FollowUpScope = 'DAILY' | 'TRAINING_DAY' | 'WEEKLY';
 
 export const TRAINING_START_PREFERENCE = {
   domain: 'SCHEDULE',
@@ -55,10 +55,7 @@ export function followUpAllowed(
   scope: FollowUpScope,
   today: string,
 ): boolean {
-  if (scope === 'WEEKLY') {
-    const start = trainingStartsOn(facts);
-    return start !== null && mondayOf(today) >= start;
-  }
-  const start = followUpStartsOn(facts);
-  return start !== null && today >= start;
+  const start = scope === 'DAILY' ? followUpStartsOn(facts) : trainingStartsOn(facts);
+  if (!start) return false;
+  return (scope === 'WEEKLY' ? mondayOf(today) : today) >= start;
 }
