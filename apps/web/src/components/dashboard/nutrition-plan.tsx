@@ -3,6 +3,8 @@
 import {
   mealEnergyIssue,
   normalizeFoodName,
+  portionLabel,
+  quantityLabel,
   type DailyTargets,
   type MealItem,
   type MealOption,
@@ -15,7 +17,7 @@ import type {
 import { Plus, Trash2 } from 'lucide-react';
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 
-import { brl, OPTION_LETTERS, quantityLabel } from '@/lib/meal-menu';
+import { brl, OPTION_LETTERS } from '@/lib/meal-menu';
 import {
   capitalize,
   energyStrategyLabel,
@@ -132,10 +134,7 @@ function OptionTable({ option }: { option: MealOption }) {
             </div>
             {item.swaps.length > 0 ? (
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Trocas:{' '}
-                {item.swaps
-                  .map((s) => `${quantityLabel(s)} de ${normalizeFoodName(s.name)}`)
-                  .join(' · ')}
+                Trocas: {item.swaps.map((swap) => portionLabel(swap)).join(' · ')}
               </p>
             ) : null}
           </li>

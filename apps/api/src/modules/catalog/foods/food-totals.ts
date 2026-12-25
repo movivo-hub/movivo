@@ -75,6 +75,16 @@ export function searchTerms(query: string, max = 5): string[] {
     .slice(0, max);
 }
 
+export function singular(word: string): string {
+  if (word.length <= 3) return word;
+  if (/(oes|aes)$/.test(word)) return `${word.slice(0, -3)}ao`;
+  if (/(ais|eis|ois|uis)$/.test(word) && word.length > 4) return `${word.slice(0, -2)}l`;
+  if (/ns$/.test(word)) return `${word.slice(0, -2)}m`;
+  if (/([aeiou]res|zes)$/.test(word) && word.length > 4) return word.slice(0, -2);
+  if (/s$/.test(word) && !/ss$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+
 export function searchName(name: string): string {
   return name
     .normalize('NFD')

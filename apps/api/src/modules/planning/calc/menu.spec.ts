@@ -1,3 +1,4 @@
+import { FOOD_AI_CATEGORY } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,11 +7,11 @@ import {
   groupOf,
   rescaleOption,
   selectFoodCandidates,
-  singular,
   tokensOf,
   type FoodCandidate,
   type FoodRow,
 } from './menu';
+import { singular } from '../../catalog/foods/food-totals';
 import { at } from './util';
 
 const candidate = (
@@ -270,6 +271,76 @@ describe('selectFoodCandidates', () => {
     expect(picked).not.toContain('Pasta de amendoim');
     expect(picked).not.toContain('Maçã, fuji');
     expect(picked).toContain('Banana prata');
+  });
+
+  const table = [
+    row('30', 'Banana, prata, crua', 'Frutas e derivados', 98),
+    row('31', 'Banana, figo, crua', 'Frutas e derivados', 105),
+    row('32', 'Maçã, Fuji, com casca, crua', 'Frutas e derivados', 56),
+    row('33', 'Laranja, pêra, crua', 'Frutas e derivados', 37),
+    row('34', 'Mamão, Papaia, cru', 'Frutas e derivados', 40),
+    row('35', 'Melancia, crua', 'Frutas e derivados', 33),
+    row('36', 'Abacaxi, cru', 'Frutas e derivados', 48),
+    row('37', 'Jamelão, cru', 'Frutas e derivados', 41),
+    row('40', 'Batata, inglesa, crua', 'Verduras, hortaliças e derivados', 64),
+    row('41', 'Batata, doce, cozida', 'Verduras, hortaliças e derivados', 77),
+    row('42', 'Pão, de queijo, cru', 'Verduras, hortaliças e derivados', 295),
+    row('50', 'Porco, lombo, assado', 'Carnes e derivados', 210),
+    row('51', 'Carne, bovina, patinho, sem gordura, grelhado', 'Carnes e derivados', 219),
+    row('52', 'Frango, peito, sem pele, grelhado', 'Carnes e derivados', 159),
+    row('60', 'Cuscuz, de milho, cozido com sal', 'Alimentos preparados', 113),
+    row('61', 'Feijoada', 'Alimentos preparados', 117),
+    row('62', 'Macarrão de trigo cozido', FOOD_AI_CATEGORY, 158),
+    row('63', 'Pizza', FOOD_AI_CATEGORY, 270),
+  ];
+  const pickedFrom = (filter: { likedFoods?: string; dislikedFoods?: string }) =>
+    names(selectFoodCandidates(table, { dietaryRestrictions: [], allergenTerms: [], ...filter }));
+
+  it('oferece o que se acha no mercado, pronto para comer, e deixa a variedade rara de fora', () => {
+    const picked = pickedFrom({});
+    expect(picked).toEqual(
+      expect.arrayContaining([
+        'Banana prata crua',
+        'Maçã Fuji crua com casca',
+        'Batata doce cozida',
+        'Cuscuz de milho cozido com sal',
+        'Macarrão de trigo cozido',
+      ]),
+    );
+    expect(picked.join(' | ')).not.toMatch(/figo|Jamelão|inglesa crua|queijo cru|Feijoada|Pizza/);
+  });
+
+  it('a variedade rara só entra quando é dela que o aluno gosta', () => {
+    expect(pickedFrom({ likedFoods: 'banana' })).not.toContain('Banana figo crua');
+    expect(pickedFrom({ likedFoods: 'jamelão e banana' })).toContain('Jamelão cru');
+    expect(pickedFrom({ likedFoods: 'melancia' }).find((name) => /crua?$/.test(name))).toBe(
+      'Melancia crua',
+    );
+  });
+
+  it('a aversão vale para o alimento dito, sem levar junto o resto do grupo', () => {
+    const withoutPork = pickedFrom({ dislikedFoods: 'carne de porco e maçã' });
+    expect(withoutPork).not.toContain('Lombo de porco assado');
+    expect(withoutPork).not.toContain('Maçã Fuji crua com casca');
+    expect(withoutPork).toEqual(
+      expect.arrayContaining([
+        'Patinho bovino grelhado sem gordura',
+        'Macarrão de trigo cozido',
+        'Banana prata crua',
+      ]),
+    );
+    expect(pickedFrom({ dislikedFoods: 'carne vermelha' }).join(' | ')).not.toMatch(
+      /Patinho|Lombo/,
+    );
+    expect(pickedFrom({ dislikedFoods: 'jiló' })).toEqual(pickedFrom({}));
+  });
+
+  it('cuscuz e macarrão trocam com arroz; prato pronto não vira troca de amido', () => {
+    const carb = (name: string, category: string): FoodCandidate => ({
+      ...candidate('x', name, category, 113, 2, 25, 1),
+    });
+    expect(groupOf(carb('Cuscuz de milho cozido com sal', 'Alimentos preparados'))).toBe('STARCH');
+    expect(groupOf(carb('Brigadeiro', FOOD_AI_CATEGORY))).toBe('OTHER');
   });
 
   it('extrai palavras do texto livre do aluno', () => {

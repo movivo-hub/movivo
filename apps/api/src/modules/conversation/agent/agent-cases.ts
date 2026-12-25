@@ -609,6 +609,30 @@ const reviewCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'lista-de-compras-com-quantidade-calculada',
+    title: 'Lista de compras sai do cardápio, com a conta feita, sem quantidade inventada',
+    message: 'me passa a lista do mercado pra semana, só com as opções A do plano',
+    intents: [
+      { intent: 'NUTRITION_QUESTION', question: 'Qual é a lista de compras da semana do plano?' },
+    ],
+    outcomes: {
+      SHOPPING_LIST: {
+        status: 'INFORMED',
+        reply:
+          'Lista de compras para 7 dias, com a opção A de cada refeição do seu plano:\n\n*Carnes, peixes e ovos*\n- 14 ovos\n- 1,2 kg de peito de frango',
+      },
+    },
+    assertions: [
+      onlyActions(['SHOPPING_LIST'], 'a lista vem da ferramenta'),
+      path('requests.0.days', 'eq', 7, 'uma semana'),
+      path('requests.0.everyOption', 'eq', false, 'só a opção A'),
+      judge(
+        'não escreve outra lista',
+        'A resposta é só uma abertura curta. Não lista alimentos nem quantidades além do que vai no balão seguinte.',
+      ),
+    ],
+  }),
+  agentCase({
     id: 'conteudo-de-um-treino',
     title: 'Pedir o treino de um músculo traz os exercícios dele',
     message: 'me manda o treino de pernas?',

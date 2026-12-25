@@ -1,9 +1,15 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { MEAL_SLOT_LABELS, normalizeFoodName, type PlannedMeal } from '@movivo/shared';
+import {
+  MEAL_SLOT_LABELS,
+  normalizeFoodName,
+  portionLabel,
+  quantityLabel,
+  type PlannedMeal,
+} from '@movivo/shared';
 
-import { brl, OPTION_LETTERS, quantityLabel } from '@/lib/meal-menu';
+import { brl, OPTION_LETTERS } from '@/lib/meal-menu';
 import { kcal, text } from '@/lib/plan-format';
 import { cn } from '@/lib/utils';
 
@@ -125,10 +131,7 @@ export function MealMenu({ meal }: { meal: PlannedMeal }) {
                   </p>
                   {item.swaps.length > 0 ? (
                     <p className="col-span-2 text-label leading-relaxed text-musgo sm:col-span-1 sm:col-start-1">
-                      Troque por:{' '}
-                      {item.swaps
-                        .map((s) => `${quantityLabel(s)} de ${text(normalizeFoodName(s.name))}`)
-                        .join(' · ')}
+                      Troque por: {item.swaps.map((swap) => text(portionLabel(swap))).join(' · ')}
                     </p>
                   ) : null}
                 </li>

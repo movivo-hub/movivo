@@ -18,6 +18,8 @@ import {
   FUELING_STEP_PHASE_LABELS,
   FUELING_TRIAL_FOCUS_LABELS,
   normalizeFoodName,
+  portionLabel,
+  quantityLabel,
   RACE_KIND_LABELS,
   paceClock,
   treadmillSpeedLabel,
@@ -40,7 +42,6 @@ import {
   type Weekday,
 } from '@movivo/shared';
 
-import { quantityLabel } from './calc/menu';
 import {
   COLOR as BRAND,
   ENERGY_LABELS,
@@ -1366,9 +1367,7 @@ function mealTable(meal: NutritionPlanStructure['meals'][number]): Content {
             ...(item.swaps.length > 0
               ? [
                   {
-                    text: `Troque por: ${item.swaps
-                      .map((swap) => `${quantityLabel(swap)} de ${t(normalizeFoodName(swap.name))}`)
-                      .join(' · ')}`,
+                    text: `Troque por: ${item.swaps.map((swap) => t(portionLabel(swap))).join(' · ')}`,
                     fontSize: 7.5,
                     color: COLOR.musgo,
                     lineHeight: 1.3,

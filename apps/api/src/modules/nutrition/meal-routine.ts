@@ -1,5 +1,7 @@
 import { type DailyTargets, type MealSlot, type NutritionPlanStructure } from '@movivo/shared';
 
+import type { LoggedFood } from './day-reading';
+
 export const MEAL_CLOCK: Readonly<Partial<Record<MealSlot, string>>> = {
   BREAKFAST: '07:30',
   MORNING_SNACK: '10:00',
@@ -38,6 +40,8 @@ export interface LoggedMeal {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fiberG: number;
+  foods: readonly LoggedFood[];
   createdAt: Date;
 }
 
@@ -48,7 +52,7 @@ export interface DayTotals {
   fatG: number;
 }
 
-export function dayTotals(meals: readonly LoggedMeal[]): DayTotals {
+export function dayTotals(meals: readonly LoggedMeal[]): DayTotals & { fiberG: number } {
   const sum = (pick: (meal: LoggedMeal) => number) =>
     Math.round(meals.reduce((total, meal) => total + pick(meal), 0));
   return {
@@ -56,6 +60,7 @@ export function dayTotals(meals: readonly LoggedMeal[]): DayTotals {
     proteinG: sum((m) => m.proteinG),
     carbsG: sum((m) => m.carbsG),
     fatG: sum((m) => m.fatG),
+    fiberG: sum((m) => m.fiberG),
   };
 }
 
@@ -126,7 +131,6 @@ export function unknownNumbers(text: string, allowed: readonly number[]): string
 
 export function mealChoices(planned: readonly MealSlot[], logged: readonly MealSlot[]): MealSlot[] {
   const base = planned.length > 0 ? [...new Set(planned)] : [...TRACKED];
-  const done = new Set(logged);
-  const open = base.filter((slot) => !done.has(slot));
-  return open.length > 0 ? open : base;
+  const isLogged = (slot: MealSlot) => logged.includes(slot);
+  return [...base.filter((slot) => !isLogged(slot)), ...base.filter(isLogged)];
 }

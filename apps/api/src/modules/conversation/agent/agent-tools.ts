@@ -16,6 +16,7 @@ import { addDays, mondayOf } from '../../planning/calc/week-planner';
 import { fold } from '../../planning/tasks/common';
 import { minutesOf } from '../conversation-guards';
 import { mentionsOlderDay } from '../meal-words';
+import type { ShoppingRequest } from '../../nutrition/shopping-list';
 import type { WorkoutReport } from '../../training/workout-log';
 import type { RouteItem } from '../route-task';
 
@@ -35,6 +36,7 @@ export interface AgentToolPorts {
   moveSession(from: string, to: string): Promise<FlowReply>;
   recordWeight(kg: number): Promise<FlowReply>;
   recordWorkout(report: WorkoutReport): Promise<FlowReply | null>;
+  shoppingList(request: ShoppingRequest): Promise<FlowReply | null>;
   openCase(summary: string): Promise<FlowReply>;
   evidence(questions: readonly string[]): Promise<readonly EvidenceChunk[]>;
 }
@@ -48,6 +50,7 @@ const CASE_SUMMARY_MAX_CHARS = 400;
 const CASES_PER_DAY = 3;
 const SCHEDULE_CHANGES_PER_DAY = 5;
 const WORKOUT_DAYS_BACK = 7;
+const SHOPPING_MAX_DAYS = 31;
 const EVIDENCE_QUESTIONS = 3;
 const EVIDENCE_QUESTION_CHARS = 300;
 const EVIDENCE_TEXT_CHARS = 1_800;
@@ -184,7 +187,7 @@ const correction = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'corrigir_registro',
     description:
-      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser). "alvo" CADASTRO: série, esforço ou duração de treino, treino contado aqui e anotado por engano, check-in, peso antigo, gostos, aversões e o que ele costuma comer ou beber, restrição alimentar, altura, rotina de cozinha e o contato com ele (menos mensagens, parar ou voltar a acompanhar a alimentação). Se ele está respondendo a uma pergunta sua sobre isso, o "trecho" é a resposta dele.',
+      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser); nome ou quantidade soltos logo depois de um registro parecido ("era integral", "150 g") corrigem esse registro, sem criar outro. "alvo" CADASTRO: série, esforço ou duração de treino, treino contado aqui e anotado por engano, check-in, peso antigo, gostos, aversões e o que ele costuma comer ou beber, restrição alimentar, altura, rotina de cozinha e o contato com ele (menos mensagens, parar ou voltar a acompanhar a alimentação). Se ele está respondendo a uma pergunta sua sobre isso, o "trecho" é a resposta dele.',
     input: z
       .object({
         trecho,
@@ -432,6 +435,26 @@ const flow = (ports: AgentToolPorts) =>
       ),
   });
 
+const shopping = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'lista_de_compras',
+    description:
+      'Manda ao aluno a lista de compras do cardápio dele, com as quantidades já calculadas. "dias": para quantos dias ele quer a lista (sem prazo, 7). "opcoes": TODAS só quando ele quiser variar entre as opções do plano; senão, A.',
+    input: z
+      .object({
+        dias: z.number().int().min(1).max(SHOPPING_MAX_DAYS),
+        opcoes: z.enum(['A', 'TODAS']),
+      })
+      .strict(),
+    effect: 'READ',
+    perform: async (_context, { dias, opcoes }) => {
+      const list = await ports.shoppingList({ days: dias, everyOption: opcoes === 'TODAS' });
+      return list
+        ? toolResultOf(list, { informed: 'INFO', verbatim: true })
+        : refused('NAO_ENCONTRADO', 'o plano dele não tem cardápio com quantidades');
+    },
+  });
+
 const evidence = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'buscar_evidencia',
@@ -488,6 +511,7 @@ export function agentTools(ports: AgentToolPorts): AgentTool[] {
     ),
     teamCase(ports),
     flow(ports),
+    shopping(ports),
     evidence(ports),
   ];
 }

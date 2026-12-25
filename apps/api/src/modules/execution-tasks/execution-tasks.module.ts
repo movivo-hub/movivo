@@ -80,7 +80,7 @@ export class ExecutionTasksModule implements OnModuleInit {
     this.registry.register(mealAdaptTask, mealAdaptCases, mealAdaptChecks);
     this.registry.register(recipeTask, recipeAdaptCases, recipeAdaptChecks);
     this.registry.register(foodLogAckTask, []);
-    this.registry.register(dayReviewTask, []);
+    this.registry.register(dayReviewTask, followUpCases[dayReviewTask.id] ?? []);
     this.registry.register(trainingDailyTask, followUpCases[trainingDailyTask.id] ?? []);
     this.registry.register(wellbeingDailyTask, followUpCases[wellbeingDailyTask.id] ?? []);
     this.registry.register(specialistTalkTask, followUpCases[specialistTalkTask.id] ?? []);

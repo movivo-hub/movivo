@@ -75,6 +75,7 @@ function setup(options: {
         moveSession: vi.fn(),
         recordWeight: vi.fn(),
         recordWorkout: vi.fn(),
+        shoppingList: vi.fn(),
         openCase: vi.fn(),
         evidence: vi.fn(),
       },

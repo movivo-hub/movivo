@@ -24,6 +24,7 @@ import {
 } from '../nutrition/meal-adapt-task';
 import { mealAdaptTaskFor } from '../nutrition/meal-adapt-variants';
 import { trackedSlots } from '../nutrition/meal-routine';
+import { shoppingListMessage, type ShoppingRequest } from '../nutrition/shopping-list';
 import { type RecipeInput, type RecipeOutput } from '../nutrition/recipe-task';
 import { recipeTaskFor } from '../nutrition/recipe-variants';
 import { StudentStateReader } from '../student-state/student-state.reader';
@@ -231,6 +232,16 @@ export class MealCoachService {
       return { status: 'ANSWERED', reply: best.reply };
     }
     return { status: 'INFORMED', reply: msg.RECIPE_FAILED_MESSAGE };
+  }
+
+  async shoppingList(userId: string, request: ShoppingRequest): Promise<MealCoachReply | null> {
+    const plan = await this.foods.activePlan(userId);
+    if (!plan) return { status: 'INFORMED', reply: msg.NO_NUTRITION_PLAN_MESSAGE };
+    const items = plan.meals.flatMap(({ options = [] }) => options.flatMap((o) => o.items));
+    const foods = await this.candidates.byIds(items.map((item) => item.foodId));
+    const categories = new Map(foods.map((food) => [food.id, food.category]));
+    const reply = shoppingListMessage(plan.meals, categories, request);
+    return reply ? { status: 'INFORMED', reply } : null;
   }
 
   private async context(request: MealCoachRequest | RecipeRequest): Promise<

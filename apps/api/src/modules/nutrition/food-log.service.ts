@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import { PinoLogger } from 'nestjs-pino';
 
 import {
@@ -26,6 +26,7 @@ import { OutboxRelay } from '../domain-events/outbox-relay';
 import { localParts } from '../training/eligibility';
 import { trainingDatesOf } from '../training/training-day';
 import { todayIn } from '../planning/plan-generation.service';
+import { USUAL_DAYS, eatenLately } from './eaten-lately';
 import { foodLogTask, type FoodLogInput, type FoodLogOutput } from './food-log-task';
 import { foodResolveTask } from './food-resolve-task';
 import { mealPhotoTask } from '../vision/vision-tasks';
@@ -36,6 +37,8 @@ const NO_CONTEXT = {
   methodology: async () => ({ text: '', versions: {} }),
   state: async () => ({ slices: {}, version: 0 }),
 };
+
+const USUAL_MEALS = 150;
 
 function shiftDay(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00.000Z`);
@@ -63,6 +66,7 @@ export interface FoodReading {
   totals: NutrientTotals;
   needsClarification: string | null;
   discard: boolean;
+  repeated: boolean;
 }
 
 export interface PhotoInput {
@@ -145,6 +149,7 @@ export class FoodLogService {
       totals: await this.foods.totals(items),
       needsClarification: output.needsClarification,
       discard: output.discard === true,
+      repeated: output.repeated === true,
     };
   }
 
@@ -163,6 +168,7 @@ export class FoodLogService {
       totals: await this.foods.totals(items),
       needsClarification: null,
       discard: false,
+      repeated: false,
     };
   }
 
@@ -181,10 +187,33 @@ export class FoodLogService {
         ...(context.plan ? { plan: context.plan } : {}),
         ...(context.previous ? { previous: context.previous } : {}),
         ...(context.queried ? { queried: context.queried } : {}),
+        ...(await this.eatenLately(userId, today)),
       },
       { userId, sources: NO_CONTEXT },
     );
     return { today, localTime, output: run.output };
+  }
+
+  private async eatenLately(userId: string, today: string) {
+    const meals = await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx
+        .select({ loggedOn: foodLogs.loggedOn, meal: foodLogs.meal, items: foodLogs.items })
+        .from(foodLogs)
+        .where(
+          and(
+            eq(foodLogs.userId, userId),
+            eq(foodLogs.confirmed, true),
+            gte(foodLogs.loggedOn, shiftDay(today, -USUAL_DAYS)),
+          ),
+        )
+        .orderBy(desc(foodLogs.createdAt))
+        .limit(USUAL_MEALS),
+    );
+    return eatenLately(
+      meals.map((meal) => ({ ...meal, meal: meal.meal as MealSlot })),
+      today,
+      shiftDay(today, -1),
+    );
   }
 
   async draftFromPhoto(
@@ -318,27 +347,28 @@ export class FoodLogService {
   async match(userId: string, items: readonly InterpretedItem[]): Promise<FoodDraftItem[]> {
     const matched: FoodDraftItem[] = [];
     const pending: { position: number; label: string; candidates: FoodMatch[] }[] = [];
+    const best = await this.foods.bestMatches(items.map((item) => item.label));
     for (const [position, item] of items.entries()) {
-      const [best] = await this.foods.search(item.label, 1);
+      const found = best[position];
       matched.push({
-        foodItemId: best?.id ?? null,
+        foodItemId: found?.id ?? null,
         label: item.label,
         grams: item.grams,
         portionSource: item.portionSource,
-        matchedName: best?.name ?? null,
-        ...(best?.category === FOOD_AI_CATEGORY
+        matchedName: found?.name ?? null,
+        ...(found?.category === FOOD_AI_CATEGORY
           ? {
               estimatedPer100g: {
-                energyKcal: best.per100g.energyKcal,
-                proteinG: best.per100g.proteinG,
-                carbsG: best.per100g.carbsG,
-                fatG: best.per100g.fatG,
-                fiberG: best.per100g.fiberG ?? 0,
+                energyKcal: found.per100g.energyKcal,
+                proteinG: found.per100g.proteinG,
+                carbsG: found.per100g.carbsG,
+                fatG: found.per100g.fatG,
+                fiberG: found.per100g.fiberG ?? 0,
               },
             }
           : {}),
       });
-      if (!best) {
+      if (!found) {
         pending.push({
           position,
           label: item.label,

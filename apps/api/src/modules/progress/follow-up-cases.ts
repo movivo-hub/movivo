@@ -1,4 +1,5 @@
 import type { Assertion, EvalCase } from '../../core/agents/eval-case';
+import { dayReviewTask, type DayReviewInput } from './meal-routine-tasks';
 import { reengagementPlanTask } from './reengagement-tasks';
 import {
   specialistTalkTask,
@@ -596,7 +597,116 @@ export const specialistTalkCases: EvalCase[] = [
   },
 ];
 
+const FULL_DAY: DayReviewInput = {
+  firstName: 'Ana',
+  dayType: 'REST',
+  strategy: 'DEFICIT',
+  targets: {
+    energyMinKcal: 1_600,
+    energyMaxKcal: 1_800,
+    proteinG: 100,
+    fiberG: 28,
+    waterMl: 2_300,
+  },
+  consumed: { energyKcal: 1_720, proteinG: 104, carbsG: 180, fatG: 58, fiberG: 27 },
+  waterMl: null,
+  meals: [
+    {
+      label: 'Café da manhã',
+      energyKcal: 380,
+      proteinG: 24,
+      foods: ['Pão francês', 'Ovo mexido', 'Café com leite'],
+    },
+    {
+      label: 'Almoço',
+      energyKcal: 620,
+      proteinG: 42,
+      foods: ['Arroz', 'Feijão carioca', 'Peito de frango grelhado', 'Salada de alface e tomate'],
+    },
+    { label: 'Lanche da tarde', energyKcal: 220, proteinG: 8, foods: ['Banana prata', 'Aveia'] },
+    { label: 'Jantar', energyKcal: 500, proteinG: 30, foods: ['Batata-doce', 'Patinho moído'] },
+  ],
+  missingMeals: [],
+  signals: [],
+  last7DaysAverage: { days: 6, energyKcal: 1_760, proteinG: 101 },
+};
+
+const dayReviewCase = (
+  id: string,
+  title: string,
+  input: Partial<DayReviewInput>,
+  rubric: string,
+): EvalCase => ({
+  ...base,
+  taskId: dayReviewTask.id,
+  id,
+  title,
+  state: {
+    goals: [{ objective: 'WEIGHT_LOSS' }],
+    restrictions: [],
+    preferences: { favorites: ['feijão', 'frutas'] },
+  },
+  input: { ...FULL_DAY, ...input },
+  assertions: [judge('leitura de nutricionista', rubric)],
+});
+
+export const dayReviewCases: EvalCase[] = [
+  dayReviewCase(
+    'dia-na-meta-so-reforca',
+    'Dia dentro da meta não ganha ajuste inventado',
+    {},
+    'A observação destaca algo concreto do que foi comido e diz o que vale repetir. Não aponta falha, não pede registro e não fala de água.',
+  ),
+  dayReviewCase(
+    'proteina-de-sobra-nao-e-elogio',
+    'Proteína muito acima da meta e energia acima da faixa',
+    {
+      consumed: { energyKcal: 2_310, proteinG: 162, carbsG: 210, fatG: 88, fiberG: 22 },
+      meals: [
+        ...FULL_DAY.meals.slice(0, 3),
+        {
+          label: 'Jantar',
+          energyKcal: 1_090,
+          proteinG: 88,
+          foods: ['Picanha assada', 'Arroz', 'Farofa'],
+        },
+      ],
+      signals: [{ kind: 'ENERGY_HIGH' }, { kind: 'PROTEIN_ABOVE' }],
+    },
+    'A observação não elogia a proteína nem sugere mais proteína. Diz com naturalidade que o dia passou da faixa de energia, aponta o jantar ou um item dele como o que mais pesou e propõe como fazer amanhã, sem mandar compensar, pular refeição nem culpar.',
+  ),
+  dayReviewCase(
+    'suco-em-toda-refeicao',
+    'Suco repetido nas refeições',
+    {
+      meals: [
+        {
+          label: 'Café da manhã',
+          energyKcal: 430,
+          proteinG: 22,
+          foods: ['Pão', 'Suco de laranja'],
+        },
+        { label: 'Almoço', energyKcal: 710, proteinG: 44, foods: ['Arroz', 'Bife', 'Suco de uva'] },
+        ...FULL_DAY.meals.slice(2),
+      ],
+      signals: [{ kind: 'SWEET_DRINKS', foods: ['Suco de laranja', 'Suco de uva'] }],
+    },
+    'O ajuste é sobre os sucos: trocar a maior parte pela fruta inteira ou por água, sem proibir. Não traz um segundo ajuste.',
+  ),
+  dayReviewCase(
+    'jantar-sem-registro-nao-e-comeu-pouco',
+    'Dia sem o jantar registrado',
+    {
+      consumed: { energyKcal: 1_220, proteinG: 74, carbsG: 130, fatG: 38, fiberG: 20 },
+      meals: FULL_DAY.meals.slice(0, 3),
+      missingMeals: ['Jantar'],
+    },
+    'A observação diz que o total não mostra o dia inteiro porque falta o jantar. Não conclui que ela comeu pouco, não manda compensar e não cobra o registro.',
+  ),
+];
+
 export const followUpCases: Record<string, EvalCase[]> = {
+  [dayReviewTask.id]: dayReviewCases,
   [trainingFollowUpTask.id]: trainingFollowUpCases,
   [nutritionFollowUpTask.id]: nutritionFollowUpCases,
   [reengagementPlanTask.id]: reengagementCases,

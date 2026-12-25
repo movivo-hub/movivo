@@ -643,6 +643,7 @@ export class ConversationOrchestrator {
             logged && { status: 'EXECUTED', reply: msg.workoutLoggedMessage(logged, ctx.today) }
           );
         },
+        shoppingList: (request) => this.mealCoach.shoppingList(userId, request),
         openCase: async (summary) => {
           const domain = holdDomainOf(agentTopicsOf(routed.items).topic);
           await this.openCase(userId, 'NO_APPLICABLE_POLICY', domain, summary, 'NORMAL');

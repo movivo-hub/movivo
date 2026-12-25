@@ -11,13 +11,13 @@ import {
 import { defineAgentTask, type Validator, type Violation } from '../../../core/agents/agent-task';
 import { macroKcal, weeklyLossPct } from '../calc/energy';
 import { allergenInName, allergenTerms } from '../calc/allergens';
-import { FORBIDDEN_FOODS, mentions } from '../calc/food-rules';
+import { breaksRestriction } from '../calc/food-rules';
 import {
   buildOption,
   dailyCost,
   draftMealSchema,
   foodCandidateSchema,
-  foodNamesOf,
+  foodsOf,
   groupOf,
   mealTarget,
   type DraftMeal,
@@ -233,21 +233,19 @@ export const nutritionEditValidators: Validator<NutritionInput, NutritionOutput>
     const hasAllergen = allergenInName(allergens);
     const foods = foodMap(input);
     output.meals.forEach((meal, index) => {
-      for (const { path, name } of foodNamesOf(meal, foods)) {
+      for (const { path, food } of foodsOf(meal, foods)) {
         for (const restriction of input.dietaryRestrictions) {
-          for (const term of FORBIDDEN_FOODS[restriction] ?? []) {
-            if (mentions(name, term)) {
-              violations.push({
-                path: `meals.${index}.${path}`,
-                message: `"${name}" contraria a restrição ${restriction} (contém ${term})`,
-              });
-            }
+          if (breaksRestriction(restriction, food)) {
+            violations.push({
+              path: `meals.${index}.${path}`,
+              message: `"${food.name}" contraria a restrição ${restriction}`,
+            });
           }
         }
-        if (hasAllergen(name)) {
+        if (hasAllergen(food.name)) {
           violations.push({
             path: `meals.${index}.${path}`,
-            message: `"${name}" não combina com a alergia ou intolerância registrada (${allergens.join(', ')})`,
+            message: `"${food.name}" não combina com a alergia ou intolerância registrada (${allergens.join(', ')})`,
           });
         }
       }

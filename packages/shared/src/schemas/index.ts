@@ -40,6 +40,7 @@ export * from './training/execution.schema';
 export * from './student/goal.schema';
 export * from './student/student-state.schema';
 export * from './nutrition/food-name';
+export * from './nutrition/portion';
 export * from './nutrition/nutrition.schema';
 export * from './body/body.schema';
 export * from './body/photo-assessment-audit.schema';

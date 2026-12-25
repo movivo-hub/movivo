@@ -1,7 +1,7 @@
 import type { PlanRead } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
-import { buildOption, quantityLabel, type FoodCandidate } from './calc/menu';
+import { buildOption, type FoodCandidate } from './calc/menu';
 import { pdfText, referenceNote, sessionLines } from './plan-pdf';
 import {
   howItWorks,
@@ -260,7 +260,7 @@ describe('plan-pdf', () => {
     expect(text).toContain('Caloria do dia');
     expect(text).not.toMatch(/Energia do dia/);
     expect(text).toContain('Ovo de galinha cozido');
-    expect(text).toContain('Pão francês');
+    expect(text).toContain('Troque por: 50 g de pão francês');
     expect(text).not.toContain('Ovo, de galinha');
   });
 
@@ -590,19 +590,5 @@ describe('protocol-pdf com cardápio', () => {
     });
     expect(withFree.subarray(0, 5).toString()).toBe('%PDF-');
     expect(withFree.length).toBeGreaterThan(pdf.length);
-  });
-
-  it('descreve a quantidade com a medida caseira quando há', () => {
-    expect(quantityLabel({ grams: 100, unit: { singular: 'ovo', plural: 'ovos' }, units: 2 })).toBe(
-      '2 ovos',
-    );
-    expect(
-      quantityLabel({ grams: 50, unit: { singular: 'fatia', plural: 'fatias' }, units: 1 }),
-    ).toBe('1 fatia');
-    expect(quantityLabel({ grams: 120 })).toBe('120 g');
-    expect(quantityLabel({ grams: 250, name: 'Leite, de vaca, integral' })).toBe('250 ml');
-    expect(
-      quantityLabel({ grams: 175, unit: { singular: 'ovo', plural: 'ovos' }, units: 3.5 }),
-    ).toBe('175 g');
   });
 });

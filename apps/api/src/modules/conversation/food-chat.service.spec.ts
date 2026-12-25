@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { FoodChatService, unmatchedLabels } from './food-chat.service';
+import { MealTrailStore } from './meal-trail.store';
+import { RepeatedMealService } from './repeated-meal.service';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-11-11T18:00:00Z');
@@ -91,15 +93,16 @@ function build(overrides: Record<string, unknown> = {}) {
     }),
   };
   const queues = { enqueue: vi.fn().mockResolvedValue(undefined) };
+  const trail = new MealTrailStore(redis as never, keys as never);
   const service = new FoodChatService(
     foods as never,
     runner as never,
     state as never,
     { render: vi.fn() } as never,
     {} as never,
-    redis as never,
-    keys as never,
+    trail,
     questions as never,
+    new RepeatedMealService(foods as never, questions as never, trail),
     queues as never,
     { setContext: vi.fn(), warn: vi.fn() } as never,
   );
@@ -414,12 +417,12 @@ describe('FoodChatService · a refeição vem do aluno (achado de 2026-12-14)', 
     expect(reply.status).toBe('ASKED');
     expect(reply.messages).toHaveLength(1);
     expect(reply.messages[0]).toMatch(
-      /^Anotei: arroz branco cozido\.\nQual refeição é essa\?\n1\. Almoço\n2\. Jantar\n/,
+      /^Anotei: arroz branco cozido\.\nQual refeição é essa\?\n1\. Almoço\n2\. Jantar\n3\. Café da manhã \(junto do que já registrei\)\n4\. Lanche da tarde \(junto/,
     );
     expect(reply.messages[0]).toMatch(/Me responde com o número ou o nome da refeição\./);
     expect(questions.push).toHaveBeenCalledWith(USER, {
       logId: 'log-foto',
-      choices: ['LUNCH', 'DINNER'],
+      choices: ['LUNCH', 'DINNER', 'BREAKFAST', 'AFTERNOON_SNACK'],
     });
     expect(queues.enqueue).toHaveBeenCalledWith(
       'student-follow-up',
@@ -732,7 +735,7 @@ describe('FoodChatService · só os fatos', () => {
     foods.latestLog.mockResolvedValue({
       id: 'log-novo',
       meal: 'AFTERNOON_SNACK',
-      items: [MANGO],
+      items: [{ ...MANGO, grams: 100 }],
       loggedOn: '2026-11-11',
     });
     const corrected = await service.correct(USER, 'foram duas', {}, NOW, { factsOnly: true });
@@ -755,5 +758,484 @@ describe('FoodChatService · só os fatos', () => {
     expect(logged.alerts).toHaveLength(1);
     expect(logged.messages).toHaveLength(2);
     expect(logged.messages[0]).toBe(logged.alerts?.[0]);
+  });
+});
+
+describe('FoodChatService · a mesma refeição contada de novo (achado de 2026-12-20)', () => {
+  const NUTS = { ...MANGO, foodItemId: null, label: 'castanha de caju', grams: 20 };
+  const YOGURT = { ...MANGO, foodItemId: null, label: 'iogurte de morango', grams: 120 };
+  const JUICE = { ...MANGO, foodItemId: null, label: 'suco de laranja', grams: 250 };
+  const photo = { mediaType: 'image/jpeg', base64: 'x' } as never;
+  const plain = ({
+    matchedName: _matched,
+    ...item
+  }: Omit<typeof MANGO, 'foodItemId'> & { foodItemId: string | null }) => item;
+  const log = (over: Record<string, unknown> = {}) => ({
+    id: 'log-lanche',
+    meal: 'AFTERNOON_SNACK',
+    items: [NUTS, YOGURT].map(plain),
+    loggedOn: '2026-11-11',
+    source: 'TEXT',
+    confirmed: true,
+    energyKcal: 200,
+    totals: TOTALS,
+    ...over,
+  });
+  const draft = (over: Record<string, unknown> = {}) => ({
+    logId: 'log-rascunho',
+    meal: 'AFTERNOON_SNACK',
+    items: [NUTS, YOGURT],
+    totals: TOTALS,
+    needsClarification: null,
+    mealStated: true,
+    ...over,
+  });
+  const reading = (over: Record<string, unknown> = {}) => ({
+    meal: null,
+    items: [NUTS, YOGURT],
+    totals: TOTALS,
+    needsClarification: null,
+    discard: false,
+    repeated: false,
+    ...over,
+  });
+  const readingOf = (over: Record<string, unknown> = {}) =>
+    vi.fn().mockResolvedValue(reading(over));
+  const draftsOf = (over: Record<string, unknown> = {}) =>
+    vi.fn().mockResolvedValue({ drafts: [draft(over)], needsClarification: null });
+  const findOf = (...logs: ReturnType<typeof log>[]) =>
+    vi.fn(async (_user: string, id: string) => logs.find((entry) => entry.id === id) ?? null);
+  const dayOf = (...logs: ReturnType<typeof log>[]) => vi.fn().mockResolvedValue({ ...DAY, logs });
+
+  describe('texto', () => {
+    it('refeição já registrada com os mesmos alimentos é atualizada, sem um segundo registro', async () => {
+      const { service, foods } = build({
+        draftsFromText: draftsOf(),
+        day: dayOf(log()),
+        readText: readingOf({ items: [{ ...NUTS, grams: 30 }, YOGURT] }),
+      });
+      const reply = await service.logText(USER, 'lanche da tarde: 30 g de castanha e iogurte', NOW);
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-rascunho');
+      expect(foods.confirm).not.toHaveBeenCalled();
+      expect(foods.replaceItems.mock.calls[0]?.slice(0, 3)).toEqual([
+        USER,
+        'log-lanche',
+        'AFTERNOON_SNACK',
+      ]);
+      expect(reply.messages[0]).toMatch(/^Corrigido! Registrei seu lanche da tarde/);
+    });
+
+    it('a mesma mensagem mandada de novo só confirma o registro', async () => {
+      const { service, foods } = build({
+        draftsFromText: draftsOf(),
+        day: dayOf(log()),
+        readText: readingOf(),
+      });
+      const reply = await service.logText(USER, 'lanche da tarde: castanha e iogurte', NOW);
+      expect(foods.replaceItems).not.toHaveBeenCalled();
+      expect(reply).toEqual({
+        status: 'LOGGED',
+        messages: [
+          'Isso já está registrado no lanche da tarde. Se faltou alguma coisa, é só me contar.',
+        ],
+      });
+    });
+
+    it('nome de alimento solto logo depois de um registro parecido corrige o registro', async () => {
+      const natural = log({
+        items: [
+          { ...plain(YOGURT), label: 'iogurte natural' },
+          { ...plain(YOGURT), label: 'morango cru' },
+        ],
+      });
+      const { service, foods, store, questions } = build({
+        draftsFromText: draftsOf({ meal: 'DINNER', mealStated: false, items: [YOGURT] }),
+        find: findOf(natural),
+        readText: readingOf({ items: [YOGURT] }),
+      });
+      store.set('meal-log:just-logged', 'log-lanche');
+      const reply = await service.logText(USER, 'iogurte de morango', NOW);
+      expect(questions.push).not.toHaveBeenCalled();
+      expect(foods.replaceItems).toHaveBeenCalledWith(USER, 'log-lanche', 'AFTERNOON_SNACK', [
+        plain(YOGURT),
+      ]);
+      expect(reply.messages[0]).toMatch(/^Corrigido!/);
+    });
+
+    it('"mais um" é outra porção; o de ontem não se mistura com o de hoje', async () => {
+      const more = build({ draftsFromText: draftsOf(), day: dayOf(log()) });
+      await more.service.logText(USER, 'comi mais um iogurte com castanha no lanche da tarde', NOW);
+      expect(more.foods.confirm).toHaveBeenCalledOnce();
+      const other = build({ draftsFromText: draftsOf({ mealStated: false }), find: findOf(log()) });
+      other.store.set('meal-log:just-logged', 'log-lanche');
+      await other.service.logText(USER, 'ontem comi castanha e iogurte', NOW);
+      expect(other.questions.push).toHaveBeenCalledOnce();
+    });
+
+    it('fecha a pergunta da foto da mesma refeição e pergunta a próxima da fila', async () => {
+      const seen = log({ id: 'log-foto', confirmed: false, source: 'PHOTO' });
+      const waiting = log({ id: 'log-espera', confirmed: false, items: [plain(MANGO)] });
+      const { service, foods, open } = build({
+        draftsFromText: draftsOf(),
+        find: findOf(seen, waiting),
+        day: dayOf(),
+      });
+      open.push({ logId: 'log-foto', choices: ['DINNER'] });
+      open.push({ logId: 'log-espera', choices: ['DINNER'] });
+      const reply = await service.logText(USER, 'lanche da tarde: castanha e iogurte', NOW);
+      expect(foods.confirm).toHaveBeenCalledOnce();
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-foto');
+      expect(open.map((question) => question.logId)).toEqual(['log-espera']);
+      expect(reply.status).toBe('ASKED');
+      expect(reply.messages.at(-1)).toMatch(/^Anotei: manga\.\nQual refeição é essa\?/);
+    });
+
+    it('pergunta sobre o que só apareceu na foto; o que quase não pesa fica de fora', async () => {
+      const seen = log({
+        id: 'log-foto',
+        confirmed: false,
+        source: 'PHOTO',
+        items: [NUTS, YOGURT, JUICE].map(plain),
+      });
+      const { service, foods, open, store } = build({
+        draftsFromText: draftsOf(),
+        find: findOf(seen),
+        day: dayOf(),
+      });
+      open.push({ logId: 'log-foto', choices: ['DINNER'] });
+      const reply = await service.logText(USER, 'lanche da tarde: castanha e iogurte', NOW);
+      expect(foods.replaceItems).toHaveBeenCalledWith(USER, 'log-foto', 'AFTERNOON_SNACK', [
+        plain(JUICE),
+      ]);
+      expect(reply.messages.at(-1)).toMatch(/Nela vi também:\n- 250 g de suco de laranja/);
+      expect(store.get('meal-log:photo-check')).toBe('log-foto');
+
+      const light = build({
+        draftsFromText: draftsOf(),
+        find: findOf(seen),
+        day: dayOf(),
+        replaceItems: vi.fn().mockResolvedValue({ ...TOTALS, energyKcal: 9 }),
+      });
+      light.open.push({ logId: 'log-foto', choices: ['DINNER'] });
+      const quiet = await light.service.logText(USER, 'lanche da tarde: castanha e iogurte', NOW);
+      expect(quiet.status).toBe('LOGGED');
+      expect(light.foods.remove).toHaveBeenCalledWith(USER, 'log-foto');
+    });
+
+    it('não mexe em foto de outra comida, em registro pronto nem em pergunta de texto', async () => {
+      const other = log({
+        id: 'log-foto',
+        confirmed: false,
+        source: 'PHOTO',
+        items: [plain(JUICE)],
+      });
+      const text = log({ id: 'log-texto', confirmed: false });
+      const { service, foods, open, questions } = build({
+        draftsFromText: draftsOf(),
+        find: findOf(other, text, log({ id: 'log-pronto', source: 'PHOTO' })),
+        day: dayOf(),
+      });
+      for (const logId of ['log-foto', 'log-texto', 'log-pronto', 'log-sumiu']) {
+        open.push({ logId, choices: ['DINNER'] });
+      }
+      const reply = await service.logText(USER, 'lanche da tarde: castanha e iogurte', NOW);
+      expect(reply.status).toBe('LOGGED');
+      expect(questions.take).not.toHaveBeenCalled();
+      expect(foods.remove).not.toHaveBeenCalled();
+    });
+
+    it('sem dizer a refeição, completa a pergunta da foto em vez de abrir outra', async () => {
+      const seen = log({
+        id: 'log-foto',
+        confirmed: false,
+        source: 'PHOTO',
+        items: [YOGURT, JUICE].map(plain),
+      });
+      const { service, foods, open, questions } = build({
+        draftsFromText: draftsOf({ mealStated: false }),
+        find: findOf(seen),
+        day: dayOf(),
+      });
+      open.push({ logId: 'log-foto', choices: ['AFTERNOON_SNACK', 'DINNER'] });
+      const reply = await service.logText(USER, '20 g de castanha e 120 g de iogurte', NOW);
+      expect(foods.replaceItems).toHaveBeenCalledWith(
+        USER,
+        'log-foto',
+        'AFTERNOON_SNACK',
+        [NUTS, YOGURT, JUICE].map(plain),
+      );
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-rascunho');
+      expect(questions.push).not.toHaveBeenCalled();
+      expect(reply.messages).toEqual([expect.stringMatching(/Qual refeição é essa\?\n1\. Lanche/)]);
+    });
+
+    it('pergunta que some no meio não manda balão vazio', async () => {
+      const seen = log({ id: 'log-foto', confirmed: false, source: 'PHOTO' });
+      const { service, questions } = build({
+        draftsFromText: draftsOf({ mealStated: false }),
+        find: findOf(seen),
+        day: dayOf(),
+      });
+      questions.open.mockResolvedValueOnce([{ logId: 'log-foto', choices: ['DINNER'] }]);
+      const reply = await service.logText(USER, 'castanha e iogurte', NOW);
+      expect(reply.messages).toEqual([]);
+    });
+  });
+
+  describe('foto', () => {
+    const photoDraft = (over: Record<string, unknown> = {}) =>
+      vi.fn().mockResolvedValue(draft({ logId: 'log-foto', mealStated: false, ...over }));
+
+    it('depois do texto da mesma refeição não vira outro registro', async () => {
+      const { service, foods, store, questions } = build({
+        draftFromPhoto: photoDraft(),
+        find: findOf(log()),
+      });
+      store.set('meal-log:just-logged', 'log-lanche');
+      const reply = await service.logPhoto(USER, photo, null, NOW);
+      expect(reply).toEqual({
+        status: 'LOGGED',
+        messages: [expect.stringMatching(/^Essa foto é do lanche da tarde que você já me contou/)],
+      });
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-foto');
+      expect(questions.push).not.toHaveBeenCalled();
+    });
+
+    it('com algo a mais, pergunta se entra; "sim" registra só o que faltava', async () => {
+      const extras = log({ id: 'log-foto', confirmed: false, items: [plain(JUICE)] });
+      const { service, foods, store } = build({
+        draftFromPhoto: photoDraft({ items: [NUTS, YOGURT, JUICE] }),
+        find: findOf(log(), extras),
+      });
+      store.set('meal-log:just-logged', 'log-lanche');
+      const asked = await service.logPhoto(USER, photo, null, NOW);
+      expect(asked.status).toBe('ASKED');
+      expect(asked.messages[0]).toMatch(/suco de laranja/);
+      const answered = await service.answerPhotoCheck(USER, 'comi sim', NOW);
+      expect(answered?.status).toBe('LOGGED');
+      expect(foods.confirm).toHaveBeenCalledWith(USER, 'log-foto', {
+        meal: 'AFTERNOON_SNACK',
+        items: [plain(JUICE)],
+      });
+    });
+
+    it('de outra refeição ou de outra porção segue como registro novo', async () => {
+      const dinner = build({
+        draftFromPhoto: photoDraft({ meal: 'DINNER', mealStated: true }),
+        find: findOf(log()),
+      });
+      dinner.store.set('meal-log:just-logged', 'log-lanche');
+      await dinner.service.logPhoto(USER, photo, 'jantar', NOW);
+      expect(dinner.foods.confirm).toHaveBeenCalledOnce();
+      const more = build({ draftFromPhoto: photoDraft(), find: findOf(log()) });
+      more.store.set('meal-log:just-logged', 'log-lanche');
+      const reply = await more.service.logPhoto(USER, photo, 'comi outro', NOW);
+      expect(reply.messages[0]).toMatch(/Qual refeição é essa\?/);
+    });
+
+    it('segunda foto do mesmo prato entra na pergunta que já está aberta', async () => {
+      const first = log({
+        id: 'log-1',
+        confirmed: false,
+        source: 'PHOTO',
+        items: [plain(YOGURT)],
+      });
+      const { service, foods, open } = build({
+        draftFromPhoto: photoDraft({ items: [{ ...YOGURT, grams: 300 }, JUICE] }),
+        find: findOf(first),
+      });
+      open.push({ logId: 'log-1', choices: ['DINNER'] });
+      await service.logPhoto(USER, photo, null, NOW);
+      expect(foods.replaceItems).toHaveBeenCalledWith(USER, 'log-1', 'AFTERNOON_SNACK', [
+        plain(YOGURT),
+        plain(JUICE),
+      ]);
+    });
+
+    it('sem comida legível, descarta o rascunho e pergunta', async () => {
+      const { service, foods } = build({ draftFromPhoto: photoDraft({ items: [] }) });
+      expect((await service.logPhoto(USER, photo, null, NOW)).status).toBe('ASKED');
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-foto');
+    });
+
+    it('respondida com uma refeição que já tem esses alimentos não soma de novo', async () => {
+      const seen = log({ id: 'log-foto', confirmed: false, source: 'PHOTO' });
+      const { service, foods, open } = build({ find: findOf(seen), day: dayOf(log()) });
+      open.push({ logId: 'log-foto', choices: ['DINNER'] });
+      const reply = await service.answerMealQuestion(
+        USER,
+        'Lanche da tarde não tem nas opções',
+        NOW,
+      );
+      expect(reply?.messages[0]).toMatch(/^Essa foto é do lanche da tarde que você já me contou/);
+      expect(foods.confirm).not.toHaveBeenCalled();
+    });
+
+    it('sem resposta, cai fora calada se a refeição daquela hora já tem esses alimentos', async () => {
+      const seen = log({ id: 'log-foto', confirmed: false, source: 'PHOTO' });
+      const { service, foods, open } = build({ find: findOf(seen), day: dayOf(log()) });
+      open.push({ logId: 'log-foto', choices: ['DINNER'] });
+      expect(await service.resolveUnanswered(USER, 'log-foto', NOW)).toEqual([]);
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-foto');
+      expect(foods.confirm).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('conferência da foto', () => {
+    const waiting = () => {
+      const built = build({
+        find: findOf(log({ id: 'log-foto', confirmed: false, items: [plain(JUICE)] })),
+        readText: readingOf({ items: [{ ...JUICE, grams: 100 }] }),
+      });
+      built.store.set('meal-log:photo-check', 'log-foto');
+      return built;
+    };
+
+    it('"não" deixa de fora', async () => {
+      for (const text of ['não', 'Não, obrigada', 'comi não']) {
+        const { service, foods, store } = waiting();
+        const reply = await service.answerPhotoCheck(USER, text, NOW);
+        expect(reply?.messages[0]).toMatch(/deixei isso de fora/);
+        expect(foods.remove).toHaveBeenCalledWith(USER, 'log-foto');
+        expect(store.has('meal-log:photo-check')).toBe(false);
+      }
+    });
+
+    it('"sim, mas só" lê a resposta; outro assunto não é resposta e não registra nada', async () => {
+      const partly = waiting();
+      await partly.service.answerPhotoCheck(USER, 'sim, mas só metade do suco', NOW);
+      expect(partly.foods.confirm).toHaveBeenCalledWith(USER, 'log-foto', {
+        meal: 'AFTERNOON_SNACK',
+        items: [{ ...plain(JUICE), grams: 100 }],
+      });
+      const amount = waiting();
+      expect((await amount.service.answerPhotoCheck(USER, 'foram 100 ml', NOW))?.status).toBe(
+        'LOGGED',
+      );
+      const other = waiting();
+      expect(
+        await other.service.answerPhotoCheck(USER, 'qual é o meu treino de hoje?', NOW),
+      ).toBeNull();
+      expect(other.foods.readText).not.toHaveBeenCalled();
+      expect(other.store.has('meal-log:photo-check')).toBe(true);
+    });
+
+    it('rascunho que sumiu encerra a conferência; resposta sem alimento segue a conversa', async () => {
+      const gone = build();
+      gone.store.set('meal-log:photo-check', 'log-foto');
+      expect(await gone.service.answerPhotoCheck(USER, 'sim', NOW)).toBeNull();
+      expect(gone.store.has('meal-log:photo-check')).toBe(false);
+      const empty = waiting();
+      empty.foods.readText.mockResolvedValue(reading({ items: [] }));
+      expect(await empty.service.answerPhotoCheck(USER, 'que suco é esse?', NOW)).toBeNull();
+    });
+  });
+
+  describe('correção', () => {
+    it('que não muda nada mostra o registro e pergunta, sem dizer "Corrigido!"', async () => {
+      const { service, foods } = build({
+        latestLog: vi.fn().mockResolvedValue(log()),
+        readText: readingOf(),
+        day: dayOf(log()),
+      });
+      const reply = await service.correct(USER, 'não está certo', {}, NOW);
+      expect(reply?.status).toBe('ASKED');
+      expect(reply?.messages[0]).toMatch(/^Seu lanche da tarde está registrado assim:/);
+      expect(foods.replaceItems).not.toHaveBeenCalled();
+    });
+
+    it('"isso" depois do registro só confirma, sem ler de novo', async () => {
+      const { service, foods } = build({ latestLog: vi.fn().mockResolvedValue(log()) });
+      const reply = await service.correct(USER, 'Isso', {}, NOW);
+      expect(reply?.messages[0]).toMatch(/^Isso já está registrado no lanche da tarde/);
+      expect(foods.readText).not.toHaveBeenCalled();
+    });
+
+    it('levar o registro para a refeição que já tem os mesmos alimentos deixa um só', async () => {
+      const dinner = log({ id: 'log-foto', meal: 'DINNER' });
+      const { service, foods } = build({
+        latestLog: vi.fn().mockResolvedValue(dinner),
+        readText: readingOf({ meal: 'AFTERNOON_SNACK' }),
+        day: dayOf(dinner, log()),
+      });
+      const reply = await service.correct(
+        USER,
+        'castanha e iogurte foi o lanche da tarde',
+        {},
+        NOW,
+      );
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-lanche');
+      expect(foods.replaceItems.mock.calls[0]?.slice(1, 3)).toEqual([
+        'log-foto',
+        'AFTERNOON_SNACK',
+      ]);
+      expect(reply?.messages[0]).toBe(
+        'Essa refeição estava contada duas vezes. Deixei um registro só.',
+      );
+      expect(reply?.messages[1]).toMatch(/^Corrigido! Registrei seu lanche da tarde/);
+    });
+
+    it('"você contou dois lanches" junta os dois e fica com as medidas que o aluno disse', async () => {
+      const told = log({
+        id: 'log-dito',
+        items: [{ ...plain(YOGURT), grams: 160, portionSource: 'DECLARED' }],
+      });
+      const seen = log({ id: 'log-foto' });
+      const { service, foods } = build({
+        latestLog: vi.fn().mockResolvedValue(seen),
+        readText: readingOf({ repeated: true }),
+        day: dayOf(told, seen),
+      });
+      await service.correct(USER, 'você contou dois lanches, foi um só', {}, NOW);
+      expect(foods.remove).toHaveBeenCalledWith(USER, 'log-dito');
+      expect(foods.replaceItems).toHaveBeenCalledWith(
+        USER,
+        'log-foto',
+        'AFTERNOON_SNACK',
+        told.items,
+      );
+    });
+
+    it('mudar a quantidade não apaga outra porção igual da mesma refeição', async () => {
+      const second = log({ id: 'log-segunda' });
+      const { service, foods } = build({
+        latestLog: vi.fn().mockResolvedValue(second),
+        readText: readingOf({ items: [{ ...NUTS, grams: 40 }, YOGURT] }),
+        day: dayOf(log(), second),
+      });
+      await service.correct(USER, 'foram 40 g de castanha', {}, NOW);
+      expect(foods.remove).not.toHaveBeenCalled();
+      expect(foods.replaceItems.mock.calls[0]?.[1]).toBe('log-segunda');
+    });
+
+    it('fala da foto que espera a refeição, e não do último registro', async () => {
+      const lunch = log({ id: 'log-almoco', meal: 'LUNCH', items: [plain(MANGO)] });
+      const seen = log({ id: 'log-foto', confirmed: false, source: 'PHOTO' });
+      const { service, foods, open } = build({
+        latestLog: vi.fn().mockResolvedValue(lunch),
+        find: findOf(seen),
+        draftsFromText: draftsOf({ mealStated: false, items: [{ ...YOGURT, grams: 160 }] }),
+        day: dayOf(lunch),
+      });
+      open.push({ logId: 'log-foto', choices: ['DINNER'] });
+      const reply = await service.correct(USER, '160 g de iogurte', {}, NOW);
+      expect(foods.readText).not.toHaveBeenCalled();
+      expect(foods.replaceItems).toHaveBeenCalledWith(USER, 'log-foto', 'AFTERNOON_SNACK', [
+        { ...plain(YOGURT), grams: 160 },
+        plain(NUTS),
+      ]);
+      expect(reply?.messages[0]).toMatch(/Qual refeição é essa\?/);
+    });
+
+    it('sem alimento legível, pergunta o que falta', async () => {
+      const { service } = build({
+        latestLog: vi.fn().mockResolvedValue(log()),
+        readText: readingOf({ items: [], needsClarification: 'Qual alimento mudou?' }),
+      });
+      expect(await service.correct(USER, 'errado', {}, NOW)).toEqual({
+        status: 'ASKED',
+        messages: ['Qual alimento mudou?'],
+      });
+    });
   });
 });

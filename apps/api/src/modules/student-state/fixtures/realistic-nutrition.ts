@@ -162,7 +162,7 @@ const TODAY_LOGS: TodayFoodLog[] = [
       { label: 'Ovo mexido', grams: 100 },
       { label: 'Café com leite sem lactose', grams: 200 },
     ],
-    totals: { energyKcal: 380, proteinG: 22, carbsG: 45, fatG: 12 },
+    totals: { energyKcal: 380, proteinG: 22, carbsG: 45, fatG: 12, fiberG: 3 },
   },
   {
     meal: 'MORNING_SNACK',
@@ -170,7 +170,7 @@ const TODAY_LOGS: TodayFoodLog[] = [
       { label: 'Iogurte natural sem lactose', grams: 170 },
       { label: 'Banana', grams: 90 },
     ],
-    totals: { energyKcal: 190, proteinG: 12, carbsG: 22, fatG: 6 },
+    totals: { energyKcal: 190, proteinG: 12, carbsG: 22, fatG: 6, fiberG: 2 },
   },
   {
     meal: 'LUNCH',
@@ -180,7 +180,7 @@ const TODAY_LOGS: TodayFoodLog[] = [
       { label: 'Peito de frango grelhado', grams: 100 },
       { label: 'Salada de folhas com azeite', grams: 60 },
     ],
-    totals: { energyKcal: 550, proteinG: 30, carbsG: 60, fatG: 18 },
+    totals: { energyKcal: 550, proteinG: 30, carbsG: 60, fatG: 18, fiberG: 9 },
   },
 ];
 

@@ -7,10 +7,12 @@ import {
   wellbeingDailyTask,
 } from './daily-specialists-tasks';
 import { followUpCases } from './follow-up-cases';
+import { dayReviewTask } from './meal-routine-tasks';
 import { nutritionFollowUpTask } from './nutrition-follow-up-tasks';
 import { trainingFollowUpTask } from './training-follow-up-tasks';
 
 const tasks = [
+  dayReviewTask,
   trainingFollowUpTask,
   nutritionFollowUpTask,
   reengagementPlanTask,

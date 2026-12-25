@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  asksForMore,
   isBareConfirmation,
   isFoodQuestion,
   mealChoiceFrom,
@@ -60,6 +61,39 @@ describe('várias refeições no mesmo relato (achado de 2026-12-14)', () => {
   });
 });
 
+describe('comparar com outra refeição não diz a refeição (achado de 2026-12-20)', () => {
+  it.each([
+    ['100 g de batata e coxão mole igual do almoço, 112 g', []],
+    ['comi o mesmo do almoço', []],
+    ['jantar igual ao almoço', ['DINNER']],
+    ['No jantar foi a mesma coisa do almoço de ontem', ['DINNER']],
+    ['jantei o que sobrou do almoço', ['DINNER']],
+    ['resto do almoço no lanche da tarde', ['AFTERNOON_SNACK']],
+    ['igual ao café', []],
+    ['comi o mesmo almoço de sempre', ['LUNCH']],
+  ])('"%s"', (text, slots) => {
+    expect(mealSlotsInText(text)).toEqual(slots);
+  });
+
+  it('"igual ao de ontem" é de hoje; "ontem comi igual ao almoço" é de ontem', () => {
+    expect(mentionsYesterday('café da manhã igual ao de ontem')).toBe(false);
+    expect(mentionsYesterday('almocei o que sobrou de ontem')).toBe(false);
+    expect(mentionsYesterday('ontem no jantar comi igual ao almoço')).toBe(true);
+    expect(mentionsOlderDay('o mesmo de anteontem')).toBe(false);
+  });
+});
+
+describe('outra porção ou a mesma refeição de novo', () => {
+  it('"mais um", "outro" e "repeti" pedem um registro a mais', () => {
+    for (const text of ['comi mais uma banana', 'Mais 2 ovos', 'repeti o prato', 'outro café']) {
+      expect(asksForMore(text)).toBe(true);
+    }
+    for (const text of ['iogurte de morango', 'almoço: arroz e feijão', 'era mais arroz']) {
+      expect(asksForMore(text)).toBe(false);
+    }
+  });
+});
+
 describe('consulta de calorias', () => {
   it('pergunta sem ter comido é consulta', () => {
     expect(
@@ -110,6 +144,20 @@ describe('resposta à pergunta da refeição', () => {
     expect(mealChoiceFrom('fez parte do café da manhã', open)).toBe('BREAKFAST');
   });
 
+  it('refeição que não apareceu nas opções também é resposta (achado de 2026-12-20)', () => {
+    const open = ['PRE_WORKOUT', 'DINNER'] as const;
+    for (const text of [
+      'Lanche da tarde não tem nas opções',
+      'não tem lanche da tarde aí',
+      'Foi o lanche da tarde, não está na lista',
+    ]) {
+      expect(mealChoiceFrom(text, open)).toBe('AFTERNOON_SNACK');
+    }
+    expect(mealChoiceFrom('não tem nas opções', open)).toBeNull();
+    expect(mealChoiceFrom('não tem almoço nem lanche da tarde aí', open)).toBeNull();
+    expect(mealChoiceFrom('não tem lanche da tarde', open)).toBeNull();
+  });
+
   it('refeição negada não é resposta', () => {
     expect(mealChoiceFrom('não foi lanche', choices)).toBeNull();
     expect(
@@ -129,7 +177,15 @@ describe('resposta à pergunta da refeição', () => {
 
 describe('"comi isso" sem dizer o quê', () => {
   it('confirma o que acabou de ser mandado', () => {
-    for (const text of ['Eu comi isso', 'comi isso mesmo', 'foi isso', 'Isso mesmo!', 'era esse']) {
+    for (const text of [
+      'Eu comi isso',
+      'comi isso mesmo',
+      'foi isso',
+      'Isso mesmo!',
+      'era esse',
+      'Isso',
+      'exato',
+    ]) {
       expect(isBareConfirmation(text)).toBe(true);
     }
   });

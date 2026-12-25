@@ -25,6 +25,7 @@ import type { FollowUpJob } from '../jobs/follow-up.contract';
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
+import { dayReading } from '../nutrition/day-reading';
 import {
   dayIsClosable,
   dayTotals,
@@ -41,7 +42,7 @@ import { StudentStateReader } from '../student-state/student-state.reader';
 import { loadEligibleStudents, localParts } from '../training/eligibility';
 import { trainingDatesOf } from '../training/training-day';
 import { AgentMessenger } from './agent-messenger';
-import { dayReviewTask } from './meal-routine-tasks';
+import { dayReviewTask, type DayReviewInput } from './meal-routine-tasks';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
 
 const DAY_TTL_SECONDS = 36 * 3_600;
@@ -53,7 +54,7 @@ export type MealRoutineResult =
 interface DayData {
   structure: NutritionPlanStructure;
   planStartsOn: string;
-  logs: Array<LoggedMeal & { loggedOn: string }>;
+  logs: Array<LoggedMeal & { loggedOn: string; unmatchedItems: number }>;
   dayType: 'TRAINING' | 'REST';
   waterMl: number | null;
   raceDay: RaceDay | null;
@@ -157,61 +158,67 @@ export class MealRoutineService {
         byDay.set(log.loggedOn, [...(byDay.get(log.loggedOn) ?? []), log]);
       const days = [...byDay.values()].slice(-7).map(dayTotals);
       const blocks = [daySummaryBlock({ firstName, totals, waterMl: data.waterMl })];
-
-      let note: string | null = null;
-      try {
-        const run = await this.runner.run(
-          dayReviewTask,
-          {
-            firstName,
-            dayType: data.dayType,
-            strategy: data.structure.strategy,
-            targets: {
-              energyMinKcal: targets.energyKcal.min,
-              energyMaxKcal: targets.energyKcal.max,
-              proteinG: targets.proteinG,
-              waterMl: targets.waterMl,
-            },
-            consumed: totals,
-            waterMl: data.waterMl,
-            meals: todays.map((l) => ({
-              label: MEAL_SLOT_LABELS[l.slot],
-              energyKcal: Math.round(l.energyKcal),
-              proteinG: Math.round(l.proteinG),
-            })),
-            missingMeals: missing.map((s) => MEAL_SLOT_LABELS[s]),
-            closedBecause: missing.length === 0 ? 'ALL_LOGGED' : 'END_OF_DAY',
-            last7DaysAverage:
-              days.length >= 2
-                ? {
-                    days: days.length,
-                    energyKcal: Math.round(
-                      days.reduce((s, d) => s + d.energyKcal, 0) / days.length,
-                    ),
-                    proteinG: Math.round(days.reduce((s, d) => s + d.proteinG, 0) / days.length),
-                  }
-                : null,
-          },
-          {
-            userId,
-            sources: this.sources(userId, now),
-            persona: await this.persona(userId, now),
-          },
-        );
-        note = run.output.note;
-      } catch (error) {
-        if (!(error instanceof AgentTaskError)) throw error;
-        this.logger.warn(
-          { userId, taskId: error.taskId },
-          'resumo do dia sem leitura do nutricionista',
-        );
-      }
+      const note = await this.dayNote(userId, now, {
+        firstName,
+        dayType: data.dayType,
+        strategy: data.structure.strategy,
+        targets: {
+          energyMinKcal: targets.energyKcal.min,
+          energyMaxKcal: targets.energyKcal.max,
+          proteinG: targets.proteinG,
+          fiberG: targets.fiberG,
+          waterMl: targets.waterMl,
+        },
+        consumed: totals,
+        waterMl: data.waterMl,
+        meals: todays.map((l) => ({
+          label: MEAL_SLOT_LABELS[l.slot],
+          energyKcal: Math.round(l.energyKcal),
+          proteinG: Math.round(l.proteinG),
+          foods: l.foods.map((food) => food.label),
+        })),
+        missingMeals: missing.map((s) => MEAL_SLOT_LABELS[s]),
+        signals: dayReading({
+          strategy: data.structure.strategy,
+          targets,
+          consumed: totals,
+          waterMl: data.waterMl,
+          meals: todays,
+          complete: missing.length === 0 && todays.every((l) => l.unmatchedItems === 0),
+        }),
+        last7DaysAverage:
+          days.length >= 2
+            ? {
+                days: days.length,
+                energyKcal: Math.round(days.reduce((s, d) => s + d.energyKcal, 0) / days.length),
+                proteinG: Math.round(days.reduce((s, d) => s + d.proteinG, 0) / days.length),
+              }
+            : null,
+      });
       if (note) blocks.push(note);
       await this.messenger.send(userId, blocks, `day-summary_${today}`);
       return { status: 'SENT', kind: 'DAY_SUMMARY' };
     } catch (error) {
       await this.redis.del(marker);
       throw error;
+    }
+  }
+
+  private async dayNote(userId: string, now: Date, input: DayReviewInput): Promise<string | null> {
+    try {
+      const run = await this.runner.run(dayReviewTask, input, {
+        userId,
+        sources: this.sources(userId, now),
+        persona: await this.persona(userId, now),
+      });
+      return run.output.note;
+    } catch (error) {
+      if (!(error instanceof AgentTaskError)) throw error;
+      this.logger.warn(
+        { userId, taskId: error.taskId },
+        'resumo do dia sem leitura do nutricionista',
+      );
+      return null;
     }
   }
 
@@ -229,6 +236,7 @@ export class MealRoutineService {
       .select({
         loggedOn: foodLogs.loggedOn,
         meal: foodLogs.meal,
+        items: foodLogs.items,
         totals: foodLogs.totals,
         createdAt: foodLogs.createdAt,
       })
@@ -254,6 +262,9 @@ export class MealRoutineService {
         proteinG: row.totals.proteinG,
         carbsG: row.totals.carbsG,
         fatG: row.totals.fatG,
+        fiberG: row.totals.fiberG,
+        unmatchedItems: row.totals.unmatchedItems,
+        foods: row.items,
         createdAt: row.createdAt,
       })),
       dayType: (await trainingDatesOf(tx, userId, today)).has(today) ? 'TRAINING' : 'REST',

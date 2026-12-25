@@ -15,6 +15,8 @@ import { ConversationStore } from './conversation-store';
 import { FoodChatService } from './food-chat.service';
 import { MealCoachService } from './meal-coach.service';
 import { MealQuestionStore } from './meal-question.store';
+import { MealTrailStore } from './meal-trail.store';
+import { RepeatedMealService } from './repeated-meal.service';
 import { MediaRouterService } from './media-router.service';
 import { ConversationWorker } from './conversation.worker';
 import { DomainCommands } from './domain-commands.service';
@@ -45,6 +47,8 @@ import { RecordUpdateService } from './record-update.service';
     FoodChatService,
     MealCoachService,
     MealQuestionStore,
+    MealTrailStore,
+    RepeatedMealService,
     MediaRouterService,
     PendingFlows,
     PhotoConsentRevocationService,

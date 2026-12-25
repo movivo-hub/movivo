@@ -101,7 +101,7 @@ export const SESSIONS_ON_SAME_DAY_MESSAGE =
 export const NO_SESSION_THAT_DAY_MESSAGE = 'Não há treino marcado nesse dia nesta semana.';
 
 export const PHOTO_CHECK_DISCARDED_MESSAGE =
-  'Tudo bem, não registrei essa foto. Quando quiser, me manda de novo ou me conta o que comeu.';
+  'Tudo bem, deixei isso de fora. Se faltou alguma coisa, é só me contar o que você comeu.';
 
 export const SHORT_GREETING_MESSAGE = 'Oi! Como posso te ajudar hoje?';
 

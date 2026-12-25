@@ -144,16 +144,46 @@ export function waterMessage(addedMl: number, totalMl: number, targetMl: number 
 const inMeal = (meal: MealSlot) =>
   `${meal === 'SUPPER' ? 'na' : 'no'} ${MEAL_SLOT_LABELS[meal].toLowerCase()}`;
 
+const ofMeal = (meal: MealSlot) =>
+  `${meal === 'SUPPER' ? 'da' : 'do'} ${MEAL_SLOT_LABELS[meal].toLowerCase()}`;
+
 export function mealQuestionMessage(
   labels: readonly string[],
   choices: readonly MealSlot[],
+  logged: readonly MealSlot[] = [],
 ): string {
-  const options = choices.map((slot, index) => `${index + 1}. ${MEAL_SLOT_LABELS[slot]}`);
+  const options = choices.map(
+    (slot, index) =>
+      `${index + 1}. ${MEAL_SLOT_LABELS[slot]}${logged.includes(slot) ? ' (junto do que já registrei)' : ''}`,
+  );
   return [
     `Anotei: ${namesOf(labels)}.\nQual refeição é essa?\n${options.join('\n')}`,
-    'Me responde com o número ou o nome da refeição. Se foi junto de uma refeição que você já registrou, como a sobremesa do almoço, é só me dizer qual.',
+    'Me responde com o número ou o nome da refeição.',
   ].join(WHATSAPP_BUBBLE_SEPARATOR);
 }
+
+export function photoOfLoggedMealMessage(meal: MealSlot): string {
+  return `Essa foto é ${ofMeal(meal)} que você já me contou, então não contei de novo. Se for de outra refeição, me diz qual.`;
+}
+
+export function photoExtrasMessage(meal: MealSlot, extras: readonly ListedItem[]): string {
+  return [
+    `Essa foto é ${ofMeal(meal)} que você já me contou. Nela vi também:\n${listOf(extras)}`,
+    'Comeu junto? Responde "sim" que eu incluo, ou "não" que eu deixo de fora.',
+  ].join(WHATSAPP_BUBBLE_SEPARATOR);
+}
+
+export function unchangedMealMessage(meal: MealSlot, items: readonly ListedItem[]): string {
+  const label = MEAL_SLOT_LABELS[meal].toLowerCase();
+  const logged =
+    meal === 'SUPPER' ? `Sua ${label} está registrada` : `Seu ${label} está registrado`;
+  return [
+    `${logged} assim:\n${listOf(items)}`,
+    'Me diz o que eu acerto: o alimento e a quantidade certa.',
+  ].join(WHATSAPP_BUBBLE_SEPARATOR);
+}
+
+export const MERGED_MEAL_NOTE = 'Essa refeição estava contada duas vezes. Deixei um registro só.';
 
 export function queuedMealQuestionMessage(labels: readonly string[]): string {
   return `Anotei também: ${namesOf(labels)}. Assim que você me disser a refeição do registro anterior, eu pergunto a deste.`;

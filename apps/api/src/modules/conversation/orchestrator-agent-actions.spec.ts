@@ -130,6 +130,7 @@ function build(options: {
   const openCase = vi.fn(async () => undefined);
   const recordWeight = vi.fn(async () => ({ status: 'EXECUTED', reply: 'Peso de hoje: 82 kg' }));
   const recordWorkout = vi.fn(async (): Promise<LoggedWorkout | null> => LOGGED);
+  const shoppingList = vi.fn(async () => ({ status: 'INFORMED', reply: '14 ovos' }));
   const foodChat = {
     answerPhotoCheck: vi.fn(async () => null),
     answerMealQuestion: vi.fn(async () => null),
@@ -157,6 +158,7 @@ function build(options: {
     executor: { decideAndRun },
     records: { recordWeight },
     workouts: { record: recordWorkout },
+    mealCoach: { shoppingList },
     foodChat,
     queues: { enqueue: vi.fn() },
     openCase,
@@ -196,6 +198,7 @@ function build(options: {
     openCase,
     recordWeight,
     recordWorkout,
+    shoppingList,
     foodChat,
   };
 }
@@ -314,6 +317,14 @@ describe('ações do agente pelos serviços da conversa', () => {
     chat.recordWorkout.mockResolvedValue(null);
     await chat.say('treinei ontem, 50 minutos');
     expect(chat.acted()).toBeNull();
+  });
+
+  it('a lista de compras sai do cardápio de quem pediu', async () => {
+    const week = { days: 7, everyOption: false };
+    const chat = build({ act: (ports) => ports.shoppingList(week) });
+    await chat.say('me passa a lista do mercado');
+    expect(chat.shoppingList).toHaveBeenCalledWith('u1', week);
+    expect(chat.acted()).toEqual({ status: 'INFORMED', reply: '14 ovos' });
   });
 
   it('o que não é ação volta como informação, sem outra voz', async () => {

@@ -19,6 +19,7 @@ function setup(message: string, reply: FlowReply = { status: 'INFORMED', reply: 
     moveSession: vi.fn<AgentToolPorts['moveSession']>(async () => reply),
     recordWeight: vi.fn<AgentToolPorts['recordWeight']>(async () => reply),
     recordWorkout: vi.fn<AgentToolPorts['recordWorkout']>(async () => reply),
+    shoppingList: vi.fn<AgentToolPorts['shoppingList']>(async () => reply),
     openCase: vi.fn<AgentToolPorts['openCase']>(async () => reply),
     evidence: vi.fn<AgentToolPorts['evidence']>(async () => []),
   };
@@ -88,6 +89,30 @@ describe('resultado de um fluxo para o agente', () => {
     expect(
       toolResultOf({ status: 'INFORMED', reply: 'link' }, { informed: 'INFO', verbatim: true }),
     ).toEqual({ status: 'INFO', facts: {}, literal: 'link' });
+  });
+});
+
+describe('lista_de_compras', () => {
+  it('manda a lista calculada para os dias e as opções pedidas', async () => {
+    const { ports, call, gate } = setup('lista do mercado para 15 dias, variando as opções', {
+      status: 'INFORMED',
+      reply: 'Lista de compras para 15 dias',
+    });
+    expect(await call('lista_de_compras', { dias: 15, opcoes: 'TODAS' })).toEqual({
+      status: 'INFO',
+      enviadoAoAluno: 'Lista de compras para 15 dias',
+    });
+    expect(ports.shoppingList).toHaveBeenCalledWith({ days: 15, everyOption: true });
+    expect(gate.literals()).toEqual(['Lista de compras para 15 dias']);
+  });
+
+  it('sem cardápio no plano, diz que não achou em vez de inventar', async () => {
+    const { ports, call } = setup('me passa a lista do mercado');
+    ports.shoppingList.mockResolvedValue(null);
+    expect(await call('lista_de_compras', { dias: 7, opcoes: 'A' })).toMatchObject({
+      status: 'NAO_ENCONTRADO',
+    });
+    expect(ports.shoppingList).toHaveBeenCalledWith({ days: 7, everyOption: false });
   });
 });
 
