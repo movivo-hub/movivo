@@ -22,6 +22,7 @@ import { OutboxRelay } from '../domain-events/outbox-relay';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
+import { readContactPreferences } from '../student-state/contact-preferences';
 import { StudentMemoryService } from '../student-state/student-memory.service';
 import { saveDailyCheckIn } from '../training/daily-check-in';
 import {
@@ -266,7 +267,7 @@ export class CheckInService {
         rpeAbovePlanned:
           rpes.length >= 2 ? rpes.reduce((a, b) => a + b, 0) / rpes.length - 6 : null,
         foodLogDaysLast7: new Set(logs.map((l) => l.loggedOn)).size,
-        hasNutritionPlan: Boolean(plan),
+        hasNutritionPlan: Boolean(plan) && (await readContactPreferences(tx, userId)).nutrition,
         daysSinceWeight: weight
           ? Math.round(
               (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${weight.measuredOn}T00:00:00Z`)) /

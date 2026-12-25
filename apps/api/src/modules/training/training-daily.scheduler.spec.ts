@@ -9,6 +9,7 @@ function build(
   rows: Array<{ title: string; status: string }>,
   allowed = true,
   closeForgotten = vi.fn(async (_now: Date) => 0),
+  contact: object = {},
 ) {
   const query = { from: () => query, innerJoin: () => query, where: () => query } as {
     from: () => unknown;
@@ -41,6 +42,7 @@ function build(
     { markMissed },
     { closeForgotten },
     followUp,
+    { of: vi.fn().mockResolvedValue({ nutrition: true, fewerMessages: false, ...contact }) },
     redis,
     { forUser: (...parts: string[]) => parts.join(':') },
     { setContext: vi.fn(), info: vi.fn(), warn },
@@ -66,6 +68,16 @@ describe('link do dia às 4h', () => {
     expect(await scheduler.scan(FOUR_AM)).toMatchObject({ sent: 0 });
     expect(links.sendDaily).toHaveBeenCalledTimes(1);
     expect(links.sendDaily).toHaveBeenCalledWith(expect.objectContaining({ titles: [] }));
+  });
+
+  it('quem pediu menos mensagens recebe o link só nos dias de treino', async () => {
+    const forgotten = vi.fn(async () => 0);
+    const rest = build([], true, forgotten, { fewerMessages: true });
+    expect(await rest.scheduler.scan(FOUR_AM)).toMatchObject({ sent: 0 });
+    const training = build([{ title: 'Força A', status: 'PLANNED' }], true, forgotten, {
+      fewerMessages: true,
+    });
+    expect(await training.scheduler.scan(FOUR_AM)).toMatchObject({ sent: 1 });
   });
 
   it('não sai fora das 4h, antes do início combinado nem depois do treino feito', async () => {

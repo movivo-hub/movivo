@@ -9,6 +9,7 @@ import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../cor
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
+import { ContactPreferenceService } from '../student-state/contact-preference.service';
 import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { firstNameOf, loadEligibleStudents, localParts, type ScanOptions } from './eligibility';
 import { ScheduleService } from './schedule.service';
@@ -30,6 +31,7 @@ export class TrainingDailyScheduler implements OnModuleInit {
     private readonly schedule: ScheduleService,
     private readonly workouts: WorkoutLogService,
     private readonly followUp: FollowUpStartService,
+    private readonly contact: ContactPreferenceService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -114,12 +116,15 @@ export class TrainingDailyScheduler implements OnModuleInit {
       return rows.filter((r) => r.status === 'PLANNED').map((r) => r.title);
     });
     if (titles === null) return false;
+    const { nutrition, fewerMessages } = await this.contact.of(student.userId);
+    if (titles.length === 0 && fewerMessages) return false;
     await this.links.sendDaily({
       userId: student.userId,
       firstName: firstNameOf(student.name),
       titles,
       date,
       localTime,
+      nutrition,
     });
     await this.redis.set(marker, '1', 'EX', MARKER_TTL_SECONDS);
     return true;

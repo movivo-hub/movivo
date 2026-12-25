@@ -7,9 +7,10 @@ import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
 import { ConversationStore } from '../conversation/conversation-store';
+import { ContactPreferenceService } from '../student-state/contact-preference.service';
 import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { AgentMessenger } from './agent-messenger';
-import { followUpScopeOf } from './follow-up-scope';
+import { declinedByStudent, followUpScopeOf } from './follow-up-scope';
 import { todayIn } from '../planning/plan-generation.service';
 import { MemoryCuratorService } from './memory-curator.service';
 import { CareScheduler } from './care.scheduler';
@@ -54,6 +55,7 @@ export class FollowUpWorker implements OnModuleInit {
     private readonly store: ConversationStore,
     private readonly messenger: AgentMessenger,
     private readonly followUpStart: FollowUpStartService,
+    private readonly contact: ContactPreferenceService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(FollowUpWorker.name);
@@ -122,6 +124,9 @@ export class FollowUpWorker implements OnModuleInit {
     const scope = followUpScopeOf(data);
     if (scope && !(await this.followUpStart.allows(data.userId, scope, now))) {
       return { status: 'SKIPPED', reason: 'FOLLOW_UP_NOT_STARTED' };
+    }
+    if (scope && declinedByStudent(data, await this.contact.of(data.userId))) {
+      return { status: 'SKIPPED', reason: 'DECLINED_BY_STUDENT' };
     }
     const result = await this.dispatch(data, now);
     const status = 'status' in result ? result.status : null;

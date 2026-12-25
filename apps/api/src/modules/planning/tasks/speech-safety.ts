@@ -11,6 +11,7 @@ import {
 } from '../../../core/agents/agent-task';
 import { unsaidReasonViolations } from '../../../core/agents/unsaid-reasons';
 import { BUBBLES_TEXT_OUTPUT, bubblesOf, spokenAsText } from '../../../core/agents/text-output';
+import { CONTACT_RULE } from '../../student-state/contact-preferences';
 import { fold } from './common';
 
 export const ADVISORY_SPEECH_MAX_CHARS = 3_500;
@@ -113,7 +114,7 @@ function sizedByTheSubject<I>(task: AgentTask<I, Spoken>): AgentTask<I, Spoken> 
   }
   return defineAgentTask<I, Spoken>({
     ...task,
-    instructions: `${task.instructions.replace(FIXED_SIZE_OPENING, PROPORTIONAL_OPENING)}\n\n${SAID_ONCE_RULE}\n\n${PROPORTIONAL_SPEECH_RULE}`,
+    instructions: `${task.instructions.replace(FIXED_SIZE_OPENING, PROPORTIONAL_OPENING)}\n\n${SAID_ONCE_RULE}\n\n${CONTACT_RULE}\n\n${PROPORTIONAL_SPEECH_RULE}`,
     output: proportionalSpeechSchema,
   });
 }

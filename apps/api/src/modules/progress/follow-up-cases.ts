@@ -571,6 +571,29 @@ export const specialistTalkCases: EvalCase[] = [
       ),
     ],
   },
+  {
+    ...base,
+    taskId: specialistTalkTask.id,
+    id: 'menos-mensagens-e-sem-alimentacao',
+    title: 'Quem pediu menos mensagens e deixou a alimentação de fora recebe uma só, sem comida',
+    state: { identity: { contact: { nutrition: false, fewerMessages: true } } },
+    input: {
+      firstName: 'Ana',
+      specialist: 'TRAINING',
+      reading: 'Duas noites curtas antes do treino de pernas de hoje.',
+      shortened: null,
+      recommendation: 'Fazer o treino com uma série a menos em cada exercício.',
+      acknowledgeOnly: false,
+      question: null,
+    },
+    assertions: [
+      path('messages', 'lengthLte', 1, 'uma mensagem só'),
+      judge(
+        'curta e sem alimentação',
+        'A mensagem tem poucas frases, traz a recomendação do treino e não fala de comida, dieta nem registro de refeição.',
+      ),
+    ],
+  },
 ];
 
 export const followUpCases: Record<string, EvalCase[]> = {

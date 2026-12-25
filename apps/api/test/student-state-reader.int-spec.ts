@@ -17,6 +17,7 @@ import { HealthCipherService } from '../src/core/database/health-cipher.service'
 import { migrationPostgresTls } from '../src/core/database/postgres-tls';
 import {
   bodyMeasurements,
+  nutritionPlans,
   safetyEvents,
   studentConstraints,
   studentGoals,
@@ -194,6 +195,57 @@ describe('StudentStateReader', () => {
     const serialized = JSON.stringify(slices);
     expect(serialized).not.toContain('Fulano');
     expect(serialized).not.toContain('1996-05-10');
+  });
+
+  it('leva para a conversa o que ele pediu sobre o contato e a estimativa de peso do plano', async () => {
+    const userId = await createStudent('Beltrano Teste');
+    const targets = (min: number, max: number) => ({
+      energyKcal: { min, max },
+      proteinG: 140,
+      carbsG: 200,
+      fatG: 60,
+      fiberG: 30,
+      waterMl: 2_500,
+    });
+    await db.runAsSystem(async (tx) => {
+      await tx.insert(studentPreferences).values({
+        userId,
+        domain: 'COMMUNICATION',
+        key: 'message_volume',
+        value: 'FEWER',
+        strength: 'STRONG',
+        origin: 'DECLARED',
+        confidence: 95,
+      });
+      await tx.insert(bodyMeasurements).values({
+        userId,
+        kind: 'WEIGHT',
+        value: 90,
+        method: 'SCALE',
+        measuredOn: '2026-11-03',
+      });
+      await tx.insert(nutritionPlans).values({
+        userId,
+        version: 1,
+        status: 'ACTIVE',
+        startsOn: '2026-11-01',
+        structure: {
+          strategy: 'Déficit leve',
+          trainingDay: targets(1_900, 2_100),
+          restDay: targets(1_800, 2_000),
+          meals: [],
+        } as never,
+      });
+    });
+    const { slices } = await reader.read(userId, ['identity', 'nutrition'], NOW);
+    expect(slices.identity).toMatchObject({ contact: { nutrition: true, fewerMessages: true } });
+    expect(slices.nutrition).toMatchObject({
+      outlook: {
+        weeks: 12,
+        direction: 'LOSS',
+        kg: { min: expect.any(Number), max: expect.any(Number) },
+      },
+    });
   });
 
   it('registro de saúde só sai decifrado com consentimento de saúde ativo', async () => {

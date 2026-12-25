@@ -6,7 +6,7 @@ import { FollowUpWorker } from './follow-up.worker';
 const USER = '11111111-1111-4111-8111-111111111111';
 const at = (local: string) => new Date(`${local}-03:00`);
 
-function build(options: { started?: boolean } = {}) {
+function build(options: { started?: boolean; contact?: object } = {}) {
   const ok = (status: string) => vi.fn().mockResolvedValue({ status });
   const deps = {
     handlers: { register: vi.fn() },
@@ -44,6 +44,9 @@ function build(options: { started?: boolean } = {}) {
       sendFixedText: vi.fn().mockResolvedValue(undefined),
     },
     followUpStart: { allows: vi.fn().mockResolvedValue(options.started ?? true) },
+    contact: {
+      of: vi.fn().mockResolvedValue({ nutrition: true, fewerMessages: false, ...options.contact }),
+    },
     logger: { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() },
   };
   const worker = new FollowUpWorker(
@@ -104,6 +107,22 @@ describe('FollowUpWorker', () => {
       status: 'PAIN',
     });
     expect(pain.handle).toHaveBeenCalled();
+  });
+
+  it('o que o aluno pediu para não receber não sai; o resto do acompanhamento segue', async () => {
+    const declined = { status: 'SKIPPED', reason: 'DECLINED_BY_STUDENT' };
+    const nutrition: FollowUpJob = { kind: 'NUTRITION_FOLLOW_UP', userId: USER };
+    const summary: FollowUpJob = { kind: 'DAY_SUMMARY', userId: USER };
+    const training: FollowUpJob = { kind: 'TRAINING_FOLLOW_UP', userId: USER };
+
+    const noFood = build({ contact: { nutrition: false } });
+    expect(await noFood.worker.process(nutrition)).toEqual(declined);
+    expect(await noFood.worker.process(summary)).toEqual(declined);
+    expect(await noFood.worker.process(training)).toEqual({ status: 'TRAINING' });
+
+    const fewer = build({ contact: { fewerMessages: true } });
+    expect(await fewer.worker.process(summary)).toEqual(declined);
+    expect(await fewer.worker.process(nutrition)).toEqual({ status: 'NUTRITION' });
   });
 
   it('mensagem adiada pelo limite volta a passar pelo mensageiro', async () => {

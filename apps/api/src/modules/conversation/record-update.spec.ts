@@ -130,6 +130,15 @@ describe('conversation.plan_record_update · validadores', () => {
     ).toEqual([]);
   });
 
+  it('pedido sobre o nosso contato precisa dizer o que muda', async () => {
+    const given = input('me manda menos mensagens');
+    const asked = output([{ type: 'CONTACT_PREFERENCE', messages: 'FEWER' }]);
+    expect(await violationsOf(given, asked)).toEqual([]);
+    expect(
+      (await violationsOf(given, output([{ type: 'CONTACT_PREFERENCE' }]))).map((v) => v.path),
+    ).toEqual(['operations.0']);
+  });
+
   it('só apaga o treino que foi contado na conversa', async () => {
     const remove = output([{ type: 'WORKOUT_REMOVE', workoutRef: 'T1' }]);
     const given = input('apaga o treino de ontem, eu não fiz');

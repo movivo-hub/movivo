@@ -50,6 +50,7 @@ import { ageOn, shiftDate, studentNow } from '../../core/time/student-clock';
 import { weightOutlook } from '../planning/calc/energy';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
 import { trainingDatesOf } from '../training/training-day';
+import { contactRequests, readContactPreferences } from './contact-preferences';
 import { readConversationWindow } from './conversation-window';
 import { readMemorySlice } from './memory-slice';
 import { cycleView } from './menstrual-cycle';
@@ -201,6 +202,7 @@ export class StudentStateReader {
       heightCm: profile?.profile.heightCm ?? null,
       timezone: user?.timezone ?? null,
       lifeContext: profile?.profile.lifeContext ?? null,
+      ...contactRequests(await readContactPreferences(tx, userId)),
     };
   }
 

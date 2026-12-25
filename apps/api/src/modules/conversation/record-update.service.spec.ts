@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
 import { sessionExecutions } from '../../core/database/schema';
+import type { DecisionExecutor } from '../coaching/decision/decision-executor.service';
 import type { RecordOperation, RecordUpdateInput } from './record-update-task';
 import {
   FOOD_CONTEXT_MESSAGE,
@@ -34,6 +35,7 @@ function serviceWith(plans: unknown[], operations: RecordOperation[]) {
     {} as never,
     {} as never,
     { record } as never,
+    {} as never,
     {} as never,
     logger as never,
   );
@@ -145,12 +147,20 @@ describe('RecordUpdateService · treino contado e check-in', () => {
     title: null,
   };
 
-  function setup(operations: RecordOperation[], removed = true) {
+  function setup(operations: RecordOperation[], removed = true, verdict = 'EXECUTE') {
     const { db } = fakeTransaction([
       [sessionExecutions, [told, { ...told, id: 'do-link', source: 'LINK' }]],
     ]);
     const inputs: RecordUpdateInput[] = [];
     const remove = vi.fn(async () => removed);
+    const drop = vi.fn(async () => undefined);
+    const recordPreference = vi.fn(async () => undefined);
+    const decideAndRun = vi.fn(
+      async (...[, , , run]: Parameters<DecisionExecutor['decideAndRun']>) => {
+        if (verdict === 'EXECUTE') await run({} as never, {} as never);
+        return { verdict };
+      },
+    );
     const service = new RecordUpdateService(
       db,
       {
@@ -161,14 +171,15 @@ describe('RecordUpdateService · treino contado e check-in', () => {
       } as never,
       { read: async () => ({ slices: { identity: { timezone: 'America/Sao_Paulo' } } }) } as never,
       {} as never,
-      {} as never,
-      {} as never,
+      { decideAndRun } as never,
+      { recordPreference } as never,
       { getById: () => null } as never,
       {} as never,
       { remove } as never,
+      { drop } as never,
       { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() } as never,
     );
-    return { service, inputs, remove };
+    return { service, inputs, remove, drop, recordPreference };
   }
 
   it('apaga o treino que ele contou por engano e sabe qual veio da conversa', async () => {
@@ -180,6 +191,35 @@ describe('RecordUpdateService · treino contado e check-in', () => {
       status: 'EXECUTED',
       reply: 'Pronto, atualizei:\n- Treino de 22/12: apaguei o registro',
     });
+  });
+
+  it('guarda o pedido de menos mensagens e de deixar a alimentação de fora', async () => {
+    const { service, drop, recordPreference } = setup([
+      { type: 'CONTACT_PREFERENCE', messages: 'FEWER', nutrition: 'OFF' },
+    ]);
+    const result = await service.handle(USER, 'menos mensagens e nada de dieta', NOW);
+    const saved = recordPreference.mock.calls.map((call) => (call as unknown[])[2]);
+    expect(saved).toEqual([
+      expect.objectContaining({ domain: 'COMMUNICATION', key: 'message_volume', value: 'FEWER' }),
+      expect.objectContaining({
+        domain: 'COMMUNICATION',
+        key: 'nutrition_follow_up',
+        value: 'OFF',
+      }),
+    ]);
+    expect(drop).toHaveBeenCalledWith(USER, 'NUTRITION');
+    expect(result.reply).toMatch(/menos mensagens.*Não pergunto mais sobre a sua alimentação/s);
+  });
+
+  it('voltar a acompanhar a alimentação não mexe no resto; sem autorização, nada é prometido', async () => {
+    const back: RecordOperation = { type: 'CONTACT_PREFERENCE', nutrition: 'ON' };
+    const { service, drop } = setup([back]);
+    expect((await service.handle(USER, 'pode voltar com a dieta', NOW)).reply).toBe(
+      'Pronto, atualizei:\n- Volto a acompanhar a sua alimentação com você',
+    );
+    expect(drop).not.toHaveBeenCalled();
+    const refused = setup([back], true, 'REVIEW');
+    expect((await refused.service.handle(USER, 'pode voltar', NOW)).status).toBe('ASKED');
   });
 
   it('o que não dá para apagar não é contado como feito', async () => {

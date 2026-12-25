@@ -54,13 +54,14 @@ export class TrainingLinkService {
     titles: readonly string[];
     date: string;
     localTime: string;
+    nutrition: boolean;
   }): Promise<void> {
     const link = await this.shortUrl(input.userId);
     const outbound: WhatsappOutboundJob = {
       userId: input.userId,
       type: 'TRAINING_LINK',
       dedupeId: `training-link-${input.date}`,
-      text: dailyLinkMessage(input.firstName, input.titles, link, greetingFor(input.localTime)),
+      text: dailyLinkMessage({ ...input, link, greeting: greetingFor(input.localTime) }),
     };
     await this.queues.enqueue(QUEUE.whatsappOutbound, 'training-daily-link', outbound, {
       jobId: `wa-training-link-${input.userId}-${input.date}`,

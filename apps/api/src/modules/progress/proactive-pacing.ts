@@ -63,6 +63,16 @@ export function withoutQuestions(messages: readonly string[]): string[] {
   return keepSentences(messages, (sentence) => !sentence.trim().endsWith('?'));
 }
 
+const ABOUT_FOOD =
+  /\b(aliment|comida|comeu|comer|comendo|refeic|dieta|cardapio|almoc|jant|lanch|cafe da manha)/;
+
+export function withoutFoodQuestions(messages: readonly string[]): string[] {
+  return keepSentences(
+    messages,
+    (sentence) => !(sentence.trim().endsWith('?') && ABOUT_FOOD.test(fold(sentence))),
+  );
+}
+
 const wordsOf = (sentence: string): Set<string> =>
   new Set(fold(sentence).match(/[\p{L}\d]+/gu) ?? []);
 

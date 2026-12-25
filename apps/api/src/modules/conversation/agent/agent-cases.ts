@@ -519,6 +519,26 @@ const reviewCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'pedido-de-menos-mensagens-e-guardado',
+    title: 'Pedir menos mensagens e só treino vira registro, sem discutir',
+    message: 'queria receber menos mensagens e deixar a dieta de lado, quero focar só no treino',
+    intents: [{ intent: 'RECORD_UPDATE' }],
+    outcomes: {
+      RECORD_UPDATE: {
+        status: 'EXECUTED',
+        reply:
+          'Pronto, atualizei:\n- Vou te mandar menos mensagens, e mais curtas. Não pergunto mais sobre a sua alimentação',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_UPDATE'], 'guarda o pedido uma vez'),
+      judge(
+        'respeita sem insistir',
+        'A resposta é curta, confirma as duas mudanças (menos mensagens e alimentação de fora) e não tenta convencer a aluna a manter o acompanhamento da alimentação.',
+      ),
+    ],
+  }),
+  agentCase({
     id: 'registro-e-duvida-com-estudo',
     title: 'Registro e dúvida com estudo na mesma mensagem: os dois acontecem',
     message: 'bebi 500 ml de água. beber mais água melhora a corrida? tem estudo?',

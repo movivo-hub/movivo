@@ -25,6 +25,12 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { fold } from '../planning/tasks/common';
+import { CommitmentService } from '../student-state/commitment.service';
+import {
+  CONTACT_DOMAIN,
+  MESSAGE_VOLUME,
+  NUTRITION_FOLLOW_UP,
+} from '../student-state/contact-preferences';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { saveDailyCheckIn } from '../training/daily-check-in';
 import { TOLD_IN_CHAT } from '../training/workout-log';
@@ -81,6 +87,13 @@ const RESTRICTION_LABELS: Record<
   HALAL: 'halal',
   KOSHER: 'kosher',
   OTHER: 'restrição alimentar',
+};
+const CONTACT_LABELS = {
+  FEWER:
+    'Vou te mandar menos mensagens, e mais curtas: ficam o link nos dias de treino, a conversa de domingo e as respostas ao que você mandar',
+  NORMAL: 'Volto a te acompanhar no ritmo de antes',
+  OFF: 'Não pergunto mais sobre a sua alimentação. Quando quiser voltar, é só me dizer',
+  ON: 'Volto a acompanhar a sua alimentação com você',
 };
 const COOKING_LABELS = { NONE: 'não cozinha', BASIC: 'cozinha o básico', GOOD: 'cozinha bem' };
 
@@ -152,6 +165,7 @@ export class RecordUpdateService {
     private readonly catalog: ExerciseCatalogProvider,
     private readonly events: DomainEventRecorder,
     private readonly workouts: WorkoutLogService,
+    private readonly commitments: CommitmentService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(RecordUpdateService.name);
@@ -614,6 +628,28 @@ export class RecordUpdateService {
         return operation.keepOrderAfterMiss
           ? 'Combinado: se você faltar um treino, os dias seguintes continuam como estão, sem reorganizar nem repor.'
           : 'Combinado: se você faltar um treino, eu te ajudo a reorganizar o resto da semana.';
+      }
+      case 'CONTACT_PREFERENCE': {
+        const { messages, nutrition } = operation;
+        const requests = [
+          { key: MESSAGE_VOLUME, value: messages },
+          { key: NUTRITION_FOLLOW_UP, value: nutrition },
+        ];
+        const lines: string[] = [];
+        for (const { key, value } of requests) {
+          if (!value) continue;
+          const recorded = await this.recordPreference(userId, {
+            domain: CONTACT_DOMAIN,
+            key,
+            value,
+            strength: 'STRONG',
+            origin: 'DECLARED',
+            confidence: 95,
+          });
+          if (recorded) lines.push(CONTACT_LABELS[value]);
+        }
+        if (nutrition === 'OFF') await this.commitments.drop(userId, 'NUTRITION');
+        return lines.join('. ') || null;
       }
       case 'PROFILE': {
         const changed = await this.db.runAsUser(userId, 'USER', async (tx) => {

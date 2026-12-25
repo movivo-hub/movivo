@@ -134,6 +134,11 @@ export const recordOperationSchema = z.discriminatedUnion('type', [
     keepOrderAfterMiss: z.boolean(),
   }),
   z.object({
+    type: z.literal('CONTACT_PREFERENCE'),
+    messages: z.enum(['FEWER', 'NORMAL']).nullish(),
+    nutrition: z.enum(['OFF', 'ON']).nullish(),
+  }),
+  z.object({
     type: z.literal('PROFILE'),
     heightCm: z.number().int().min(120).max(230).nullish(),
     cookingCapacity: z.enum(['NONE', 'BASIC', 'GOOD']).nullish(),
@@ -182,6 +187,8 @@ function changesNothing(op: RecordOperation): boolean {
       return (
         set(op.energy, op.sleep, op.soreness, op.mood, op.stress).length === 0 && !op.nutrition
       );
+    case 'CONTACT_PREFERENCE':
+      return !op.messages && !op.nutrition;
     case 'PROFILE':
       return (
         set(op.heightCm, op.mealsOutsideHomePerWeek, op.foodBudgetMonthlyBrl).length === 0 &&
@@ -324,6 +331,7 @@ O que você pode alterar (e só isso):
 - EXERCISE_PREFERENCE: exercício de "knownExercises" que ele diz gostar ou não gostar.
 - DIETARY_RESTRICTION: passou a seguir uma restrição alimentar (vegetariano, vegano, sem lactose, sem glúten...).
 - SCHEDULE_PREFERENCE: o que fazer com a semana quando ele falta um treino. "keepOrderAfterMiss": true se ele pede que, faltando, os dias seguintes continuem como estavam, sem reorganizar nem repor ("se eu faltar, não muda a ordem dos dias"); false se ele pede que a semana seja reorganizada.
+- CONTACT_PREFERENCE: o nosso contato com ele. "messages": FEWER quando pede menos mensagens ou mensagens mais curtas, NORMAL quando pede para voltar ao ritmo de antes. "nutrition": OFF quando não quer mais acompanhar nem registrar a alimentação ("quero focar só no treino", "para de perguntar o que eu comi"), ON quando quer voltar. Preencha só o que ele pediu. Reclamar de uma mensagem ou não registrar uma refeição não é pedido para parar.
 - PROFILE: altura (cm), quanto cozinha (NONE, BASIC, GOOD), refeições fora de casa por semana, orçamento mensal de alimentação (R$).
 
 Regras:
@@ -492,6 +500,28 @@ export const recordUpdateCases: EvalCase[] = [
       path('operations.0.type', 'eq', 'FOOD_PREFERENCE', 'como preferência'),
       path('operations.0.value', 'eq', 'LIKES', 'de quem gosta'),
     ],
+  },
+  {
+    ...baseCase,
+    id: 'menos-mensagens-e-so-treino',
+    title: 'Pedir menos mensagens e só treino guarda as duas coisas',
+    input: {
+      ...SNAPSHOT,
+      message: 'me manda menos mensagens, por favor. e não quero acompanhar a dieta, só o treino',
+    },
+    assertions: [
+      path('operations.0.type', 'eq', 'CONTACT_PREFERENCE', 'muda o contato'),
+      path('operations.*.messages', 'contains', 'FEWER', 'menos mensagens'),
+      path('operations.*.nutrition', 'contains', 'OFF', 'alimentação de fora'),
+      path('clarification', 'eq', null, 'sem pedir confirmação'),
+    ],
+  },
+  {
+    ...baseCase,
+    id: 'dia-sem-registro-nao-encerra-a-alimentacao',
+    title: 'Não conseguir registrar hoje não encerra o acompanhamento da alimentação',
+    input: { ...SNAPSHOT, message: 'hoje não vou conseguir registrar as refeições, dia corrido' },
+    assertions: [path('operations', 'lengthLte', 0, 'nada muda no contato')],
   },
   {
     ...baseCase,

@@ -23,6 +23,7 @@ import { addDays } from '../planning/calc/week-planner';
 import { reviewWeekStart } from './review-week';
 import { todayIn } from '../planning/plan-generation.service';
 import { PublishedPolicies } from '../coaching/policy/published-policies';
+import { readContactPreferences } from '../student-state/contact-preferences';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
@@ -102,7 +103,8 @@ export class WeeklyReviewService {
           .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
         return {
           already: existing !== undefined,
-          hasNutritionPlan: plan !== undefined,
+          hasNutritionPlan:
+            plan !== undefined && (await readContactPreferences(tx, userId)).nutrition,
           history: await collectWeeks(tx, userId, weekStart, HISTORY_WEEKS),
           loadMetrics: await collectLoadMetrics(tx, userId, addDays(weekStart, 6)),
         };

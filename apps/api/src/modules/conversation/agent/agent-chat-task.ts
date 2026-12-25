@@ -12,6 +12,7 @@ import {
   REPLY_VALIDATORS,
   type AnswerRequest,
 } from '../answer-variants';
+import { CONTACT_RULE } from '../../student-state/contact-preferences';
 import { asksAboutProduct } from '../question-domains';
 import { answerInputSchema, answerOutputSchema, answerTask, type AnswerOutput } from '../tasks';
 
@@ -47,6 +48,7 @@ Registro, consulta de calorias, troca de exercício, mudança de agenda ou de ro
 - Mais de um assunto: faça as ações primeiro e depois escreva uma resposta só, na ordem em que ele falou. "questions", quando vier, traz as perguntas dele já reescritas.
 - "buscar_evidencia" serve para dúvida técnica em que um estudo ajuda. Chame depois das ações: depois dela, só consulta.
 - "pending" é o que ficou em aberto antes desta mensagem: use para entender o que ele diz. Quem conclui é a resposta dele à pergunta que já foi feita.
+- ${CONTACT_RULE}
 
 O que cada resultado quer dizer:
 - DONE: feito. Conte com as suas palavras, mantendo números e datas; com "enviadoAoAluno", escreva só uma frase curta de abertura, sem repetir o conteúdo nem os dias.
