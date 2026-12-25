@@ -1,5 +1,6 @@
 import type { CheckInAnswers, CheckInQuestion } from '@movivo/shared';
 
+import { fold } from '../planning/tasks/common';
 import { painLevelKey, painLevelQuestion, type PainFollowUpRegion } from './pain-follow-up';
 
 export interface CheckInSignals {
@@ -40,6 +41,27 @@ export function stressOf(answers: CheckInAnswers): number | null {
     typeof value === 'number' && value >= 1 && value <= 5 ? Math.round(value) : null;
   const calm = scale(answers.calm);
   return calm === null ? scale(answers.stress) : 6 - calm;
+}
+
+const CHANGE_REQUEST = 'help_with';
+
+const NOTHING_TO_CHANGE =
+  /^(n|nao|nada|nenhuma?|(nenhuma?|sem) (alterac|mudanc)\w+|(nao|nada) (por enquanto|no momento|agora)|(por enquanto|no momento|agora) (nao|nada)|nao (precisa|preciso|quero)( mudar| alterar)?( nada)?|((esta|ta) )?(tudo )?(bom|otimo|certo|perfeito|ok|bem|excelente)( assim)?|obrigad[oa]|(pode )?(manter|mantem|continuar|continua|seguir|segue)( assim)?)$/;
+
+export function changeRequestOf(
+  questions: readonly CheckInQuestion[],
+  answers: CheckInAnswers,
+): { question: string; text: string } | null {
+  const question = questions.find(({ key }) => key === CHANGE_REQUEST)?.prompt;
+  const answer = answers[CHANGE_REQUEST];
+  if (!question || typeof answer !== 'string') return null;
+  const clauses = fold(answer)
+    .split(/[^a-z0-9 ]+/)
+    .map((clause) => clause.trim())
+    .filter(Boolean);
+  return clauses.every((clause) => NOTHING_TO_CHANGE.test(clause))
+    ? null
+    : { question, text: answer.trim() };
 }
 
 const PAIN_REGIONS = [
@@ -112,7 +134,7 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
       reason: 'Registra conquistas e ajuda a acompanhar de perto.',
     },
     {
-      key: 'help_with',
+      key: CHANGE_REQUEST,
       prompt: `Para a próxima semana, você gostaria que fizéssemos alguma alteração no seu protocolo de ${signals.hasNutritionPlan ? 'treino ou dieta' : 'treino'}? (opcional)`,
       type: 'TEXT',
       reason: 'Deixa o aluno pedir o que precisa.',
@@ -208,7 +230,7 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
     'food_difficulty',
     'next_week',
     'win',
-    'help_with',
+    CHANGE_REQUEST,
   ];
   return [...questions]
     .sort((a, b) => priority.indexOf(a.key) - priority.indexOf(b.key))

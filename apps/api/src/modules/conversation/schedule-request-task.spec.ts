@@ -101,12 +101,34 @@ describe('scheduleRequestValidators', () => {
           slot: null,
           addModality: { modality: 'STRENGTH', level: 'INTERMEDIATE' },
           removeModalities: [],
+          training: null,
           instruction: 'Incluir mais musculação na semana.',
         },
         reply: 'Fechado, estou refazendo seu protocolo.',
       }),
     );
     expect(found.map((v) => v.path)).toContain('routine.addModality');
+  });
+
+  it('pedido sobre o treino em si já é uma mudança, mesmo sem mexer na agenda', async () => {
+    const change = (training: string | null) =>
+      output({
+        decision: 'CHANGE_ROUTINE',
+        add: null,
+        routine: {
+          weekdays: [],
+          sessionMinutes: null,
+          daysPerWeek: null,
+          slot: null,
+          addModality: null,
+          removeModalities: [],
+          training,
+          instruction: 'Periodizar em blocos de 3 semanas.',
+        },
+        reply: 'Fechado, seu protocolo está sendo refeito em blocos.',
+      });
+    expect(await violations(change('blocos de 3 semanas, um por ênfase'))).toEqual([]);
+    expect((await violations(change(null))).map((v) => v.path)).toEqual(['routine']);
   });
 
   it('troca de modalidade: sai a que existe, entra a nova; nunca fica sem nenhuma', async () => {
@@ -118,6 +140,7 @@ describe('scheduleRequestValidators', () => {
       slot: null,
       addModality: null,
       removeModalities: [],
+      training: null,
       instruction: 'Trocar a modalidade do plano.',
       ...patch,
     });

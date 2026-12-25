@@ -8,6 +8,7 @@ import { WorkerFactory } from '../jobs/worker.factory';
 import type { PinnedModel } from '../../core/agents/agent-runner';
 import { FOOD_CHANGE_DELAY_MS, FOOD_CHANGE_DOMAIN } from './food-change';
 import { PlanGenerationService } from './plan-generation.service';
+import { routineChangeDelay } from './routine-requests';
 
 const RETRY_ON_RESOLVED_KINDS = new Set(['SAFETY']);
 
@@ -44,6 +45,7 @@ export class PlanGenerationWorker implements OnModuleInit {
         const data: PlanGenerationJob = { userId: event.userId, triggerEventId: event.id };
         await this.queues.enqueue(QUEUE.planGeneration, 'routine', data, {
           jobId: `plan-routine_${event.id}`,
+          delay: routineChangeDelay(event.payload),
         });
       },
     });

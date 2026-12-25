@@ -6,7 +6,7 @@ import { FollowUpWorker } from './follow-up.worker';
 const USER = '11111111-1111-4111-8111-111111111111';
 const at = (local: string) => new Date(`${local}-03:00`);
 
-function build(options: { started?: boolean; contact?: object } = {}) {
+function build(options: { started?: boolean; contact?: object; urgent?: boolean } = {}) {
   const ok = (status: string) => vi.fn().mockResolvedValue({ status });
   const deps = {
     handlers: { register: vi.fn() },
@@ -46,6 +46,10 @@ function build(options: { started?: boolean; contact?: object } = {}) {
     followUpStart: { allows: vi.fn().mockResolvedValue(options.started ?? true) },
     contact: {
       of: vi.fn().mockResolvedValue({ nutrition: true, fewerMessages: false, ...options.contact }),
+    },
+    forms: {
+      urgentComment: vi.fn().mockResolvedValue(options.urgent ?? false),
+      changeRequest: vi.fn().mockResolvedValue(undefined),
     },
     logger: { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() },
   };
@@ -194,6 +198,43 @@ describe('FollowUpWorker', () => {
       { kind: 'WORKOUT_FEEDBACK', userId: USER, executionId: 'e' },
       expect.anything(),
     );
+  });
+
+  const eventHandlers = async (options: Parameters<typeof build>[0] = {}) => {
+    const built = build(options);
+    await built.worker.onModuleInit();
+    const [executed, answered] = built.handlers.register.mock.calls.map(
+      ([handler]) => (handler as { handle: (event: unknown) => Promise<void> }).handle,
+    );
+    return { ...built, executed, answered };
+  };
+
+  it('comentário que pede resposta na hora vai para a conversa no lugar do retorno', async () => {
+    const { executed, forms, queues } = await eventHandlers({ urgent: true });
+    const finished = { executionId: 'e', painCount: 0, status: 'COMPLETED', quiet: false };
+    await executed?.({ userId: USER, payload: finished });
+    await executed?.({ userId: USER, payload: { ...finished, status: 'ABANDONED' } });
+    expect(forms.urgentComment).toHaveBeenCalledTimes(2);
+    expect(queues.enqueue).not.toHaveBeenCalled();
+    await executed?.({ userId: USER, payload: { ...finished, painCount: 1 } });
+    expect(queues.enqueue).toHaveBeenCalledWith(
+      expect.any(String),
+      'pain-guidance',
+      { kind: 'PAIN', userId: USER, executionId: 'e' },
+      expect.anything(),
+    );
+  });
+
+  it('check-in do dia pede leitura; o da semana leva o pedido de mudança à conversa', async () => {
+    const { answered, forms, queues } = await eventHandlers();
+    await answered?.({ userId: USER, payload: { scope: 'DAILY', onDate: '2026-12-22' } });
+    expect(queues.enqueue).toHaveBeenCalledOnce();
+    expect(forms.changeRequest).not.toHaveBeenCalled();
+    await answered?.({ userId: USER, payload: { checkInId: 'c', kind: 'WEEKLY' } });
+    expect(forms.changeRequest).toHaveBeenCalledWith(USER, 'c');
+    await answered?.({ userId: null, payload: { checkInId: 'c' } });
+    expect(forms.changeRequest).toHaveBeenCalledOnce();
+    expect(queues.enqueue).toHaveBeenCalledOnce();
   });
 
   it('o prazo da pergunta leva o registro', async () => {

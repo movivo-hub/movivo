@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alreadyInSlot, isSlotOnlyChange, slotLabel } from './routine-change';
+import { alreadyInSlot, isSlotOnlyChange, planInstruction, slotLabel } from './routine-change';
 
 const current = {
   windows: [
@@ -18,6 +18,7 @@ const routine = {
   slot: 'EVENING' as const,
   addModality: null,
   removeModalities: [],
+  training: null,
   instruction: 'Treinos no período da noite.',
 };
 
@@ -44,6 +45,7 @@ describe('mudança de rotina só de período', () => {
       ),
     ).toBe(false);
     expect(isSlotOnlyChange({ ...routine, removeModalities: ['STRENGTH'] }, current)).toBe(false);
+    expect(isSlotOnlyChange({ ...routine, training: 'divisão ABC' }, current)).toBe(false);
   });
 
   it('sem período novo ou sem rotina registrada não é troca de período', () => {
@@ -56,6 +58,20 @@ describe('mudança de rotina só de período', () => {
     expect(alreadyInSlot('EVENING', current)).toBe(false);
     expect(alreadyInSlot('MORNING', { ...current, windows: [] })).toBe(false);
     expect(alreadyInSlot('MORNING', null)).toBe(false);
+  });
+
+  it('quem monta o plano recebe também o que ele pediu para o treino em si, sem repetir', () => {
+    expect(planInstruction(routine)).toBe('Treinos no período da noite.');
+    expect(planInstruction({ ...routine, training: 'divisão ABC' })).toBe(
+      'Treinos no período da noite. divisão ABC',
+    );
+    expect(
+      planInstruction({
+        ...routine,
+        instruction: 'Montar em divisão ABC.',
+        training: 'divisão ABC',
+      }),
+    ).toBe('Montar em divisão ABC.');
   });
 
   it('o período vira texto para o aluno', () => {

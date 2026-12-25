@@ -1,15 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 
-import type {
-  AvailabilityWindow,
-  CoachedModality,
-  CoachingAction,
-  DailyTargets,
-  ModalityExperience,
-  NutritionPlanStructure,
-  StudentPreference,
-  TrainingPlanStructure,
+import {
+  EVENT_TEXT_MAX_CHARS,
+  type AvailabilityWindow,
+  type CoachedModality,
+  type CoachingAction,
+  type DailyTargets,
+  type ModalityExperience,
+  type NutritionPlanStructure,
+  type StudentPreference,
+  type TrainingPlanStructure,
 } from '@movivo/shared';
 
 import {
@@ -152,7 +153,7 @@ export class DomainCommands {
       userId,
       type: 'RoutineChangeRequested',
       payload: {
-        instruction: change.instruction.slice(0, 200),
+        instruction: change.instruction.slice(0, EVENT_TEXT_MAX_CHARS),
         modalityAdded: change.addModality?.modality ?? null,
         modalitiesRemoved: removed.join(',') || null,
       },

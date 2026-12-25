@@ -130,7 +130,7 @@ import { questionTopicOf, type QuestionTopic } from './question-domains';
 import { modelPolicyFor, withPolicy, type Difficulty } from './model-policy';
 import { PENDING_FLOW } from './pending-flows';
 import { withReplyTo } from './reply-context';
-import { alreadyInSlot, isSlotOnlyChange, slotLabel } from './routine-change';
+import { alreadyInSlot, isSlotOnlyChange, planInstruction, slotLabel } from './routine-change';
 import {
   dayLabel,
   nearestFreeDay,
@@ -1942,8 +1942,8 @@ export class ConversationOrchestrator {
         'conversation.change_routine',
         proposalOf(
           action,
-          `O aluno pediu para mudar a rotina de treinos: ${routine.instruction}`,
-          'O protocolo é refeito com a rotina nova (dias, tempo e modalidades).',
+          `O aluno pediu para mudar a rotina de treinos: ${planInstruction(routine)}`,
+          'O protocolo é refeito com o que ele pediu.',
         ),
         (tx) =>
           this.commands.changeRoutine(
@@ -1953,7 +1953,7 @@ export class ConversationOrchestrator {
             {
               addModality,
               removeModalities: routine.removeModalities ?? [],
-              instruction: routine.instruction,
+              instruction: planInstruction(routine),
             },
             today,
           ),

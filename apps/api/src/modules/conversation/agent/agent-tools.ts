@@ -507,7 +507,7 @@ export function agentTools(ports: AgentToolPorts): AgentTool[] {
       ports,
       'mudar_rotina',
       'ROUTINE_CHANGE',
-      'Muda a rotina de treinos de vez: dias fixos, quantos dias, tempo por treino, período do dia ou modalidade. A hora em que ele vai fazer um treino ("amanhã vou à tarde, lá pelas 14h") não é rotina: só converse.',
+      'Muda de vez a rotina ou o treino em si: dias fixos, quantos dias, tempo por treino, período do dia, modalidade, divisão, grupo em foco, periodização ou volume. A hora em que ele vai fazer um treino ("amanhã vou à tarde, lá pelas 14h") não é rotina: só converse.',
     ),
     teamCase(ports),
     flow(ports),

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AnswerError,
+  changeRequestOf,
   composeQuestions,
   foodWeekOf,
   stressOf,
@@ -19,6 +20,43 @@ const CALM: CheckInSignals = {
   daysSinceWeight: 3,
 };
 const keys = (signals: CheckInSignals) => composeQuestions(signals).map((q) => q.key);
+
+describe('pedido de mudança no check-in', () => {
+  const questions = composeQuestions(CALM);
+  const asked = (help_with: string) => changeRequestOf(questions, { help_with })?.text ?? null;
+
+  it('o que o aluno pede segue com as palavras dele', () => {
+    for (const request of [
+      'Quero treinar 4 dias',
+      'mudar tudo',
+      'não gostei do café da manhã, dá pra trocar?',
+      'Não está bom',
+      'está tudo certo, só queria mais glúteo',
+    ]) {
+      expect(asked(` ${request} `)).toBe(request);
+    }
+  });
+
+  it('resposta de quem não quer mudar nada não vira pedido', () => {
+    for (const answer of [
+      '',
+      'não',
+      'Nada',
+      'Por enquanto não!',
+      'Não precisa mudar nada',
+      'sem alterações',
+      'Não, está ótimo assim. Obrigada',
+      'tudo certo, pode continuar assim',
+    ]) {
+      expect(asked(answer)).toBeNull();
+    }
+  });
+
+  it('sem a pergunta ou sem texto, não há pedido', () => {
+    expect(changeRequestOf([], { help_with: 'Quero mudar' })).toBeNull();
+    expect(changeRequestOf(questions, { help_with: true })).toBeNull();
+  });
+});
 
 describe('composeQuestions', () => {
   it('semana normal: o núcleo de acompanhamento, com a de segurança primeiro e o texto livre por último', () => {

@@ -31,6 +31,7 @@ function routineChanges(routine: Routine): string {
       ? `entra ${SESSION_MODALITY_LABELS[routine.addModality.modality].toLowerCase()}`
       : null,
     removed.length > 0 ? `sai ${removed.join(' e ').toLowerCase()}` : null,
+    routine.training ? routine.training.replace(/[\s.]+$/, '') : null,
   ]
     .filter(Boolean)
     .join('; ');

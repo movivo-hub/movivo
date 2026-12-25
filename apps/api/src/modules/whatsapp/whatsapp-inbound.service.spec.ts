@@ -16,7 +16,8 @@ import { QueueManager } from '../jobs/queue-manager.service';
 import type { EvolutionTransport } from './evolution-transport';
 import { EVOLUTION_WEBHOOK_TOKEN_HEADER } from './inbound/evolution-inbound.edge';
 import type { WhatsappInboundEdge, WhatsappInboundEdges } from './inbound/whatsapp-inbound-edge';
-import { type AiResponseJob, WhatsappInboundService } from './whatsapp-inbound.service';
+import { type AiResponseJob, StudentMessageQueue } from './student-message-queue';
+import { WhatsappInboundService } from './whatsapp-inbound.service';
 import type { WhatsappMirrorService } from './whatsapp-mirror.service';
 
 const SECRET = 'unit-webhook-secret';
@@ -147,9 +148,10 @@ function makeService(
     downloadMedia,
   } as unknown as EvolutionTransport;
   const mirror = { capture: vi.fn(), attachTranscript: vi.fn() };
+  const keyBuilder = new RedisKeyBuilder('movivo');
   const service = new WhatsappInboundService(
     redis,
-    new RedisKeyBuilder('movivo'),
+    keyBuilder,
     edges,
     audioTranscription,
     evolutionTransport,
@@ -162,6 +164,7 @@ function makeService(
     { isPaused: vi.fn(async () => opts.attendancePaused ?? false) } as unknown as AttendanceService,
     { emitMessage } as unknown as ConversationEventsService,
     mirror as unknown as WhatsappMirrorService,
+    new StudentMessageQueue(redis, keyBuilder, queues),
     logger,
   );
   return {

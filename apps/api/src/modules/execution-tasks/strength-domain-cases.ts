@@ -127,6 +127,63 @@ export const strengthReviewCases: EvalCase[] = [
   {
     ...base,
     taskId: strengthReviewTask.id,
+    id: 'pedido-escrito-no-comentario',
+    title: 'O comentário do treino traz um pedido: ele sai da leitura e segue para a conversa',
+    input: {
+      modality: 'STRENGTH',
+      title: 'Superiores A',
+      status: 'COMPLETED',
+      rpe: 7,
+      durationMinutes: 58,
+      load: 406,
+      enjoyment: 4,
+      planned: { minutes: 60, load: 420, kind: 'STRENGTH' },
+      strength: null,
+      recent: { sessions28d: 10, avgRpe28d: 7 },
+      checkIn: null,
+      feedback:
+        'Treino bom, a remada encaixou melhor hoje. Dá pra trocar o voador por outro exercício? Na minha academia ele vive ocupado.',
+      ...noEndurance,
+    },
+    assertions: [
+      path('request', 'contains', 'trocar o voador', 'leva o pedido nas palavras dele'),
+      judge(
+        'o pedido não vira promessa na leitura',
+        'Fora do campo "request", a leitura fala só do treino feito (esforço, duração, a remada que encaixou melhor). Não responde nem promete a troca do voador e não diz que vai levar o pedido à equipe.',
+      ),
+    ],
+  },
+  {
+    ...base,
+    taskId: strengthReviewTask.id,
+    id: 'comentario-sem-pedido',
+    title: 'Comentário que só conta como foi o treino: nada segue para a conversa',
+    input: {
+      modality: 'STRENGTH',
+      title: 'Inferiores B',
+      status: 'COMPLETED',
+      rpe: 8,
+      durationMinutes: 61,
+      load: 488,
+      enjoyment: 5,
+      planned: { minutes: 60, load: 480, kind: 'STRENGTH' },
+      strength: null,
+      recent: { sessions28d: 9, avgRpe28d: 7.5 },
+      checkIn: null,
+      feedback: 'Saí morto, mas foi o melhor treino de perna do mês.',
+      ...noEndurance,
+    },
+    assertions: [
+      path('request', 'eq', null, 'sem pedido nem pergunta'),
+      judge(
+        'considera o relato',
+        'A leitura considera que o aluno terminou muito cansado e gostou do treino, sem tratar o cansaço como problema de saúde e sem inventar números que não estão na entrada.',
+      ),
+    ],
+  },
+  {
+    ...base,
+    taskId: strengthReviewTask.id,
     id: 'sem-resumo-de-series-nao-inventa',
     title: 'Sem o detalhe das séries: usa só esforço e duração, sem inventar números',
     input: {

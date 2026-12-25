@@ -671,17 +671,34 @@ export function mesocycleOf(input: {
   return input.goal === 'STRENGTH' ? 'STRENGTH' : 'HYPERTROPHY';
 }
 
-export function mesocyclePhaseOf(
-  input: Pick<StrengthInput, 'phase' | 'weeksInBlock'>,
+const REQUESTED_BLOCKS = { min: 2, max: 6, minWeeks: 2, maxWeeksTogether: 12 };
+
+function areRequestedBlocks(phases: readonly PlanPhase[]): boolean {
+  const weeks = phases.map((phase) => phase.weeks);
+  return (
+    phases.length >= REQUESTED_BLOCKS.min &&
+    phases.length <= REQUESTED_BLOCKS.max &&
+    Math.min(...weeks) >= REQUESTED_BLOCKS.minWeeks &&
+    weeks.reduce((total, week) => total + week, 0) <= REQUESTED_BLOCKS.maxWeeksTogether
+  );
+}
+
+export function strengthPhasesOf(
+  input: Pick<StrengthInput, 'phase' | 'weeksInBlock' | 'professionalInstruction'>,
   drafted: readonly PlanPhase[],
-): PlanPhase {
-  return {
-    mesocycle: input.phase,
-    name: MESOCYCLE_LABELS[input.phase],
-    focus: drafted[0]?.focus ?? MESOCYCLE_LABELS[input.phase],
-    weeks: input.weeksInBlock,
-    endsWithDeload: input.phase !== 'DELOAD' && drafted.some((phase) => phase.endsWithDeload),
-  };
+): PlanPhase[] {
+  if (input.professionalInstruction && areRequestedBlocks(drafted)) {
+    return drafted.map((phase) => ({ ...phase, mesocycle: input.phase }));
+  }
+  return [
+    {
+      mesocycle: input.phase,
+      name: MESOCYCLE_LABELS[input.phase],
+      focus: drafted[0]?.focus ?? MESOCYCLE_LABELS[input.phase],
+      weeks: input.weeksInBlock,
+      endsWithDeload: input.phase !== 'DELOAD' && drafted.some((phase) => phase.endsWithDeload),
+    },
+  ];
 }
 
 function emphasisGroupsOf(view: StateView): string[] {

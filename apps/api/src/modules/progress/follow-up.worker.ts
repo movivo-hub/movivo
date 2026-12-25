@@ -11,6 +11,7 @@ import { ContactPreferenceService } from '../student-state/contact-preference.se
 import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { AgentMessenger } from './agent-messenger';
 import { declinedByStudent, followUpScopeOf } from './follow-up-scope';
+import { FormMessageService } from './form-message.service';
 import { todayIn } from '../planning/plan-generation.service';
 import { MemoryCuratorService } from './memory-curator.service';
 import { CareScheduler } from './care.scheduler';
@@ -56,6 +57,7 @@ export class FollowUpWorker implements OnModuleInit {
     private readonly messenger: AgentMessenger,
     private readonly followUpStart: FollowUpStartService,
     private readonly contact: ContactPreferenceService,
+    private readonly forms: FormMessageService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(FollowUpWorker.name);
@@ -185,6 +187,7 @@ export class FollowUpWorker implements OnModuleInit {
         this.logger.warn({ err, executionId, event: 'session_snapshot_failed' }, 'snapshot falhou');
       });
     }
+    const inChat = quiet !== true && (await this.forms.urgentComment(event.userId, executionId));
     if (Number(painCount) > 0) {
       const job: FollowUpJob = { kind: 'PAIN', userId: event.userId, executionId };
       await this.queues.enqueue(QUEUE.studentFollowUp, 'pain-guidance', job, {
@@ -192,7 +195,7 @@ export class FollowUpWorker implements OnModuleInit {
       });
       return;
     }
-    if (quiet === true || (status !== 'COMPLETED' && status !== 'PARTIAL')) return;
+    if (quiet === true || inChat || (status !== 'COMPLETED' && status !== 'PARTIAL')) return;
     const job: FollowUpJob = { kind: 'WORKOUT_FEEDBACK', userId: event.userId, executionId };
     await this.queues.enqueue(QUEUE.studentFollowUp, 'workout-feedback', job, {
       jobId: `workout-feedback_${executionId}`,
@@ -201,8 +204,10 @@ export class FollowUpWorker implements OnModuleInit {
   }
 
   private async onCheckInSubmitted(event: DomainEvent): Promise<void> {
-    if (!event.userId || event.payload.scope !== 'DAILY') return;
-    await this.enqueueDailyRead(event.userId);
+    if (!event.userId) return;
+    const { scope, checkInId } = event.payload;
+    if (scope === 'DAILY') await this.enqueueDailyRead(event.userId);
+    if (typeof checkInId === 'string') await this.forms.changeRequest(event.userId, checkInId);
   }
 
   private async enqueueDailyRead(userId: string): Promise<void> {

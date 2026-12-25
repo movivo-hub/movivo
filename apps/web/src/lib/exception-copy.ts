@@ -69,6 +69,7 @@ export const OUTCOME_LABEL: Record<string, string> = {
   ADJUSTMENT_REQUESTED: 'Ajuste pedido aos agentes (um novo protocolo volta para a fila)',
   REGENERATION_REQUESTED: 'Protocolo regerado do zero (o novo volta para a fila)',
   MANUAL_DRAFT: 'Substituído por um protocolo montado pelo profissional',
+  SUPERSEDED: 'Substituído por um protocolo mais novo',
 };
 
 export function isProtocolAction(action: Record<string, unknown>): boolean {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { AgentTaskError } from '../../core/agents/agent-runner';
 import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
 import {
   dailyCheckIns,
@@ -59,17 +60,34 @@ const SETS = [1, 2, 3].map((setNumber) => ({
   completed: true,
 }));
 
-function setup(answers: Parameters<typeof fakeTransaction>[0]) {
+const DONE: Parameters<typeof fakeTransaction>[0] = [
+  [sessionExecutions, [EXECUTION]],
+  [scheduledSessions, [SESSION]],
+  [executionSets, SETS, []],
+];
+
+function setup(
+  answers: Parameters<typeof fakeTransaction>[0],
+  written: { request?: string; review?: Error; talk?: Error } = {},
+) {
   const { db } = fakeTransaction(answers);
   const reviewed: WorkoutReviewInput[] = [];
+  const told: unknown[] = [];
   const runner = {
     run: vi.fn(async (_task: unknown, input: WorkoutReviewInput) => {
-      if (reviewed.length > 0) return { output: { messages: ['Bom treino!'] } };
+      if (reviewed.length > 0) {
+        told.push(input);
+        if (written.talk) throw written.talk;
+        return { output: { messages: ['Bom treino!'] } };
+      }
       reviewed.push(input);
-      return { output: { verdict: 'AS_PLANNED' } };
+      if (written.review) throw written.review;
+      return { output: { verdict: 'AS_PLANNED', request: written.request ?? null } };
     }),
   };
   const messenger = { send: vi.fn(async () => undefined) };
+  const forms = { comment: vi.fn(async () => undefined) };
+  const redis = { set: async () => 'OK', del: vi.fn(async () => 1) };
   const service = new WorkoutFeedbackService(
     db,
     runner as never,
@@ -78,11 +96,12 @@ function setup(answers: Parameters<typeof fakeTransaction>[0]) {
     { loadUser: async () => ({ firstName: 'Ana' }) } as never,
     messenger as never,
     { capture: async () => true, view: async () => null } as never,
-    { set: async () => 'OK', del: async () => 1 } as never,
+    forms as never,
+    redis as never,
     { forUser: (...parts: string[]) => parts.join(':') } as never,
     { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() } as never,
   );
-  return { service, messenger, reviewed };
+  return { service, messenger, reviewed, forms, told, redis };
 }
 
 describe('leitura do treino feito', () => {
@@ -141,8 +160,44 @@ describe('leitura do treino feito', () => {
     expect(reviewed[0]?.endurance).not.toBeNull();
   });
 
+  it('pedido escrito no comentário fica fora do retorno e vai para a conversa depois dele', async () => {
+    const { service, messenger, forms, told } = setup(DONE, { request: 'Dá pra trocar?' });
+    expect(await service.handle(USER, 'execucao', NOW)).toMatchObject({ status: 'SENT' });
+    expect(told).toEqual([expect.objectContaining({ review: { verdict: 'AS_PLANNED' } })]);
+    expect(forms.comment).toHaveBeenCalledWith(USER, 'execucao', 'Dá pra trocar?');
+    expect(messenger.send.mock.invocationCallOrder[0]).toBeLessThan(
+      forms.comment.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('sem leitura ou sem texto válido, o que ele escreveu ainda é respondido', async () => {
+    const invalid = new AgentTaskError('tarefa', [], []);
+    const unread = setup(DONE, { review: invalid });
+    expect(await unread.service.handle(USER, 'execucao', NOW)).toEqual({
+      status: 'SKIPPED',
+      reason: 'NO_VALID_REVIEW',
+    });
+    expect(unread.forms.comment).toHaveBeenCalledWith(USER, 'execucao');
+    expect(unread.redis.del).toHaveBeenCalledOnce();
+
+    const mute = setup(DONE, { talk: invalid, request: 'Dá pra trocar?' });
+    expect(await mute.service.handle(USER, 'execucao', NOW)).toEqual({
+      status: 'SKIPPED',
+      reason: 'NO_VALID_MESSAGE',
+    });
+    expect(mute.messenger.send).not.toHaveBeenCalled();
+    expect(mute.forms.comment).toHaveBeenCalledWith(USER, 'execucao', 'Dá pra trocar?');
+  });
+
+  it('falha técnica volta para a fila', async () => {
+    const { service, redis, forms } = setup(DONE, { review: new Error('rede') });
+    await expect(service.handle(USER, 'execucao', NOW)).rejects.toThrow('rede');
+    expect(redis.del).toHaveBeenCalledOnce();
+    expect(forms.comment).not.toHaveBeenCalled();
+  });
+
   it('treino sem nenhuma série feita não vira comentário', async () => {
-    const { service, messenger } = setup([
+    const { service, messenger, forms } = setup([
       [sessionExecutions, [EXECUTION]],
       [scheduledSessions, [SESSION]],
       [executionSets, []],
@@ -152,5 +207,6 @@ describe('leitura do treino feito', () => {
       reason: 'NO_DATA',
     });
     expect(messenger.send).not.toHaveBeenCalled();
+    expect(forms.comment).toHaveBeenCalledWith(USER, 'execucao');
   });
 });

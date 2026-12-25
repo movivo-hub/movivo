@@ -25,6 +25,7 @@ import { sleepHoursOf } from '../student-state/observations';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { adjustedSession } from '../training/session-adjustment';
 import { AgentMessenger } from './agent-messenger';
+import { FormMessageService } from './form-message.service';
 import { SessionSnapshotService } from './session-snapshot.service';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
@@ -70,6 +71,7 @@ export class WorkoutFeedbackService {
     private readonly store: ConversationStore,
     private readonly messenger: AgentMessenger,
     private readonly snapshots: SessionSnapshotService,
+    private readonly forms: FormMessageService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -114,51 +116,65 @@ export class WorkoutFeedbackService {
     if (built === 'NOT_FINISHED' || built === 'PAIN_FLOW') {
       return { status: 'SKIPPED', reason: built };
     }
-    if (built === null) return { status: 'SKIPPED', reason: 'NO_DATA' };
+    if (built === null) {
+      await this.forms.comment(userId, executionId);
+      return { status: 'SKIPPED', reason: 'NO_DATA' };
+    }
     await this.snapshots.capture(userId, executionId);
     const reviewInput: WorkoutReviewInput = {
       ...built,
       sessionComparison: await this.snapshots.view(userId, executionId),
     };
 
+    const { title, modality, status } = reviewInput;
     const sources = this.sources(userId, now);
-    const task = reviewInput.modality === 'STRENGTH' ? strengthReviewTask : enduranceReviewTask;
-    let review;
-    try {
-      review = (await this.runner.run(task, reviewInput, { userId, sources })).output;
-    } catch (error) {
-      if (!(error instanceof AgentTaskError)) throw error;
-      this.logger.warn({ userId, executionId, taskId: error.taskId }, 'treino sem leitura válida');
+    const read = await this.valid(
+      this.runner.run(
+        modality === 'STRENGTH' ? strengthReviewTask : enduranceReviewTask,
+        reviewInput,
+        {
+          userId,
+          sources,
+        },
+      ),
+      { userId, executionId },
+    );
+    if (!read) {
+      await this.forms.comment(userId, executionId);
       return { status: 'SKIPPED', reason: 'NO_VALID_REVIEW' };
     }
 
+    const { request, ...review } = read;
     const { firstName } = await this.store.loadUser(userId);
-    let messages: string[];
-    try {
-      messages = (
-        await this.runner.run(
-          workoutFeedbackTask,
-          {
-            firstName,
-            modality: reviewInput.modality,
-            title: reviewInput.title,
-            status: reviewInput.status,
-            review,
-          },
-          { userId, sources, persona: personaOf(identity?.biologicalSex) },
-        )
-      ).output.messages;
-    } catch (error) {
-      if (!(error instanceof AgentTaskError)) throw error;
-      this.logger.warn({ userId, executionId, taskId: error.taskId }, 'retorno sem texto válido');
-      return { status: 'SKIPPED', reason: 'NO_VALID_MESSAGE' };
-    }
-    await this.messenger.send(userId, messages, `workout_${executionId}`);
+    const talk = await this.valid(
+      this.runner.run(
+        workoutFeedbackTask,
+        { firstName, modality, title, status, review },
+        { userId, sources, persona: personaOf(identity?.biologicalSex) },
+      ),
+      { userId, executionId },
+    );
+    if (talk) await this.messenger.send(userId, talk.messages, `workout_${executionId}`);
+    if (request) await this.forms.comment(userId, executionId, request);
+    if (!talk) return { status: 'SKIPPED', reason: 'NO_VALID_MESSAGE' };
     this.logger.info(
       { event: 'workout_feedback', userId, executionId, verdict: review.verdict },
       'retorno do treino enviado',
     );
     return { status: 'SENT', verdict: review.verdict };
+  }
+
+  private async valid<T>(
+    run: Promise<{ output: T }>,
+    about: { userId: string; executionId: string },
+  ): Promise<T | null> {
+    try {
+      return (await run).output;
+    } catch (error) {
+      if (!(error instanceof AgentTaskError)) throw error;
+      this.logger.warn({ ...about, taskId: error.taskId }, 'retorno do treino sem texto válido');
+      return null;
+    }
   }
 
   private async buildInput(
