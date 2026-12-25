@@ -303,14 +303,14 @@ describe('cumprimento e relato de treino', () => {
     });
     const result = await handle('Acabei de terminar o treino de hoje, foi muito bom');
     expect(calls).toContain('training.answer_question');
-    expect(result.reply).not.toContain('registre aqui');
+    expect(result.reply).not.toContain('Registre aqui');
   });
 
   it('relato série a série: o link sai uma vez, depois o treinador responde', async () => {
     const { handle, calls } = build({ classify: { intent: 'WORKOUT_REPORT' }, executions: [] });
-    expect((await handle('supino sentado 15kg 12 repetições')).reply).toContain('registre aqui');
+    expect((await handle('supino sentado 15kg 12 repetições')).reply).toContain('Registre aqui');
     const second = await handle('leg press 40kg 12rep, 50kg 12rep');
-    expect(second.reply).not.toContain('registre aqui');
+    expect(second.reply).not.toContain('Registre aqui');
     expect(calls).toContain('training.answer_question');
   });
 });

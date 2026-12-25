@@ -173,7 +173,7 @@ export class FollowUpWorker implements OnModuleInit {
   }
 
   private async onSessionExecuted(event: DomainEvent): Promise<void> {
-    const { executionId, painCount, status } = event.payload;
+    const { executionId, painCount, status, quiet } = event.payload;
     if (!event.userId || typeof executionId !== 'string') return;
     if (status === 'COMPLETED' || status === 'PARTIAL') {
       await this.snapshots.capture(event.userId, executionId).catch((err: unknown) => {
@@ -187,7 +187,7 @@ export class FollowUpWorker implements OnModuleInit {
       });
       return;
     }
-    if (status !== 'COMPLETED' && status !== 'PARTIAL') return;
+    if (quiet === true || (status !== 'COMPLETED' && status !== 'PARTIAL')) return;
     const job: FollowUpJob = { kind: 'WORKOUT_FEEDBACK', userId: event.userId, executionId };
     await this.queues.enqueue(QUEUE.studentFollowUp, 'workout-feedback', job, {
       jobId: `workout-feedback_${executionId}`,

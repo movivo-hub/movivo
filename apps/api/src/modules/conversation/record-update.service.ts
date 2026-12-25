@@ -27,6 +27,8 @@ import { todayIn } from '../planning/plan-generation.service';
 import { fold } from '../planning/tasks/common';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { saveDailyCheckIn } from '../training/daily-check-in';
+import { TOLD_IN_CHAT } from '../training/workout-log';
+import { WorkoutLogService } from '../training/workout-log.service';
 import { DomainCommands } from './domain-commands.service';
 import { KEEP_ORDER_AFTER_MISS } from '../student-state/onboarding-projection';
 import {
@@ -65,7 +67,7 @@ const CHECKIN_LABELS = {
   sleep: 'sono',
   soreness: 'corpo',
   mood: 'ânimo',
-  stress: 'estresse',
+  stress: 'tranquilidade',
 } as const;
 const NUTRITION_LABELS = { ON_TRACK: 'dentro do plano', PARTIAL: 'em parte', OFF: 'fora do plano' };
 const RESTRICTION_LABELS: Record<
@@ -149,6 +151,7 @@ export class RecordUpdateService {
     private readonly commands: DomainCommands,
     private readonly catalog: ExerciseCatalogProvider,
     private readonly events: DomainEventRecorder,
+    private readonly workouts: WorkoutLogService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(RecordUpdateService.name);
@@ -273,6 +276,7 @@ export class RecordUpdateService {
           modality: sessionExecutions.modality,
           rpe: sessionExecutions.rpe,
           durationMinutes: sessionExecutions.durationMinutes,
+          source: sessionExecutions.source,
           title: planSessions.title,
         })
         .from(sessionExecutions)
@@ -311,6 +315,7 @@ export class RecordUpdateService {
           modality: execution.modality,
           rpe: execution.rpe,
           durationMinutes: execution.durationMinutes,
+          toldInChat: execution.source === TOLD_IN_CHAT,
           exercises: [...byExercise.entries()].slice(0, 24).map(([exerciseId, rows]) => ({
             exerciseId,
             name: nameOf(exerciseId),
@@ -496,6 +501,14 @@ export class RecordUpdateService {
         ].filter(Boolean);
         return `Treino de ${ddmm(workout.date)}: ${parts.join(' e ')}`;
       }
+      case 'WORKOUT_REMOVE': {
+        const executionId = snapshot.executionIds.get(operation.workoutRef);
+        const workout = input.workouts.find((w) => w.ref === operation.workoutRef);
+        if (!executionId || !workout) return null;
+        return (await this.workouts.remove(userId, executionId))
+          ? `Treino de ${ddmm(workout.date)}: apaguei o registro`
+          : null;
+      }
       case 'DAILY_CHECKIN': {
         const { type: _type, date, ...answers } = operation;
         await this.db.runAsUser(userId, 'USER', (tx) =>
@@ -503,7 +516,10 @@ export class RecordUpdateService {
         );
         const parts = (Object.keys(CHECKIN_LABELS) as (keyof typeof CHECKIN_LABELS)[])
           .filter((key) => typeof answers[key] === 'number')
-          .map((key) => `${CHECKIN_LABELS[key]} ${answers[key]}`);
+          .map((key) => {
+            const score = Number(answers[key]);
+            return `${CHECKIN_LABELS[key]} ${key === 'stress' ? 6 - score : score}`;
+          });
         if (answers.nutrition) parts.push(`alimentação ${NUTRITION_LABELS[answers.nutrition]}`);
         return `Check-in de ${ddmm(date)}: ${parts.join(', ')}`;
       }

@@ -27,7 +27,7 @@ function build(options: { started?: boolean } = {}) {
       answerTimeout: ok('ASSUMED'),
     },
     specialistDaily: { handle: ok('DAILY_READ') },
-    snapshots: {},
+    snapshots: { capture: vi.fn().mockResolvedValue(true) },
     care: {
       nightly: ok('NIGHTLY'),
       closeDigest: vi.fn().mockResolvedValue({ days: 1 }),
@@ -47,7 +47,7 @@ function build(options: { started?: boolean } = {}) {
     logger: { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() },
   };
   const worker = new FollowUpWorker(
-    ...(Object.values(deps) as ConstructorParameters<typeof FollowUpWorker>),
+    ...(Object.values(deps) as unknown as ConstructorParameters<typeof FollowUpWorker>),
   );
   return { worker, ...deps };
 }
@@ -152,6 +152,29 @@ describe('FollowUpWorker', () => {
     await worker.onModuleInit();
     const types = handlers.register.mock.calls.flatMap(([handler]) => handler.eventTypes);
     expect(types).toEqual(['SessionExecuted', 'CheckInSubmitted']);
+  });
+
+  it('treino contado no chat entra no retrato, sem comentário nem leitura repetida', async () => {
+    const { worker, handlers, queues, snapshots } = build();
+    await worker.onModuleInit();
+    const { handle } = handlers.register.mock.calls[0]?.[0] as {
+      handle: (event: unknown) => Promise<void>;
+    };
+    const executed = (quiet: boolean) => ({
+      type: 'SessionExecuted',
+      userId: USER,
+      payload: { executionId: 'e', painCount: 0, status: 'COMPLETED', quiet },
+    });
+    await handle(executed(true));
+    expect(snapshots.capture).toHaveBeenCalledWith(USER, 'e');
+    expect(queues.enqueue).not.toHaveBeenCalled();
+    await handle(executed(false));
+    expect(queues.enqueue).toHaveBeenCalledWith(
+      expect.any(String),
+      'workout-feedback',
+      { kind: 'WORKOUT_FEEDBACK', userId: USER, executionId: 'e' },
+      expect.anything(),
+    );
   });
 
   it('o prazo da pergunta leva o registro', async () => {

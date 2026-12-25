@@ -174,13 +174,13 @@ export function CheckInFields({
         onChange={(n) => set('energy', n)}
       />
       <Scale
-        legend="Como está seu nível de stress hoje?"
+        legend="Como está sua tranquilidade hoje?"
         words={[
           'Muito estressado(a)',
           'Estressado(a)',
           'Normal',
           'Tranquilo(a)',
-          'Pouco estressado(a)',
+          'Muito tranquilo(a)',
         ]}
         value={stress === null ? null : 6 - stress}
         onChange={(n) => set('stress', 6 - n)}

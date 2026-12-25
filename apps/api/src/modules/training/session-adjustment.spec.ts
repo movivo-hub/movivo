@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SessionContent } from '@movivo/shared';
 
-import { applyAdjustment, shortenFactor } from './session-adjustment';
+import { adjustedSession, applyAdjustment, shortenFactor } from './session-adjustment';
 
 const exercise = (id: string, sets = 4) => ({
   exerciseId: id,
@@ -108,5 +108,41 @@ describe('applyAdjustment', () => {
     expect(grown.segments[3]?.distanceMeters).toBe(4_800);
     expect(grown.segments[4]?.durationSeconds).toBe(600);
     expect(applyAdjustment(running, { progress: { factor: 1 } })).toEqual(running);
+  });
+});
+
+describe('sessão prevista já com o ajuste do dia', () => {
+  const strength = { content: STRENGTH, minutes: 40, load: 280 };
+
+  it('sem ajuste, devolve o que estava no plano', () => {
+    expect(adjustedSession(strength, null)).toBe(strength);
+  });
+
+  it('encurtada pela equipe, minutos, carga e séries encolhem juntos', () => {
+    const session = adjustedSession(strength, { shorten: { targetMinutes: 16, factor: 0.4 } });
+    expect(session).toMatchObject({ minutes: 16, load: 112 });
+    expect(session.content).toEqual(
+      applyAdjustment(STRENGTH, { shorten: { targetMinutes: 16, factor: 0.4 } }),
+    );
+  });
+
+  it('progressão de corrida cresce minutos e carga; em força ela não muda nada', () => {
+    const run = {
+      content: {
+        modality: 'RUNNING' as const,
+        kind: 'EASY' as const,
+        segments: [{ type: 'EASY' as const, durationSeconds: 1_200, zone: 'Z2' as const }],
+      },
+      minutes: 20,
+      load: 80,
+    } as unknown as Parameters<typeof adjustedSession>[0];
+    expect(adjustedSession(run, { progress: { factor: 1.2 } })).toMatchObject({
+      minutes: 24,
+      load: 96,
+    });
+    expect(adjustedSession(strength, { progress: { factor: 1.2 } })).toMatchObject({
+      minutes: 40,
+      load: 280,
+    });
   });
 });

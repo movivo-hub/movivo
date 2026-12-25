@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 
 import {
   healthRecordPayloadSchema,
   type DailyTargets,
-  type FollowUpAnalysis,
   type StudentConstraint,
 } from '@movivo/shared';
 
@@ -47,13 +46,16 @@ import {
   TenantDatabase,
   type TenantTransaction,
 } from '../../core/database/tenant-database.service';
-import { ageOn, shiftDate, studentNow, weekdayOf } from '../../core/time/student-clock';
+import { ageOn, shiftDate, studentNow } from '../../core/time/student-clock';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
+import { trainingDatesOf } from '../training/training-day';
 import { readConversationWindow } from './conversation-window';
 import { readMemorySlice } from './memory-slice';
 import { cycleView } from './menstrual-cycle';
 import { hasCycleConsent, loadCycleStarts } from './menstrual-cycle.service';
 import { nutritionToday } from './nutrition-today';
+import { agendaOf, recentWorkout } from './recent-workouts';
+import { reviewSlice } from './review-slice';
 import { sessionDetails } from './session-details';
 import { readStudentAccount } from './student-account';
 
@@ -71,7 +73,6 @@ const TRAINING_HISTORY_DAYS = 21;
 const SCHEDULE_DAYS = 7;
 const NUTRITION_DAYS = 7;
 const ADHERENCE_DAYS = 28;
-const TRAINING_DAY_STATUSES = ['PLANNED', 'DONE', 'PARTIAL', 'MISSED'] as const;
 
 interface ReadClock {
   now: Date;
@@ -158,7 +159,7 @@ export class StudentStateReader {
       case 'recentDecisions':
         return this.recentDecisions(tx, userId);
       case 'followUp':
-        return this.followUp(tx, userId, today);
+        return this.followUp(tx, userId, at);
       case 'cycle':
         return this.cycle(tx, userId, today, healthAllowed);
       case 'memory':
@@ -335,6 +336,7 @@ export class StudentStateReader {
     const executions = await tx
       .select({
         performedOn: sessionExecutions.performedOn,
+        session: planSessions.title,
         modality: sessionExecutions.modality,
         status: sessionExecutions.status,
         rpe: sessionExecutions.rpe,
@@ -342,8 +344,10 @@ export class StudentStateReader {
         load: sessionExecutions.load,
         painReports: sessionExecutions.painReports,
         loggedLate: sessionExecutions.loggedLate,
+        feedback: sessionExecutions.feedback,
       })
       .from(sessionExecutions)
+      .leftJoin(planSessions, eq(planSessions.id, sessionExecutions.planSessionId))
       .where(and(eq(sessionExecutions.userId, userId), gte(sessionExecutions.performedOn, since)))
       .orderBy(desc(sessionExecutions.performedOn));
     const recentSets = await tx
@@ -388,23 +392,26 @@ export class StudentStateReader {
         .join(' × ');
       entry.sets = entry.sets ? `${entry.sets}, ${label || '—'}` : label || '—';
     }
-    const upcoming = await tx
+    const agenda = await tx
       .select({
         scheduledOn: scheduledSessions.scheduledOn,
         slot: scheduledSessions.slot,
         status: scheduledSessions.status,
-        planSessionId: scheduledSessions.planSessionId,
+        modality: planSessions.modality,
         session: planSessions.title,
+        opened: sessionExecutions.status,
       })
       .from(scheduledSessions)
       .leftJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
+      .leftJoin(sessionExecutions, eq(sessionExecutions.scheduledSessionId, scheduledSessions.id))
       .where(
         and(
           eq(scheduledSessions.userId, userId),
-          gte(scheduledSessions.scheduledOn, today),
+          gte(scheduledSessions.scheduledOn, shiftDate(today, -SCHEDULE_DAYS)),
           lte(scheduledSessions.scheduledOn, shiftDate(today, SCHEDULE_DAYS)),
         ),
-      );
+      )
+      .orderBy(asc(scheduledSessions.scheduledOn));
     return {
       modalities: profile?.profile.modalities ?? [],
       externalSports: profile?.profile.externalSports ?? [],
@@ -420,9 +427,9 @@ export class StudentStateReader {
             sessions: sessionsView,
           }
         : null,
-      last21Days: executions,
+      last21Days: executions.map(recentWorkout),
       lastLoads,
-      next7Days: upcoming.map((item) => ({ ...item, weekday: weekdayOf(item.scheduledOn) })),
+      ...agendaOf(agenda, today),
     };
   }
 
@@ -454,19 +461,6 @@ export class StudentStateReader {
     const raceDay = plan
       ? ((await loadRaceDays(tx, userId, today, today)).get(today) ?? null)
       : null;
-    const [session] = plan
-      ? await tx
-          .select({ id: scheduledSessions.id })
-          .from(scheduledSessions)
-          .where(
-            and(
-              eq(scheduledSessions.userId, userId),
-              eq(scheduledSessions.scheduledOn, today),
-              inArray(scheduledSessions.status, [...TRAINING_DAY_STATUSES]),
-            ),
-          )
-          .limit(1)
-      : [];
     const targets: { trainingDay: DailyTargets; restDay: DailyTargets } | null = plan
       ? { trainingDay: plan.structure.trainingDay, restDay: plan.structure.restDay }
       : null;
@@ -509,7 +503,7 @@ export class StudentStateReader {
       today: plan
         ? nutritionToday({
             date: today,
-            trainingDay: session !== undefined,
+            trainingDay: (await trainingDatesOf(tx, userId, today)).has(today),
             raceDay,
             plan: plan.structure,
             logs: logs.filter((log) => log.confirmed && log.loggedOn === today),
@@ -801,12 +795,13 @@ export class StudentStateReader {
       .limit(10);
   }
 
-  private async followUp(tx: TenantTransaction, userId: string, today: string) {
+  private async followUp(tx: TenantTransaction, userId: string, { today, timezone }: ReadClock) {
     const [review] = await tx
       .select({
         weekStart: weeklyReviews.weekStart,
         status: weeklyReviews.status,
         record: weeklyReviews.record,
+        createdAt: weeklyReviews.createdAt,
       })
       .from(weeklyReviews)
       .where(
@@ -817,23 +812,7 @@ export class StudentStateReader {
       )
       .orderBy(desc(weeklyReviews.weekStart))
       .limit(1);
-    if (!review) return null;
-    const brief = (analysis: FollowUpAnalysis | null | undefined) =>
-      analysis
-        ? {
-            status: analysis.status,
-            readings: analysis.findings.map((f) => f.statement),
-            strengths: analysis.strengths,
-            focus: analysis.focus,
-          }
-        : null;
-    return {
-      weekStart: review.weekStart,
-      status: review.status,
-      summary: review.record.summary,
-      recovery: brief(review.record.analyses?.recovery),
-      habits: brief(review.record.analyses?.habits),
-    };
+    return review ? reviewSlice(review, today, timezone) : null;
   }
 
   private async cycle(

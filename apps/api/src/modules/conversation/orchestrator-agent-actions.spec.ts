@@ -8,6 +8,7 @@ import * as msg from './messages';
 import { ConversationOrchestrator } from './orchestrator.service';
 import type { ScheduleRequestOutput } from './schedule-request-task';
 import type { WeekSession } from './session-move';
+import type { LoggedWorkout, WorkoutReport } from '../training/workout-log';
 
 const NOW = new Date('2026-12-21T12:00:00Z');
 const AGENT_ON = {
@@ -54,6 +55,25 @@ const PLAN_SESSION = {
   weeklyFrequency: 1,
   estimatedLoad: 300,
   content: { modality: 'STRENGTH', exercises: [] },
+};
+const REPORT: WorkoutReport = {
+  performedOn: '2026-12-20',
+  plannedOn: '2026-12-22',
+  modality: 'STRENGTH',
+  partial: false,
+  minutes: 50,
+  rpe: null,
+  said: 'treinei ontem',
+};
+const LOGGED: LoggedWorkout = {
+  title: 'Inferiores',
+  performedOn: '2026-12-20',
+  partial: false,
+  minutes: 50,
+  rpe: null,
+  known: false,
+  moved: null,
+  stillPlanned: null,
 };
 const ADD: ScheduleRequestOutput = {
   decision: 'ADD_THIS_WEEK',
@@ -109,6 +129,7 @@ function build(options: {
   const decideAndRun = vi.fn(async () => ({ verdict: 'EXECUTE', reasons: [] }));
   const openCase = vi.fn(async () => undefined);
   const recordWeight = vi.fn(async () => ({ status: 'EXECUTED', reply: 'Peso de hoje: 82 kg' }));
+  const recordWorkout = vi.fn(async (): Promise<LoggedWorkout | null> => LOGGED);
   const foodChat = {
     answerPhotoCheck: vi.fn(async () => null),
     answerMealQuestion: vi.fn(async () => null),
@@ -135,6 +156,7 @@ function build(options: {
     schedule: { extraSessionsInWeek: vi.fn(async () => 0) },
     executor: { decideAndRun },
     records: { recordWeight },
+    workouts: { record: recordWorkout },
     foodChat,
     queues: { enqueue: vi.fn() },
     openCase,
@@ -173,6 +195,7 @@ function build(options: {
     decideAndRun,
     openCase,
     recordWeight,
+    recordWorkout,
     foodChat,
   };
 }
@@ -273,6 +296,24 @@ describe('ações do agente pelos serviços da conversa', () => {
     expect(chat.foodChat.logText).toHaveBeenCalledWith('u1', 'comi paçoca', NOW, {
       factsOnly: true,
     });
+  });
+
+  it('treino contado vira registro, e sem treino no dia o agente fica sabendo', async () => {
+    const chat = build({ act: (ports) => ports.recordWorkout(REPORT) });
+    await chat.say('treinei ontem, 50 minutos');
+    expect(chat.recordWorkout).toHaveBeenCalledWith(
+      'u1',
+      REPORT,
+      expect.objectContaining({ now: NOW, today: '2026-12-21' }),
+    );
+    expect(chat.acted()).toEqual({
+      status: 'EXECUTED',
+      reply:
+        'Registrei o seu treino de ontem (Inferiores): 50 minutos. De 0 a 10, quanto foi puxado?',
+    });
+    chat.recordWorkout.mockResolvedValue(null);
+    await chat.say('treinei ontem, 50 minutos');
+    expect(chat.acted()).toBeNull();
   });
 
   it('o que não é ação volta como informação, sem outra voz', async () => {

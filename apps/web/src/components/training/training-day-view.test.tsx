@@ -142,7 +142,7 @@ const answerDay = async () => {
   await pick('Como foi a qualidade da sua noite de sono?', 'Boa');
   await userEvent.type(screen.getByLabelText('Quantas horas você dormiu hoje?'), '730');
   await pick('Como está sua disposição hoje?', 'Disposto(a)');
-  await pick('Como está seu nível de stress hoje?', 'Tranquilo(a)');
+  await pick('Como está sua tranquilidade hoje?', 'Tranquilo(a)');
   await pick('Como está seu humor hoje?', 'Bom humor');
 };
 

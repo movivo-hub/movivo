@@ -117,6 +117,28 @@ describe('AgentMessenger', () => {
     expect(queues.enqueue).not.toHaveBeenCalled();
   });
 
+  it('a frase que o treinador acabou de dizer não volta na mensagem da nutricionista', async () => {
+    const said = 'Você treinou quatro vezes e registrou quase todas as refeições da semana.';
+    const turns = [
+      { direction: 'OUTBOUND', text: said, at: new Date(minutesAgo(15)) },
+      {
+        direction: 'INBOUND',
+        text: 'A fibra ficou abaixo da meta nos dias completos, né',
+        at: new Date(minutesAgo(5)),
+      },
+    ];
+    const { messenger, store } = makeMessenger({ turns });
+    await messenger.send(
+      ANA,
+      [`${said} A fibra ficou abaixo da meta nos dias completos, né.`],
+      'nutrition_u_2026-12-13',
+      NOW,
+    );
+    expect(store.persistTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'A fibra ficou abaixo da meta nos dias completos, né.' }),
+    );
+  });
+
   it('resposta ao que o aluno fez (dor, treino registrado) não entra no limite', async () => {
     const { messenger, store, redis } = makeMessenger({
       sends: [minutesAgo(30), minutesAgo(20), minutesAgo(10)],

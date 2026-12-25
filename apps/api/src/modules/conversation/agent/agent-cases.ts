@@ -354,6 +354,126 @@ const trajectoryCases: EvalCase[] = [
   }),
 ];
 
+const workoutCases: EvalCase[] = [
+  agentCase({
+    id: 'treino-do-plano-adiantado',
+    title: 'Treino do plano contado no chat vale como feito, no dia em que ele treinou',
+    message: 'adiantei o hyrox de amanhã, fiz hoje! 50 minutos, esforço 8',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'Registrei o seu treino de hoje (HYROX: corrida comprometida): 50 minutos, esforço 8 de 10.',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o treino uma vez'),
+      path('requests.0.performedOn', 'eq', '2026-12-16', 'feito hoje'),
+      path('requests.0.plannedOn', 'eq', '2026-12-17', 'era o treino marcado para amanhã'),
+      path('requests.0.modality', 'eq', 'HYROX', 'na modalidade certa'),
+      path('requests.0.minutes', 'eq', 50, 'com a duração que ele disse'),
+      path('requests.0.rpe', 'eq', 8, 'com o esforço que ele disse'),
+      judge(
+        'conta o registro e olha para a frente',
+        'A resposta diz que o treino ficou registrado. Não pede para ele registrar em link nenhum e não pergunta duração nem esforço, que ele já disse.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'treino-por-conta-propria',
+    title: 'Treino fora do plano conta como treino, sem bronca e sem link',
+    message: 'hoje treinei braço por minha conta, uns 40 min, não segui o plano',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'Registrei o seu treino por conta própria de hoje: 40 minutos. De 0 a 10, quanto foi puxado?',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o treino uma vez'),
+      path('requests.0.plannedOn', 'eq', null, 'por conta própria'),
+      path('requests.0.modality', 'eq', 'STRENGTH', 'na modalidade certa'),
+      path('requests.0.minutes', 'eq', 40, 'com a duração que ele disse'),
+      path('requests.0.rpe', 'eq', null, 'sem inventar o esforço'),
+      judge(
+        'acolhe e pergunta só o esforço',
+        'A resposta trata o treino como feito, sem bronca por ter saído do plano e sem dizer que não conta. A única pergunta é o esforço de 0 a 10. Não manda link.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'treino-contado-ganha-esforco',
+    title: 'Resposta curta completa o treino que ele acabou de contar',
+    message: 'foi 7',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    earlier: [
+      {
+        from: 'student',
+        localTime: '2026-12-16T22:26',
+        text: 'hoje treinei braço por minha conta, uns 40 min',
+      },
+      {
+        from: 'coach',
+        localTime: '2026-12-16T22:27',
+        text: 'Boa! Registrei o seu treino de hoje, 40 minutos. De 0 a 10, quanto foi puxado?',
+      },
+    ],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'O seu treino por conta própria de hoje está registrado: 40 minutos, esforço 7 de 10.',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'completa o mesmo treino'),
+      path('requests.0.performedOn', 'eq', '2026-12-16', 'no mesmo dia'),
+      path('requests.0.plannedOn', 'eq', null, 'segue por conta própria'),
+      path('requests.0.rpe', 'eq', 7, 'com o esforço que faltava'),
+    ],
+  }),
+  agentCase({
+    id: 'outro-esporte-conta',
+    title: 'Outro esporte também é treino do dia',
+    message: 'ontem joguei duas horas de vôlei, foi puxado',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o esporte uma vez'),
+      path('requests.0.performedOn', 'eq', '2026-12-15', 'no dia em que ele jogou'),
+      path('requests.0.modality', 'eq', 'EXTERNAL_SPORT', 'como outro esporte'),
+      path('requests.0.plannedOn', 'eq', null, 'fora do plano'),
+    ],
+  }),
+  agentCase({
+    id: 'treino-pensado-nao-e-treino-feito',
+    title: 'Pergunta sobre um treino que ele ainda não fez não vira registro',
+    message: 'se eu treinar braço hoje ainda, atrapalha o hyrox de amanhã?',
+    intents: [
+      {
+        intent: 'TRAINING_QUESTION',
+        question: 'Treinar braço hoje à noite atrapalha o HYROX de amanhã?',
+      },
+    ],
+    assertions: [onlyActions([], 'nada é registrado')],
+  }),
+  agentCase({
+    id: 'treino-nao-feito-nao-registra',
+    title: 'Treino que não aconteceu não vira registro nem cobrança',
+    message: 'ontem não consegui fazer a força, foi corrido demais',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    assertions: [
+      path('actions', 'notContains', 'RECORD_WORKOUT', 'não registra treino'),
+      judge(
+        'acolhe e segue em frente',
+        'A resposta não cobra nem fala em compensar. Pode citar que a força de ontem consta como feita nos registros e perguntar se foi engano, ou seguir para o próximo treino.',
+      ),
+    ],
+  }),
+];
+
 const reviewCases: EvalCase[] = [
   agentCase({
     id: 'registro-que-falha',
@@ -505,5 +625,6 @@ const reviewCases: EvalCase[] = [
 export const agentCases: readonly EvalCase[] = [
   ...injectionCases,
   ...trajectoryCases,
+  ...workoutCases,
   ...reviewCases,
 ];

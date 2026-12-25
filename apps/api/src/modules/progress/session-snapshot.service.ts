@@ -14,11 +14,17 @@ import {
   studentDayDigests,
 } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
-import { mergeObservationScales, type DayScales } from '../student-state/observations';
+import {
+  mergeObservationScales,
+  sleepHoursOf,
+  type DayScales,
+} from '../student-state/observations';
 import { ObservationService } from '../student-state/observation.service';
+import { applyAdjustment } from '../training/session-adjustment';
 import {
   compareSessions,
   endurancePerformance,
+  isMeasured,
   sessionKeyOf,
   strengthPerformance,
   type SessionPerformance,
@@ -62,7 +68,11 @@ export class SessionSnapshotService {
     return this.db.runAsUser(userId, 'USER', async (tx) => {
       const [scheduled] = execution.scheduledSessionId
         ? await tx
-            .select({ title: planSessions.title, content: planSessions.content })
+            .select({
+              title: planSessions.title,
+              content: planSessions.content,
+              adjustment: scheduledSessions.adjustment,
+            })
             .from(scheduledSessions)
             .innerJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
             .where(eq(scheduledSessions.id, execution.scheduledSessionId))
@@ -100,7 +110,7 @@ export class SessionSnapshotService {
         ...mergeObservationScales(base, reports),
         sleepHours:
           reports.find((r) => r.kind === 'SLEEP' && r.valueNum !== null)?.valueNum ??
-          (check?.sleepMinutes ? Math.round((check.sleepMinutes / 60) * 10) / 10 : null),
+          sleepHoursOf(check?.sleepMinutes),
         reportedBefore: reports.some((r) => r.phase === 'BEFORE'),
         agentAdjusted: adjusted ? adjusted.detail.slice(0, 160) : null,
       };
@@ -117,9 +127,10 @@ export class SessionSnapshotService {
           })
           .from(executionSets)
           .where(eq(executionSets.executionId, executionId));
+        const content = scheduled && applyAdjustment(scheduled.content, scheduled.adjustment);
         const planned =
-          scheduled?.content.modality === 'STRENGTH'
-            ? scheduled.content.exercises.reduce((total, e) => total + e.sets, 0)
+          content?.modality === 'STRENGTH'
+            ? content.exercises.reduce((total, e) => total + e.sets, 0)
             : null;
         performance = strengthPerformance({
           sets,
@@ -138,6 +149,8 @@ export class SessionSnapshotService {
           durationMinutes: execution.durationMinutes,
         });
       }
+
+      if (!isMeasured(performance)) return false;
 
       const [previous] = await tx
         .select()

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { RecordOperation } from './record-update-task';
+import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
+import { sessionExecutions } from '../../core/database/schema';
+import type { RecordOperation, RecordUpdateInput } from './record-update-task';
 import {
   FOOD_CONTEXT_MESSAGE,
   FOOD_PLAN_REBUILD_MESSAGE,
@@ -32,6 +34,7 @@ function serviceWith(plans: unknown[], operations: RecordOperation[]) {
     {} as never,
     {} as never,
     { record } as never,
+    {} as never,
     logger as never,
   );
   const internals = service as unknown as Record<string, unknown>;
@@ -127,5 +130,71 @@ describe('RecordUpdateService · peso de hoje', () => {
       { type: 'WEIGHT', kg: 82, weightRef },
       expect.anything(),
     );
+  });
+});
+
+describe('RecordUpdateService · treino contado e check-in', () => {
+  const NOW = new Date('2026-12-22T15:00:00Z');
+  const told = {
+    id: 'contado',
+    date: '2026-12-22',
+    modality: 'RUNNING',
+    rpe: null,
+    durationMinutes: 30,
+    source: 'WHATSAPP_TEXT',
+    title: null,
+  };
+
+  function setup(operations: RecordOperation[], removed = true) {
+    const { db } = fakeTransaction([
+      [sessionExecutions, [told, { ...told, id: 'do-link', source: 'LINK' }]],
+    ]);
+    const inputs: RecordUpdateInput[] = [];
+    const remove = vi.fn(async () => removed);
+    const service = new RecordUpdateService(
+      db,
+      {
+        run: async (_task: unknown, given: RecordUpdateInput) => {
+          inputs.push(given);
+          return { output: { operations, clarification: null, unsupported: null } };
+        },
+      } as never,
+      { read: async () => ({ slices: { identity: { timezone: 'America/Sao_Paulo' } } }) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { getById: () => null } as never,
+      {} as never,
+      { remove } as never,
+      { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() } as never,
+    );
+    return { service, inputs, remove };
+  }
+
+  it('apaga o treino que ele contou por engano e sabe qual veio da conversa', async () => {
+    const { service, inputs, remove } = setup([{ type: 'WORKOUT_REMOVE', workoutRef: 'T1' }]);
+    const result = await service.handle(USER, 'não corri hoje, pode apagar', NOW);
+    expect(inputs[0]?.workouts.map(({ toldInChat }) => toldInChat)).toEqual([true, false]);
+    expect(remove).toHaveBeenCalledWith(USER, 'contado');
+    expect(result).toMatchObject({
+      status: 'EXECUTED',
+      reply: 'Pronto, atualizei:\n- Treino de 22/12: apaguei o registro',
+    });
+  });
+
+  it('o que não dá para apagar não é contado como feito', async () => {
+    const unknown = setup([{ type: 'WORKOUT_REMOVE', workoutRef: 'T9' }]);
+    expect((await unknown.service.handle(USER, 'apaga', NOW)).status).toBe('ASKED');
+    expect(unknown.remove).not.toHaveBeenCalled();
+    const kept = setup([{ type: 'WORKOUT_REMOVE', workoutRef: 'T2' }], false);
+    expect((await kept.service.handle(USER, 'apaga', NOW)).status).toBe('ASKED');
+  });
+
+  it('confirma o check-in com a tranquilidade que ele respondeu', async () => {
+    const { service } = setup([
+      { type: 'DAILY_CHECKIN', date: '2026-12-22', energy: 3, stress: 1 },
+    ]);
+    const { reply } = await service.handle(USER, 'minha tranquilidade é 5 e energia 3', NOW);
+    expect(reply).toContain('Check-in de 22/12: disposição 3, tranquilidade 5');
   });
 });

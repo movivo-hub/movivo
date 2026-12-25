@@ -1,6 +1,8 @@
 import { CHAT_REPLY, FIXED_CHAT_REPLY_KINDS, type FixedChatReply } from '@movivo/shared';
 
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
+import { addDays } from '../planning/calc/week-planner';
+import type { LoggedWorkout } from '../training/workout-log';
 
 export const EMERGENCY_MESSAGE =
   'O que você descreveu pode ser sério. Pare qualquer atividade agora e procure atendimento médico imediatamente (SAMU 192 ou o pronto-socorro mais próximo). Já avisei a equipe de profissionais da MOVIVO e vamos falar com você assim que possível.';
@@ -277,7 +279,41 @@ export function linkMessage(link: string): string {
 }
 
 export function workoutReportMessage(link: string): string {
-  return `Que bom que você contou! Para o treino contar de verdade no seu acompanhamento, registre aqui (leva um minuto): ${link}`;
+  return `Que bom que você contou! Registre aqui com as suas cargas, leva um minuto: ${link}`;
+}
+
+function trainedDay(date: string, today: string): string {
+  if (date === today) return 'de hoje';
+  if (date === addDays(today, -1)) return 'de ontem';
+  return `do dia ${date.slice(8, 10)}/${date.slice(5, 7)}`;
+}
+
+function missingEffort({ minutes, rpe }: Pick<LoggedWorkout, 'minutes' | 'rpe'>): string {
+  const effort = 'de 0 a 10, quanto foi puxado?';
+  if (minutes === null) {
+    return rpe === null ? ` Quanto tempo durou e, ${effort}` : ' Quanto tempo durou?';
+  }
+  return rpe === null ? ` ${capitalizeFirst(effort)}` : '';
+}
+
+export function workoutLoggedMessage(logged: LoggedWorkout, today: string): string {
+  const { title, performedOn, partial, minutes, rpe, known, moved, stillPlanned } = logged;
+  const day = trainedDay(performedOn, today);
+  const workout = title
+    ? `o seu treino ${day} (${title})`
+    : `o seu treino por conta própria ${day}`;
+  const numbers = [
+    minutes === null ? null : `${minutes} minutos`,
+    rpe === null ? null : `esforço ${rpe} de 10`,
+  ].filter(Boolean);
+  return [
+    known ? `${capitalizeFirst(workout)} está registrado` : `Registrei ${workout}`,
+    partial ? ' como feito em parte' : '',
+    numbers.length > 0 ? `: ${numbers.join(', ')}.` : '.',
+    moved ? ` ${moved.title} passou para ${weekdayName(moved.to)}.` : '',
+    stillPlanned ? ` ${stillPlanned}, marcado para hoje, continua na sua agenda.` : '',
+    missingEffort(logged),
+  ].join('');
 }
 
 export const ASK_AVAILABLE_DAYS_MESSAGE = 'Em quais dias você consegue treinar nesta semana?';

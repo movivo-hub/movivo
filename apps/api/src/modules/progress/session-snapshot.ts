@@ -1,6 +1,6 @@
 import type { EnduranceMetrics } from '@movivo/shared';
 
-import type { DayScales } from '../student-state/observations';
+import { isStressed, type DayScales } from '../student-state/observations';
 
 export interface SnapshotSet {
   reps: number | null;
@@ -112,12 +112,18 @@ export function endurancePerformance(input: {
   };
 }
 
+export function isMeasured(performance: SessionPerformance): boolean {
+  if (performance.kind === 'STRENGTH') return performance.setsDone > 0;
+  const { kind: _kind, ...numbers } = performance;
+  return Object.values(numbers).some((value) => value !== null);
+}
+
 export function lowReadiness(r: DayScales): boolean {
   return (
     (r.sleep !== null && r.sleep <= 2) ||
     (r.energy !== null && r.energy <= 2) ||
     (r.soreness !== null && r.soreness <= 2) ||
-    (r.stress !== null && r.stress >= 4)
+    isStressed(r)
   );
 }
 

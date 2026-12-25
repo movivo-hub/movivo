@@ -26,6 +26,7 @@ const input = (message: string): RecordUpdateInput => ({
       modality: 'STRENGTH',
       rpe: 7,
       durationMinutes: 55,
+      toldInChat: false,
       exercises: [
         {
           exerciseId: 'supino_reto_barra',
@@ -96,6 +97,17 @@ describe('conversation.plan_record_update · validadores', () => {
     expect((await violationsOf(input(message), output([]))).length).toBe(1);
     expect(
       await violationsOf(input(message), output([], { clarification: 'Qual série foi?' })),
+    ).toEqual([]);
+  });
+
+  it('só apaga o treino que foi contado na conversa', async () => {
+    const remove = output([{ type: 'WORKOUT_REMOVE', workoutRef: 'T1' }]);
+    const given = input('apaga o treino de ontem, eu não fiz');
+    const [workout] = given.workouts;
+    if (!workout) throw new Error('sem treino');
+    expect((await violationsOf(given, remove)).map((v) => v.path)).toEqual(['operations.0']);
+    expect(
+      await violationsOf({ ...given, workouts: [{ ...workout, toldInChat: true }] }, remove),
     ).toEqual([]);
   });
 

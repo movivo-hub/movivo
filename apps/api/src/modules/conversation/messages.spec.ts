@@ -11,7 +11,9 @@ import {
   swapScopeQuestion,
   swapTodayMessage,
   TECHNICAL_HOLD_MESSAGE,
+  workoutLoggedMessage,
 } from './messages';
+import type { LoggedWorkout } from '../training/workout-log';
 
 describe('mensagens de início e período', () => {
   it('confirma o dia de início sem mexer no calendário', () => {
@@ -49,5 +51,51 @@ describe('alcance da troca de exercício', () => {
       expect(text).toContain('próximo treino');
       expect(text).not.toContain('hoje');
     }
+  });
+});
+
+describe('treino contado que virou registro', () => {
+  const TODAY = '2026-12-23';
+  const logged = (extra: Partial<LoggedWorkout> = {}): LoggedWorkout => ({
+    title: 'Força A',
+    performedOn: TODAY,
+    partial: false,
+    minutes: 50,
+    rpe: 8,
+    known: false,
+    moved: null,
+    stillPlanned: null,
+    ...extra,
+  });
+
+  it.each<[string, Partial<LoggedWorkout>, string]>([
+    ['completo', {}, 'Registrei o seu treino de hoje (Força A): 50 minutos, esforço 8 de 10.'],
+    [
+      'em parte, sem números',
+      { partial: true, minutes: null, rpe: null, performedOn: '2026-12-22' },
+      'Registrei o seu treino de ontem (Força A) como feito em parte. Quanto tempo durou e, de 0 a 10, quanto foi puxado?',
+    ],
+    [
+      'por conta própria, sem a duração',
+      { title: null, minutes: null, performedOn: '2026-12-20' },
+      'Registrei o seu treino por conta própria do dia 20/12: esforço 8 de 10. Quanto tempo durou?',
+    ],
+    [
+      'que já estava registrado, sem o esforço',
+      { known: true, rpe: null },
+      'O seu treino de hoje (Força A) está registrado: 50 minutos. De 0 a 10, quanto foi puxado?',
+    ],
+    [
+      'que trocou de dia com o de hoje',
+      { moved: { title: 'Força B', to: '2026-12-26' } },
+      'Registrei o seu treino de hoje (Força A): 50 minutos, esforço 8 de 10. Força B passou para sábado.',
+    ],
+    [
+      'por conta própria com o do plano ainda marcado',
+      { title: null, stillPlanned: 'Força A' },
+      'Registrei o seu treino por conta própria de hoje: 50 minutos, esforço 8 de 10. Força A, marcado para hoje, continua na sua agenda.',
+    ],
+  ])('%s', (_case, extra, message) => {
+    expect(workoutLoggedMessage(logged(extra), TODAY)).toBe(message);
   });
 });

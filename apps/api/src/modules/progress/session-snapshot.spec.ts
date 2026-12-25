@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   compareSessions,
   endurancePerformance,
+  isMeasured,
   lowReadiness,
   sessionKeyOf,
   strengthPerformance,
@@ -25,6 +26,17 @@ describe('snapshot de sessão', () => {
       'strength:forca-a-peito-e-triceps',
     );
     expect(sessionKeyOf(null, 'RUNNING')).toBe('running:running');
+  });
+
+  it('só vira retrato o que tem séries ou números', () => {
+    const lift = (sets: ReturnType<typeof set>[]) =>
+      strengthPerformance({ sets, setsPlanned: 4, rpe: 8, durationMinutes: 50 });
+    const run = (rpe: number | null) =>
+      endurancePerformance({ metrics: {}, rpe, durationMinutes: null });
+    expect(isMeasured(lift([set(8, 60, 2)]))).toBe(true);
+    expect(isMeasured(lift([]))).toBe(false);
+    expect(isMeasured(run(7))).toBe(true);
+    expect(isMeasured(run(null))).toBe(false);
   });
 
   it('calcula volume, RIR médio e proximidade da falha', () => {
@@ -53,7 +65,8 @@ describe('snapshot de sessão', () => {
   it('disposição baixa: sono, energia ou corpo ruins, ou estresse alto', () => {
     expect(lowReadiness(good)).toBe(false);
     expect(lowReadiness(bad)).toBe(true);
-    expect(lowReadiness({ ...good, stress: 5 })).toBe(true);
+    expect(lowReadiness({ ...good, energy: 3, stress: 5 })).toBe(true);
+    expect(lowReadiness({ ...good, stress: 5 })).toBe(false);
   });
 
   const perf = (tonnageKg: number): StrengthPerformance => ({

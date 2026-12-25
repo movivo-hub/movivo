@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { asAdvisory, type AgentTask, type ValidationContext, type Violation } from './agent-task';
 import { fitLongTexts } from './fit-texts';
+import { sleepClaimViolations } from './sleep-claims';
 
 export function extractJson(text: string): unknown {
   const trimmed = text.trim();
@@ -52,5 +53,6 @@ export async function readTaskOutput<I, O>(
   for (const validator of task.validators) {
     found.push(...(await validator(input, output, context)));
   }
+  found.push(...sleepClaimViolations(output, { input, state: context.state }));
   return { output, found };
 }

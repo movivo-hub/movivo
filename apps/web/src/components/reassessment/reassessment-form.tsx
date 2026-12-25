@@ -85,7 +85,7 @@ const SCALES: ReadonlyArray<{
   { key: 'sleep', legend: 'Sono', low: 'péssimo', high: 'ótimo' },
   {
     key: 'stress',
-    legend: 'Estresse',
+    legend: 'Tranquilidade no dia a dia',
     low: 'muito estressado',
     high: 'tranquilo',
     inverted: true,

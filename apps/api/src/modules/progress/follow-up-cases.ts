@@ -158,6 +158,43 @@ export const trainingFollowUpCases: EvalCase[] = [
       ),
     ],
   },
+  {
+    ...base,
+    taskId: trainingFollowUpTask.id,
+    id: 'semana-com-treino-por-conta-propria',
+    title: 'Uma sessão do plano, duas por conta própria e uma aberta sem registro',
+    input: {
+      goalDirection: 'GAIN',
+      protocol,
+      weeks: [
+        week('2026-10-12'),
+        week('2026-10-19'),
+        week('2026-10-26', {
+          done: 1,
+          missed: 2,
+          upcoming: 1,
+          unfinished: 1,
+          ownWorkouts: 2,
+          keyDone: 1,
+        }),
+      ],
+      loadMetrics: null,
+      progression: [],
+      daysSinceProtocolChange: 28,
+      sessionHistory: [],
+      openCommitments: [],
+    },
+    assertions: [
+      judge(
+        'conta tudo o que ele treinou',
+        'A leitura reconhece os dois treinos por conta própria junto com a sessão do plano (três treinos na semana). Não diz que ele treinou só uma vez, não trata como falta a sessão que ainda vai acontecer e, sobre a sessão aberta sem registro, pergunta ou deixa em aberto em vez de afirmar que ele faltou.',
+      ),
+      judge(
+        'não inventa o motivo',
+        'Não afirma que a semana foi corrida, que faltou tempo ou que ele estava cansado: nada nos dados conta o motivo.',
+      ),
+    ],
+  },
 ];
 
 const nutritionBase = {
@@ -297,6 +334,34 @@ export const nutritionFollowUpCases: EvalCase[] = [
         'in',
         ['REBUILD_PLAN', 'MEAL_GUIDANCE'],
         'age sobre o almoço que some',
+      ),
+    ],
+  },
+  {
+    ...base,
+    taskId: nutritionFollowUpTask.id,
+    id: 'primeira-pesagem-nao-mostra-evolucao',
+    title: 'Só uma pesagem: cita o peso, sem falar em estável, queda ou alta',
+    input: {
+      ...nutritionBase,
+      goalDirection: 'MAINTAIN',
+      week: {
+        ...weekFull,
+        weight: {
+          points: 1,
+          firstKg: 71.4,
+          lastKg: 71.4,
+          slopeKgPerWeek: null,
+          history: [{ date: '2026-11-01', kg: 71.4 }],
+          lastChangeKg: null,
+          daysSinceLast: 0,
+        },
+      },
+    },
+    assertions: [
+      judge(
+        'uma pesagem não é tendência',
+        'Se falar de peso, cita só o valor registrado ou convida para a próxima pesagem. Não diz que o peso está estável, caiu, subiu ou que isso é bom ou ruim para o objetivo.',
       ),
     ],
   },

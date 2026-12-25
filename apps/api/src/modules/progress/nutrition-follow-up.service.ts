@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, eq, gte, lte } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { PinoLogger } from 'nestjs-pino';
 
@@ -17,7 +17,6 @@ import {
   dailyCheckIns,
   foodLogs,
   nutritionPlans,
-  sessionExecutions,
 } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
@@ -29,6 +28,7 @@ import { addDays, mondayOf } from '../planning/calc/week-planner';
 import { PlanGenerationService, todayIn } from '../planning/plan-generation.service';
 import { CommitmentService } from '../student-state/commitment.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
+import { trainingDatesOf } from '../training/training-day';
 import { AgentMessenger } from './agent-messenger';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
@@ -271,20 +271,10 @@ export class NutritionFollowUpService {
           gte(bodyMeasurements.measuredOn, addDays(today, -56)),
         ),
       );
-    const trained = await tx
-      .select({ date: sessionExecutions.performedOn })
-      .from(sessionExecutions)
-      .where(
-        and(
-          eq(sessionExecutions.userId, userId),
-          inArray(sessionExecutions.status, ['COMPLETED', 'PARTIAL']),
-          gte(sessionExecutions.performedOn, from),
-        ),
-      );
     const lastSent = await this.daysSinceLast(userId, today);
 
     const { trainingDay, restDay } = targetsOf(plan.structure);
-    const trainingDates = new Set(trained.map((t) => t.date));
+    const trainingDates = await trainingDatesOf(tx, userId, from, today);
     const raceDays = await loadRaceDays(tx, userId, from, today);
     const dayOverrides = new Map(
       [...raceDays].map(([date, day]) => {

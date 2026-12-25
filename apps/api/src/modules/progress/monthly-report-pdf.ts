@@ -22,7 +22,13 @@ import {
   infoRow,
   sectionTitle,
 } from '../planning/protocol-pdf';
-import { formatDuration, monthLabel, previousMonth, type MonthlyReport } from './monthly-report';
+import {
+  formatDuration,
+  monthLabel,
+  ownWorkoutsText,
+  previousMonth,
+  type MonthlyReport,
+} from './monthly-report';
 import type { PhotoPair } from './progress-photos';
 
 const W = CONTENT_WIDTH;
@@ -144,7 +150,14 @@ export function comparison(report: MonthlyReport): string {
 function summaryCards(report: MonthlyReport): Content {
   const { sessions, checkIns, weeks } = report;
   return cardsRow([
-    kpiCard('Sessões feitas', sessions.done, sessions.planned, comparison(report)),
+    kpiCard(
+      'Sessões feitas',
+      sessions.done,
+      sessions.planned,
+      sessions.own > 0
+        ? `${comparison(report)} Mais ${ownWorkoutsText(sessions.own)}.`
+        : comparison(report),
+    ),
     kpiCard(
       'Sessões-chave',
       sessions.keyDone,

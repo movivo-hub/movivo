@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gte } from 'drizzle-orm';
+import { and, desc, eq, gte } from 'drizzle-orm';
 
 import { HealthCipherService } from '../../core/database/health-cipher.service';
 import { conversations, users } from '../../core/database/schema';
@@ -75,11 +75,11 @@ export class ConversationStore {
             gte(conversations.createdAt, since),
           ),
         )
-        .orderBy(asc(conversations.createdAt))
+        .orderBy(desc(conversations.createdAt))
         .limit(RECENT_TURNS),
     );
     const turns = [];
-    for (const row of rows) {
+    for (const row of rows.reverse()) {
       turns.push({
         direction: row.direction,
         text: await this.cipher.decryptText(row.content),

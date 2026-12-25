@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import { PinoLogger } from 'nestjs-pino';
 
 import {
@@ -18,18 +18,13 @@ import {
 } from '@movivo/shared';
 
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
-import {
-  foodLogs,
-  nutritionPlans,
-  scheduledSessions,
-  sessionExecutions,
-  users,
-} from '../../core/database/schema';
+import { foodLogs, nutritionPlans, users } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { FoodCatalogService, type FoodMatch } from '../catalog/foods/food-catalog.service';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { OutboxRelay } from '../domain-events/outbox-relay';
 import { localParts } from '../training/eligibility';
+import { trainingDatesOf } from '../training/training-day';
 import { todayIn } from '../planning/plan-generation.service';
 import { foodLogTask, type FoodLogInput, type FoodLogOutput } from './food-log-task';
 import { foodResolveTask } from './food-resolve-task';
@@ -489,23 +484,7 @@ export class FoodLogService {
         .select({ structure: nutritionPlans.structure })
         .from(nutritionPlans)
         .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
-      const training = await tx
-        .select({ id: scheduledSessions.id })
-        .from(scheduledSessions)
-        .where(
-          and(
-            eq(scheduledSessions.userId, userId),
-            eq(scheduledSessions.scheduledOn, date),
-            inArray(scheduledSessions.status, ['PLANNED', 'DONE', 'PARTIAL', 'MISSED']),
-          ),
-        )
-        .limit(1);
-      const executed = await tx
-        .select({ id: sessionExecutions.id })
-        .from(sessionExecutions)
-        .where(and(eq(sessionExecutions.userId, userId), eq(sessionExecutions.performedOn, date)))
-        .limit(1);
-      const dayType = training.length > 0 || executed.length > 0 ? 'TRAINING' : 'REST';
+      const dayType = (await trainingDatesOf(tx, userId, date)).has(date) ? 'TRAINING' : 'REST';
       const logs = await tx
         .select()
         .from(foodLogs)

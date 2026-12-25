@@ -18,6 +18,9 @@ const week = (over: Partial<WeekMetrics> = {}): WeekMetrics => ({
   planned: 4,
   done: 3,
   missed: 1,
+  upcoming: 0,
+  unfinished: 0,
+  ownWorkouts: 0,
   keyPlanned: 2,
   keyDone: 2,
   load: 1000,
@@ -71,7 +74,7 @@ describe('relatório mensal', () => {
       [{ date: '2026-10-10', meters: 8_000, seconds: 2_880 }],
       [{ status: 'OK', findings: [], strengths: [], focus: 'Manter as duas sessões-chave.' }],
     );
-    expect(report.sessions).toEqual({ planned: 8, done: 6, keyPlanned: 4, keyDone: 4 });
+    expect(report.sessions).toEqual({ planned: 8, done: 6, keyPlanned: 4, keyDone: 4, own: 0 });
     expect(report.previousRate).toBe(0.5);
     expect(report.weight).toEqual({ first: 80, last: 79.4 });
     const text = reportMessage(report);
@@ -79,6 +82,24 @@ describe('relatório mensal', () => {
     expect(text).toContain('no mês anterior foram 50%');
     expect(languageViolations(text, 'mensagem')).toEqual([]);
     expect(text).not.toContain('—');
+  });
+
+  it('sessão que ainda não aconteceu fica fora da conta e treino por conta própria entra', () => {
+    const report = (own: number) =>
+      summarize(
+        '2026-10',
+        null,
+        [week(), week({ upcoming: 1, missed: 0, ownWorkouts: own })],
+        [],
+        [],
+        [],
+      );
+    expect(report(1).sessions).toMatchObject({ planned: 7, done: 6, own: 1 });
+    expect(report(1).weeks[1]).toMatchObject({ planned: 3, upcoming: 0 });
+    expect(reportMessage(report(1))).toContain(
+      'Você concluiu 6 de 7 sessões (86%). E ainda fez 1 treino por conta própria.',
+    );
+    expect(reportMessage(report(3))).toContain('E ainda fez 3 treinos por conta própria.');
   });
 
   it('carrega o mês com o nome completo do aluno', async () => {

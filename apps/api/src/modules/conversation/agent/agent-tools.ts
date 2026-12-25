@@ -16,6 +16,7 @@ import { addDays, mondayOf } from '../../planning/calc/week-planner';
 import { fold } from '../../planning/tasks/common';
 import { minutesOf } from '../conversation-guards';
 import { mentionsOlderDay } from '../meal-words';
+import type { WorkoutReport } from '../../training/workout-log';
 import type { RouteItem } from '../route-task';
 
 export type FlowIntent = Omit<RouteItem, 'text' | 'question'>;
@@ -33,6 +34,7 @@ export interface AgentToolPorts {
   flow(intent: FlowIntent, text: string): Promise<FlowReply>;
   moveSession(from: string, to: string): Promise<FlowReply>;
   recordWeight(kg: number): Promise<FlowReply>;
+  recordWorkout(report: WorkoutReport): Promise<FlowReply | null>;
   openCase(summary: string): Promise<FlowReply>;
   evidence(questions: readonly string[]): Promise<readonly EvidenceChunk[]>;
 }
@@ -45,6 +47,7 @@ const SMALLEST_CUP_ML = 50;
 const CASE_SUMMARY_MAX_CHARS = 400;
 const CASES_PER_DAY = 3;
 const SCHEDULE_CHANGES_PER_DAY = 5;
+const WORKOUT_DAYS_BACK = 7;
 const EVIDENCE_QUESTIONS = 3;
 const EVIDENCE_QUESTION_CHARS = 300;
 const EVIDENCE_TEXT_CHARS = 1_800;
@@ -97,6 +100,39 @@ const COUNT_WORDS: ReadonlyArray<readonly [RegExp, number]> = [
   [/\bseis\b/, 6],
 ];
 
+const EFFORT_WORDS = [
+  'zero',
+  'um',
+  'dois',
+  'tres',
+  'quatro',
+  'cinco',
+  'seis',
+  'sete',
+  'oito',
+  'nove',
+  'dez',
+];
+const WORKOUT_MODALITIES = {
+  MUSCULACAO: 'STRENGTH',
+  CORRIDA: 'RUNNING',
+  HYROX: 'HYROX',
+  OUTRO_ESPORTE: 'EXTERNAL_SPORT',
+} as const;
+
+function saidEffort(excerpt: string, effort: number | undefined): number | null {
+  if (effort === undefined) return null;
+  const words = fold(excerpt).split(/[^a-z]+/);
+  return numbersIn(excerpt).includes(effort) || words.includes(EFFORT_WORDS[effort] ?? '')
+    ? effort
+    : null;
+}
+
+function saidMinutes(excerpt: string, minutes: number | undefined): number | null {
+  if (minutes === undefined) return null;
+  return minutesOf(excerpt) === minutes || numbersIn(excerpt).includes(minutes) ? minutes : null;
+}
+
 function countsIn(excerpt: string): number[] {
   const text = fold(excerpt);
   return COUNT_WORDS.flatMap(([word, count]) => (word.test(text) ? [count] : []));
@@ -148,7 +184,7 @@ const correction = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'corrigir_registro',
     description:
-      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser). "alvo" CADASTRO: série, esforço ou duração de treino, check-in, peso antigo, gostos e aversões, restrição alimentar, altura e rotina de cozinha.',
+      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser). "alvo" CADASTRO: série, esforço ou duração de treino, treino contado aqui e anotado por engano, check-in, peso antigo, gostos e aversões, restrição alimentar, altura e rotina de cozinha.',
     input: z
       .object({
         trecho,
@@ -182,6 +218,60 @@ const weight = (ports: AgentToolPorts) =>
     effect: 'WRITE',
     quotedNumbers: ({ kg }) => [kg],
     perform: async (_context, { kg }) => toolResultOf(await ports.recordWeight(kg)),
+  });
+
+const workout = (ports: AgentToolPorts) =>
+  defineAgentTool({
+    name: 'registrar_treino',
+    description: `Registra um treino que o aluno conta que fez, de hoje ou dos últimos ${WORKOUT_DAYS_BACK} dias: o que ele conta vale como treino feito, sem precisar de link. Serve também para completar a duração ou o esforço de um treino que ele já contou. Um treino por chamada.
+- "dia": a data em que ele treinou, em AAAA-MM-DD. Sem dia na mensagem, é hoje.
+- "treino": DO_PLANO quando fez o treino que estava marcado, mesmo com alguma troca; POR_CONTA quando fez outro treino, ou treinou num dia sem treino marcado.
+- "marcado_para": só para DO_PLANO feito em outro dia: a data em que aquele treino está na agenda da ficha.
+- "parcial": true quando ele fez só uma parte.
+- "minutos" e "esforco" (0 a 10): só com os números que ele disser.`,
+    input: z
+      .object({
+        trecho,
+        dia: z.iso.date(),
+        treino: z.enum(['DO_PLANO', 'POR_CONTA']),
+        marcado_para: z.iso.date().optional(),
+        modalidade: z.enum(
+          Object.keys(WORKOUT_MODALITIES) as [
+            keyof typeof WORKOUT_MODALITIES,
+            ...(keyof typeof WORKOUT_MODALITIES)[],
+          ],
+        ),
+        parcial: z.boolean().optional(),
+        minutos: z.number().int().min(5).max(600).optional(),
+        esforco: z.number().int().min(0).max(10).optional(),
+      })
+      .strict(),
+    effect: 'WRITE',
+    repeatWindowSeconds: REPEAT_WINDOW_SECONDS,
+    perform: async ({ today }, input) => {
+      const { trecho: said, dia, treino, marcado_para: marked, modalidade, parcial } = input;
+      if (dia > today || dia < addDays(today, -WORKOUT_DAYS_BACK)) {
+        return refused(
+          'FORA_DO_PRAZO',
+          `só treinos de hoje e dos últimos ${WORKOUT_DAYS_BACK} dias`,
+        );
+      }
+      const logged = await ports.recordWorkout({
+        performedOn: dia,
+        plannedOn: treino === 'DO_PLANO' ? (marked ?? dia) : null,
+        modality: WORKOUT_MODALITIES[modalidade],
+        partial: parcial === true,
+        minutes: saidMinutes(said, input.minutos),
+        rpe: saidEffort(said, input.esforco),
+        said,
+      });
+      return logged
+        ? toolResultOf(logged)
+        : refused(
+            'NAO_ENCONTRADO',
+            'não há treino do plano dessa modalidade nessa data: confira a agenda da ficha ou registre como POR_CONTA',
+          );
+    },
   });
 
 const calories = (ports: AgentToolPorts) =>
@@ -294,7 +384,6 @@ const FLOWS = {
   RECEITA: 'RECIPE_REQUEST',
   PROVA: 'RACE_PLANNING',
   ABASTECIMENTO_DE_PROVA: 'FUELING_FEEDBACK',
-  RELATO_DE_TREINO: 'WORKOUT_REPORT',
   LINK: 'LINK_REQUEST',
   REVISAO_HUMANA: 'HUMAN_REVIEW',
 } as const satisfies Record<string, FlowIntent['intent']>;
@@ -309,7 +398,6 @@ const flow = (ports: AgentToolPorts) =>
 - RECEITA: quer a receita de um prato ou com o que tem em casa; "prato", "refeicao" e "disponivel" quando ele disser.
 - PROVA: quer se preparar para uma prova, mudar ou desistir dela, ou contou o resultado.
 - ABASTECIMENTO_DE_PROVA: contou como foi o teste de gel, cafeína ou hidratação no treino.
-- RELATO_DE_TREINO: contou que treinou.
 - LINK: pediu o link do treino, do plano, do dia ou do check-in, mesmo em dia sem treino.
 - REVISAO_HUMANA: pediu para falar com uma pessoa da equipe.`,
     input: z
@@ -381,6 +469,7 @@ export function agentTools(ports: AgentToolPorts): AgentTool[] {
     correction(ports),
     water(ports),
     weight(ports),
+    workout(ports),
     calories(ports),
     swap(ports),
     move(ports),

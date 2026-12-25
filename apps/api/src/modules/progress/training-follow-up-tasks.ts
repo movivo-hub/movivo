@@ -13,7 +13,7 @@ import {
 } from '../student-state/commitments';
 import { loadMetricsViewSchema } from './analyst-tasks';
 import type { SessionPerformance } from './session-snapshot';
-import { toneViolations } from './tasks';
+import { readingWithReasonsTold, toneViolations, WEEKS_GUIDE } from './tasks';
 
 export const trainingFollowUpInputSchema = z.object({
   goalDirection: z.enum(['LOSE', 'GAIN', 'MAINTAIN', 'NONE']),
@@ -158,6 +158,7 @@ export const trainingFollowUpValidators: Validator<TrainingFollowUpInput, Traini
         { path: 'nextStep', text: output.nextStep },
       ]),
     ),
+  readingWithReasonsTold,
 ];
 
 export const trainingFollowUpTask = defineAgentTask<TrainingFollowUpInput, TrainingFollowUp>({
@@ -166,10 +167,11 @@ export const trainingFollowUpTask = defineAgentTask<TrainingFollowUpInput, Train
   instructions: `Faça o acompanhamento de treino da semana do aluno.
 
 Como ler:
-- "weeks": planejado × feito, sessões-chave, carga (sRPE), esforço médio, dor e o que ele contou no check-in. "loadMetrics": razão aguda:crônica (0,8 a 1,3 é a zona segura), monotonia, strain e prontidão comparada ao normal dele.
+- "weeks": planejado × feito, sessões-chave, carga (sRPE), esforço médio, dor e o que ele contou no check-in. ${WEEKS_GUIDE} "loadMetrics": razão aguda:crônica (0,8 a 1,3 é a zona segura), monotonia, strain e prontidão comparada ao normal dele.
 - "progression": a evolução das últimas sessões dos exercícios principais (carga de topo, repetições, repetições em reserva). Carga e repetições subindo com RIR estável é progressão saudável; repetições caindo com RIR zerando é fadiga ou carga alta demais; tudo parado há 3 sessões pede mudança de estímulo.
 - "sessionHistory": as últimas sessões lado a lado com a disposição do dia. Leia o desempenho DENTRO do contexto: queda de volume ou ritmo com sono ruim, estresse alto ou o treinador tendo ajustado a sessão é esperada e não pede mexer no protocolo; queda com a disposição boa, repetida em mais de uma sessão, pede atenção; manter ou subir o rendimento com disposição baixa é sinal de boa adaptação. Use "pattern" como pista, confirme nos números.
 - "observations", "dayDigests" (estado do aluno): o que ele contou no chat e o estudo dos últimos dias (sono, estresse, alimentação, treino, peso). Cruze com a semana.
+- "followUp" (estado do aluno): a leitura da semana que a equipe acabou de fazer. "adjustments" já foram aplicados às próximas sessões: conte ao aluno o que mudou e por quê, e não ajuste a mesma coisa de novo. "toTell" é o que falta perguntar ou dizer a ele: se for de treino, rotina ou recuperação e ainda não estiver na conversa, leve em "question" ou "nextStep" com as suas palavras; alimentação e peso ficam com a nutricionista.
 - "protocol.plannedDeloadWeek": a semana de recuperação só existe quando o protocolo a previu. Fora dela, NÃO crie semana leve.
 
 O que você pode fazer:
@@ -199,6 +201,7 @@ Regras: leituras específicas, com números. "nextStep" é UM passo pequeno. Sem
     'conversation',
     'observations',
     'dayDigests',
+    'followUp',
   ],
   input: trainingFollowUpInputSchema,
   output: trainingFollowUpSchema,

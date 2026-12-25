@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte, inArray } from 'drizzle-orm';
+import { and, eq, gte } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { PinoLogger } from 'nestjs-pino';
 
@@ -13,12 +13,7 @@ import {
 
 import type { AgentContextSources } from '../../core/agents/agent-context';
 import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
-import {
-  dailyCheckIns,
-  foodLogs,
-  nutritionPlans,
-  scheduledSessions,
-} from '../../core/database/schema';
+import { dailyCheckIns, foodLogs, nutritionPlans } from '../../core/database/schema';
 import {
   TenantDatabase,
   type TenantTransaction,
@@ -44,6 +39,7 @@ import {
 import { addDays } from '../planning/calc/week-planner';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { loadEligibleStudents, localParts } from '../training/eligibility';
+import { trainingDatesOf } from '../training/training-day';
 import { AgentMessenger } from './agent-messenger';
 import { dayReviewTask } from './meal-routine-tasks';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
@@ -244,17 +240,6 @@ export class MealRoutineService {
           gte(foodLogs.loggedOn, addDays(today, -(HISTORY_DAYS - 1))),
         ),
       );
-    const [training] = await tx
-      .select({ id: scheduledSessions.id })
-      .from(scheduledSessions)
-      .where(
-        and(
-          eq(scheduledSessions.userId, userId),
-          eq(scheduledSessions.scheduledOn, today),
-          inArray(scheduledSessions.status, ['PLANNED', 'DONE', 'PARTIAL', 'MISSED']),
-        ),
-      )
-      .limit(1);
     const [check] = await tx
       .select({ waterMl: dailyCheckIns.waterMl })
       .from(dailyCheckIns)
@@ -271,7 +256,7 @@ export class MealRoutineService {
         fatG: row.totals.fatG,
         createdAt: row.createdAt,
       })),
-      dayType: training ? 'TRAINING' : 'REST',
+      dayType: (await trainingDatesOf(tx, userId, today)).has(today) ? 'TRAINING' : 'REST',
       waterMl: check?.waterMl ?? null,
       raceDay: (await loadRaceDays(tx, userId, today, today)).get(today) ?? null,
     };

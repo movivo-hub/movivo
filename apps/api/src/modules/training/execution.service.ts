@@ -40,6 +40,7 @@ import { FitParseError, parseFit } from './import/fit-parser';
 import { applyAdjustment } from './session-adjustment';
 import { GpxParseError, parseGpx } from './import/gpx-parser';
 import { workoutScreenshotTask } from '../vision/vision-tasks';
+import { readWorkEvidence } from './work-evidence';
 
 const PAIN_HISTORY_DAYS = 21;
 
@@ -372,12 +373,14 @@ export class ExecutionService {
       const minutes =
         request.durationMinutes ??
         (metrics?.metrics.movingSeconds ? Math.round(metrics.metrics.movingSeconds / 60) : null);
+      const { setsDone } = await readWorkEvidence(tx, execution.id);
+      const status = request.status === 'ABANDONED' && setsDone > 0 ? 'PARTIAL' : request.status;
       const load =
         request.rpe !== null && minutes !== null ? sessionLoad(request.rpe, minutes) : null;
       await tx
         .update(sessionExecutions)
         .set({
-          status: request.status,
+          status,
           rpe: request.rpe,
           durationMinutes: minutes,
           load,
@@ -391,17 +394,12 @@ export class ExecutionService {
         await tx
           .update(scheduledSessions)
           .set({
-            status:
-              request.status === 'COMPLETED'
-                ? 'DONE'
-                : request.status === 'PARTIAL'
-                  ? 'PARTIAL'
-                  : 'SKIPPED',
+            status: status === 'COMPLETED' ? 'DONE' : status === 'PARTIAL' ? 'PARTIAL' : 'SKIPPED',
           })
           .where(eq(scheduledSessions.id, execution.scheduledSessionId));
       }
       await saveDailyCheckIn(tx, userId, execution.performedOn, request.checkIn, 'SESSION');
-      await this.afterClose(tx, userId, { ...execution, load }, request);
+      await this.afterClose(tx, userId, { ...execution, load }, { ...request, status });
       const [updated] = await tx
         .select()
         .from(sessionExecutions)

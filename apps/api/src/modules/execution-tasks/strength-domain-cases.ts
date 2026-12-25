@@ -308,7 +308,14 @@ export const cycleReviewCases: EvalCase[] = [
         monotony: 2.3,
         strain: 5_900,
         activeDays7d: 6,
-        readiness: { score: 48, baseline: 70, delta: -22, sleepAvg7d: 2.2, stressAvg7d: 4.3 },
+        readiness: {
+          score: 48,
+          baseline: 70,
+          delta: -22,
+          sleepQualityAvg7d: 2.2,
+          sleepHoursAvg7d: null,
+          stressAvg7d: 4.3,
+        },
         risks: [{ kind: 'ACWR_HIGH', detail: 'Carga aguda 1,6x a crônica' }],
       },
       answers: cycleAnswers({

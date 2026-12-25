@@ -58,15 +58,6 @@ const PLAN_PHASES = [
 const PLAN_SUMMARY =
   'Plano híbrido de 15 semanas para a meia de 11/04/2027. Segunda: intervalado de 6x800 m a 4:45-4:55/km com 90 s de trote. Sábado: longão progredindo 14, 16 e 18 km a 6:10-6:30/km. Domingo: rodagem leve de 40 min a 6:40/km. Terça e sexta: força com foco em membros inferiores e core, amplitude controlada no joelho direito. Quinta: HYROX com corrida comprometida, 4 blocos de 1 km a 5:30/km mais estação.';
 
-const PLAN_SESSION_IDS = {
-  INTERVALS: '6f1f2c1e-8a51-4a0b-9c1e-2d1f0b7a4c11',
-  STRENGTH_A: '6f1f2c1e-8a51-4a0b-9c1e-2d1f0b7a4c12',
-  HYROX: '6f1f2c1e-8a51-4a0b-9c1e-2d1f0b7a4c13',
-  STRENGTH_B: '6f1f2c1e-8a51-4a0b-9c1e-2d1f0b7a4c14',
-  LONG_RUN: '6f1f2c1e-8a51-4a0b-9c1e-2d1f0b7a4c15',
-  EASY_RUN: '6f1f2c1e-8a51-4a0b-9c1e-2d1f0b7a4c16',
-} as const;
-
 const EASY_PACE = { secondsPerKm: { min: 345, max: 375 }, treadmill: false };
 
 const SESSION_CONTENT = {
@@ -273,6 +264,7 @@ const KNEE_AFTER_INTERVALS = {
 const LAST_21_DAYS = [
   {
     performedOn: '2026-12-15',
+    session: 'Força A: membros inferiores',
     modality: 'STRENGTH',
     status: 'COMPLETED',
     rpe: 7,
@@ -283,6 +275,7 @@ const LAST_21_DAYS = [
   },
   {
     performedOn: '2026-12-14',
+    session: 'Intervalado 6x800 m',
     modality: 'RUNNING',
     status: 'COMPLETED',
     rpe: 8,
@@ -293,6 +286,7 @@ const LAST_21_DAYS = [
   },
   {
     performedOn: '2026-12-13',
+    session: 'Rodagem leve',
     modality: 'RUNNING',
     status: 'COMPLETED',
     rpe: 4,
@@ -303,6 +297,7 @@ const LAST_21_DAYS = [
   },
   {
     performedOn: '2026-12-12',
+    session: 'Longão',
     modality: 'RUNNING',
     status: 'COMPLETED',
     rpe: 6,
@@ -313,6 +308,7 @@ const LAST_21_DAYS = [
   },
   {
     performedOn: '2026-12-11',
+    session: 'Força B: corpo inteiro',
     modality: 'STRENGTH',
     status: 'COMPLETED',
     rpe: 7,
@@ -323,6 +319,7 @@ const LAST_21_DAYS = [
   },
   {
     performedOn: '2026-12-10',
+    session: 'HYROX: corrida comprometida',
     modality: 'HYROX',
     status: 'PARTIAL',
     rpe: 9,
@@ -333,6 +330,7 @@ const LAST_21_DAYS = [
   },
   {
     performedOn: '2026-12-08',
+    session: 'Força A: membros inferiores',
     modality: 'STRENGTH',
     status: 'COMPLETED',
     rpe: 7,
@@ -343,6 +341,7 @@ const LAST_21_DAYS = [
   },
   {
     performedOn: '2026-12-07',
+    session: 'Intervalado 6x800 m',
     modality: 'RUNNING',
     status: 'COMPLETED',
     rpe: 8,
@@ -378,7 +377,7 @@ const NEXT_7_DAYS = [
     weekday: 'quinta-feira',
     slot: 'MORNING',
     status: 'PLANNED',
-    planSessionId: PLAN_SESSION_IDS.HYROX,
+    modality: 'HYROX',
     session: 'HYROX: corrida comprometida',
   },
   {
@@ -386,7 +385,7 @@ const NEXT_7_DAYS = [
     weekday: 'sexta-feira',
     slot: 'EVENING',
     status: 'PLANNED',
-    planSessionId: PLAN_SESSION_IDS.STRENGTH_B,
+    modality: 'STRENGTH',
     session: 'Força B: corpo inteiro',
   },
   {
@@ -394,7 +393,7 @@ const NEXT_7_DAYS = [
     weekday: 'sábado',
     slot: 'MORNING',
     status: 'PLANNED',
-    planSessionId: PLAN_SESSION_IDS.LONG_RUN,
+    modality: 'RUNNING',
     session: 'Longão',
   },
   {
@@ -402,7 +401,7 @@ const NEXT_7_DAYS = [
     weekday: 'domingo',
     slot: 'MORNING',
     status: 'PLANNED',
-    planSessionId: PLAN_SESSION_IDS.EASY_RUN,
+    modality: 'RUNNING',
     session: 'Rodagem leve',
   },
   {
@@ -410,7 +409,7 @@ const NEXT_7_DAYS = [
     weekday: 'segunda-feira',
     slot: 'MORNING',
     status: 'PLANNED',
-    planSessionId: PLAN_SESSION_IDS.INTERVALS,
+    modality: 'RUNNING',
     session: 'Intervalado 6x800 m',
   },
   {
@@ -418,7 +417,7 @@ const NEXT_7_DAYS = [
     weekday: 'terça-feira',
     slot: 'EVENING',
     status: 'PLANNED',
-    planSessionId: PLAN_SESSION_IDS.STRENGTH_A,
+    modality: 'STRENGTH',
     session: 'Força A: membros inferiores',
   },
 ];
@@ -442,5 +441,6 @@ export const REALISTIC_TRAINING = {
   },
   last21Days: LAST_21_DAYS,
   lastLoads: LAST_LOADS,
+  notDoneLast7Days: [],
   next7Days: NEXT_7_DAYS,
 };

@@ -18,6 +18,7 @@ export const recordUpdateInputSchema = z.object({
         modality: z.string().max(24),
         rpe: z.number().nullable(),
         durationMinutes: z.number().nullable(),
+        toldInChat: z.boolean().default(false),
         exercises: z
           .array(
             z.object({
@@ -86,6 +87,7 @@ export const recordOperationSchema = z.discriminatedUnion('type', [
     rpe: z.number().min(0).max(10).nullish(),
     durationMinutes: z.number().int().min(1).max(600).nullish(),
   }),
+  z.object({ type: z.literal('WORKOUT_REMOVE'), workoutRef: z.string().max(8) }),
   z.object({
     type: z.literal('DAILY_CHECKIN'),
     date: z.iso.date(),
@@ -216,11 +218,18 @@ export const recordUpdateValidators: Validator<RecordUpdateInput, RecordUpdateOu
           message: `o valor ${missing.join(', ')} não está escrito na mensagem do aluno: não deduza; pergunte o valor certo em "clarification"`,
         });
       }
-      if (op.type === 'WORKOUT_SET' || op.type === 'WORKOUT_SUMMARY') {
+      if ('workoutRef' in op) {
         const workout = input.workouts.find((w) => w.ref === op.workoutRef);
         if (!workout) {
           violations.push({ path: `${at}.workoutRef`, message: 'treino fora da lista "workouts"' });
           return;
+        }
+        if (op.type === 'WORKOUT_REMOVE' && !workout.toldInChat) {
+          violations.push({
+            path: at,
+            message:
+              'só apaga treino com "toldInChat": este foi registrado pelo link, com as séries dele. Pergunte em "clarification" o que está errado nele',
+          });
         }
         if (op.type === 'WORKOUT_SET') {
           const exercise = workout.exercises.find((e) => e.exerciseId === op.exerciseId);
@@ -280,7 +289,8 @@ export const recordUpdateTask = defineAgentTask<RecordUpdateInput, RecordUpdateO
 O que você pode alterar (e só isso):
 - WORKOUT_SET: uma série de força de um treino de "workouts" (repetições, carga em kg, repetições na reserva). "A última série" é a de maior "setNumber" do exercício; "o treino de ontem/hoje/segunda" é o de "date" correspondente; sem dizer qual treino, é o mais recente que tem o exercício. Preencha só o que muda. Se ele disser o valor antigo ("marquei 30, foram 40") e esse valor não bater com nenhuma série do exercício, pergunte qual série em "clarification".
 - WORKOUT_SUMMARY: esforço percebido (0 a 10) e duração em minutos de um treino de "workouts".
-- DAILY_CHECKIN: respostas do check-in de um dia (energy, sleep, soreness, mood, stress de 1 a 5; nutrition ON_TRACK, PARTIAL ou OFF). Em energy, sleep, soreness e mood, 5 é o melhor; em stress, 5 é o mais estressado. Só altere quando ele der a nota ou uma palavra inequívoca ("ótimo" = 5, "péssimo" = 1); senão pergunte a nota.
+- WORKOUT_REMOVE: apaga um treino de "workouts" com "toldInChat" que ele diz que não fez ou que foi anotado por engano.
+- DAILY_CHECKIN: respostas do check-in de um dia (energy, sleep, soreness, mood, stress de 1 a 5; nutrition ON_TRACK, PARTIAL ou OFF). Em energy, sleep, soreness e mood, 5 é o melhor. O check-in pergunta a tranquilidade e o registro guarda o contrário, em stress: tranquilidade 5 é stress 1, 4 é 2, 3 é 3, 2 é 4 e 1 é 5. Só altere quando ele der a nota ou uma palavra inequívoca ("ótimo" = 5, "péssimo" = 1); senão pergunte a nota.
 - WEIGHT: corrige uma pesagem de "weights" ("weightRef") ou registra o peso de hoje ("weightRef" nulo) quando ele informar o peso atual.
 - FOOD_PREFERENCE: alimento que ele diz gostar ou não gostar/não comer ("não gosto de peixe" → food "peixe", DISLIKES). Um por operação.
 - EXERCISE_PREFERENCE: exercício de "knownExercises" que ele diz gostar ou não gostar.
@@ -378,6 +388,57 @@ export const recordUpdateCases: EvalCase[] = [
       path('operations.0.exerciseId', 'eq', 'supino_reto_barra', 'no supino'),
       path('operations.0.setNumber', 'eq', 3, 'na última série'),
       path('operations.0.loadKg', 'eq', 40, 'com a carga que ele disse'),
+    ],
+  },
+  {
+    ...baseCase,
+    id: 'treino-contado-por-engano',
+    title: 'Treino contado na conversa e negado depois é apagado',
+    input: {
+      ...SNAPSHOT,
+      workouts: [
+        {
+          ref: 'T1',
+          date: '2026-11-11',
+          title: null,
+          modality: 'RUNNING',
+          rpe: null,
+          durationMinutes: 30,
+          toldInChat: true,
+          exercises: [],
+        },
+        ...SNAPSHOT.workouts.map((workout) => ({ ...workout, ref: 'T2' })),
+      ],
+      message: 'na verdade não corri hoje, me confundi, pode apagar',
+    },
+    assertions: [
+      path('operations', 'lengthLte', 1, 'uma operação só'),
+      path('operations.0.type', 'eq', 'WORKOUT_REMOVE', 'apaga o treino'),
+      path('operations.0.workoutRef', 'eq', 'T1', 'o de hoje'),
+    ],
+  },
+  {
+    ...baseCase,
+    id: 'tranquilidade-do-check-in',
+    title: 'A tranquilidade que ele responde vira a nota certa',
+    input: {
+      ...SNAPSHOT,
+      dailyCheckIns: [
+        {
+          date: '2026-11-11',
+          energy: 4,
+          sleep: 4,
+          soreness: null,
+          mood: 4,
+          stress: 4,
+          nutrition: null,
+        },
+      ],
+      message: 'errei no check-in de hoje, minha tranquilidade é 5, tô super tranquilo',
+    },
+    assertions: [
+      path('operations.0.type', 'eq', 'DAILY_CHECKIN', 'corrige o check-in'),
+      path('operations.0.stress', 'eq', 1, 'tranquilidade 5 é o menor estresse'),
     ],
   },
   {

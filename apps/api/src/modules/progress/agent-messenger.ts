@@ -97,7 +97,11 @@ export class AgentMessenger {
     );
     const decision = pace(
       messages,
-      { recentSends, openQuestion: hasOpenQuestion(turns, now) },
+      {
+        recentSends,
+        openQuestion: hasOpenQuestion(turns, now),
+        alreadySaid: turns.filter((turn) => turn.direction === 'OUTBOUND').map((turn) => turn.text),
+      },
       now,
     );
     if (decision.verdict === 'DEFER') {
@@ -117,7 +121,10 @@ export class AgentMessenger {
       return null;
     }
     if (decision.verdict === 'DROP') {
-      this.logger.info({ userId, dedupeId, event: 'proactive_dropped' }, 'só repetia pergunta');
+      this.logger.info(
+        { userId, dedupeId, event: 'proactive_dropped' },
+        'só repetia o que já foi dito',
+      );
       return null;
     }
     await this.redis.zadd(key, now.getTime(), `${now.getTime()}:${dedupeId}`);

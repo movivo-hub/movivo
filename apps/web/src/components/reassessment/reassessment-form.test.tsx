@@ -47,7 +47,7 @@ async function answerPhase() {
   await pick('O plano alimentar coube na sua rotina?', '3');
   await pick('Disposição no dia a dia', '4');
   await pick('Sono', '2');
-  await pick('Estresse', '4');
+  await pick('Tranquilidade no dia a dia', '4');
   await pick('Recuperação entre os treinos', '3');
 }
 
@@ -264,7 +264,7 @@ describe('ReassessmentForm', () => {
   it('estresse vai de muito estressado a tranquilo, e o envio guarda a escala de estresse', async () => {
     render(<ReassessmentForm />);
     await userEvent.click(await screen.findByRole('button', { name: 'Continuar' }));
-    const stress = screen.getByRole('radiogroup', { name: 'Estresse' });
+    const stress = screen.getByRole('radiogroup', { name: 'Tranquilidade no dia a dia' });
     expect(
       within(stress.closest('fieldset') ?? stress).getByText(/1 = muito estressado/),
     ).toBeVisible();

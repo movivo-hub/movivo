@@ -20,7 +20,7 @@ const input = (over: Partial<WorkoutReviewInput> = {}): WorkoutReviewInput => ({
   durationMinutes: 55,
   load: 440,
   enjoyment: 4,
-  planned: { minutes: 55, load: 420, kind: null },
+  planned: { minutes: 55, load: 420, kind: null, shortenedByTeam: false },
   strength: {
     exercises: [
       {

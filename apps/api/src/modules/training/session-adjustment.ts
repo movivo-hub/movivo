@@ -31,6 +31,28 @@ function scaleRunningVolume<T extends Extract<SessionContent, { modality: 'RUNNI
   };
 }
 
+export interface PlannedSession {
+  content: SessionContent;
+  minutes: number;
+  load: number;
+}
+
+export function adjustedSession<T extends PlannedSession>(
+  session: T,
+  adjustment: SessionAdjustment | null | undefined,
+): T {
+  if (!adjustment) return session;
+  const progress =
+    session.content.modality === 'RUNNING' ? Math.max(1, adjustment.progress?.factor ?? 1) : 1;
+  const factor = progress * (adjustment.shorten?.factor ?? 1);
+  return {
+    ...session,
+    content: applyAdjustment(session.content, adjustment),
+    minutes: adjustment.shorten?.targetMinutes ?? Math.round(session.minutes * progress),
+    load: Math.round(session.load * factor),
+  };
+}
+
 export function applyAdjustment(
   content: SessionContent,
   adjustment: SessionAdjustment | null | undefined,

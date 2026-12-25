@@ -40,6 +40,7 @@ function simulatedPorts(input: AgentCaseInput, asked: AgentAction[], searches: s
     flow: ({ intent, ...slots }, text) => act(intent, { ...slots, text }),
     moveSession: (from, to) => act('MOVE_SESSION', { from, to }),
     recordWeight: (kg) => act('RECORD_WEIGHT', { kg }),
+    recordWorkout: ({ said, ...report }) => act('RECORD_WORKOUT', { ...report, text: said }),
     openCase: (summary) => act('OPEN_CASE', { summary }),
     evidence: async (questions) => {
       searches.push(...questions);

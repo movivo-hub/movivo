@@ -1,4 +1,5 @@
 import { addDays } from '../planning/calc/week-planner';
+import { isStressed, type DayScales } from '../student-state/observations';
 
 export interface LoadDay {
   date: string;
@@ -10,13 +11,9 @@ export interface PlannedDay {
   load: number;
 }
 
-export interface ReadinessDay {
+export interface ReadinessDay extends DayScales {
   date: string;
-  energy: number | null;
-  sleep: number | null;
-  soreness: number | null;
-  mood: number | null;
-  stress: number | null;
+  sleepMinutes?: number | null;
 }
 
 export type RiskKind =
@@ -57,8 +54,10 @@ export interface ReadinessSummary {
   baseline: number | null;
   delta: number | null;
   answeredDays14d: number;
-  sleepAvg7d: number | null;
+  sleepQualityAvg7d: number | null;
+  sleepHoursAvg7d: number | null;
   stressAvg7d: number | null;
+  stressedDays7d: number;
 }
 
 export const MIN_ACWR_HISTORY_DAYS = 21;
@@ -114,8 +113,10 @@ function summarizeReadiness(days: ReadinessDay[], asOf: string): ReadinessSummar
     baseline,
     delta: latest && baseline !== null ? latest.score - baseline : null,
     answeredDays14d: scored.length,
-    sleepAvg7d: avgOf((d) => d.sleep),
+    sleepQualityAvg7d: avgOf((d) => d.sleep),
+    sleepHoursAvg7d: avgOf((d) => (d.sleepMinutes ? d.sleepMinutes / 60 : null)),
     stressAvg7d: avgOf((d) => d.stress),
+    stressedDays7d: last7.filter(isStressed).length,
   };
 }
 
@@ -194,16 +195,20 @@ export function computeLoadMetrics(input: {
       detail: `prontidão ${readiness.score}/100${readiness.delta === null ? '' : `, ${Math.abs(readiness.delta)} pontos abaixo do normal dele`}`,
     });
   }
-  if (readiness.sleepAvg7d !== null && readiness.sleepAvg7d <= 2.5) {
+  if (readiness.sleepQualityAvg7d !== null && readiness.sleepQualityAvg7d <= 2.5) {
     risks.push({
       kind: 'SLEEP_LOW',
-      detail: `sono médio de ${readiness.sleepAvg7d} em 5 nos últimos 7 dias`,
+      detail: `qualidade do sono com nota média ${readiness.sleepQualityAvg7d} de 5 nos últimos 7 dias`,
     });
   }
-  if (readiness.stressAvg7d !== null && readiness.stressAvg7d >= 4) {
+  if (
+    readiness.stressAvg7d !== null &&
+    readiness.stressAvg7d >= 4 &&
+    readiness.stressedDays7d > 0
+  ) {
     risks.push({
       kind: 'STRESS_HIGH',
-      detail: `estresse médio de ${readiness.stressAvg7d} em 5 nos últimos 7 dias`,
+      detail: `estresse com nota média ${readiness.stressAvg7d} de 5 (5 é muito estressado) nos últimos 7 dias`,
     });
   }
   if (adherenceRatio !== null && adherenceRatio < 0.5 && plannedLoad7d > 0) {
@@ -246,7 +251,8 @@ export function loadMetricsView(metrics: LoadMetrics) {
       score: readiness.score,
       baseline: readiness.baseline,
       delta: readiness.delta,
-      sleepAvg7d: readiness.sleepAvg7d,
+      sleepQualityAvg7d: readiness.sleepQualityAvg7d,
+      sleepHoursAvg7d: readiness.sleepHoursAvg7d,
       stressAvg7d: readiness.stressAvg7d,
     },
     risks: metrics.risks,

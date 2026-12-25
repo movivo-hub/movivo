@@ -68,7 +68,7 @@ export function composeQuestions(signals: CheckInSignals): CheckInQuestion[] {
     },
     {
       key: 'calm',
-      prompt: 'E o seu nível de estresse? (1 = muito estressado, 5 = tranquilo)',
+      prompt: 'E a sua tranquilidade? (1 = muito estressado, 5 = tranquilo)',
       type: 'SCALE_1_5',
       reason: 'Estresse alto pesa na recuperação e na constância.',
     },

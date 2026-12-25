@@ -175,6 +175,7 @@ import {
   yesOrNo,
 } from './conversation-guards';
 import { ExecutionService } from '../training/execution.service';
+import { WorkoutLogService } from '../training/workout-log.service';
 import {
   FAILED,
   joinBubbles,
@@ -350,6 +351,7 @@ export class ConversationOrchestrator {
     private readonly records: RecordUpdateService,
     private readonly links: TrainingLinkService,
     private readonly executions: ExecutionService,
+    private readonly workouts: WorkoutLogService,
     private readonly outbox: OutboxRelay,
     private readonly observations: ObservationService,
     private readonly queues: QueueManager,
@@ -635,6 +637,12 @@ export class ConversationOrchestrator {
           this.dispatch(factsCtx, classificationOf({ ...intent, text: excerpt }, routed), excerpt),
         moveSession: (from, to) => this.moveByDate(userId, from, to, ctx.today, text),
         recordWeight: (kg) => this.records.recordWeight(userId, kg, ctx.now),
+        recordWorkout: async (report) => {
+          const logged = await this.workouts.record(userId, report, ctx);
+          return (
+            logged && { status: 'EXECUTED', reply: msg.workoutLoggedMessage(logged, ctx.today) }
+          );
+        },
         openCase: async (summary) => {
           const domain = holdDomainOf(agentTopicsOf(routed.items).topic);
           await this.openCase(userId, 'NO_APPLICABLE_POLICY', domain, summary, 'NORMAL');

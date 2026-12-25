@@ -13,6 +13,7 @@ import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { firstNameOf, loadEligibleStudents, localParts, type ScanOptions } from './eligibility';
 import { ScheduleService } from './schedule.service';
 import { TrainingLinkService } from './training-link.service';
+import { WorkoutLogService } from './workout-log.service';
 
 type TrainingDailyJob = { kind: 'SCAN'; force?: boolean; userIds?: string[] };
 const SCAN_CRON = '* * * * *';
@@ -27,6 +28,7 @@ export class TrainingDailyScheduler implements OnModuleInit {
     private readonly db: TenantDatabase,
     private readonly links: TrainingLinkService,
     private readonly schedule: ScheduleService,
+    private readonly workouts: WorkoutLogService,
     private readonly followUp: FollowUpStartService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
@@ -49,7 +51,9 @@ export class TrainingDailyScheduler implements OnModuleInit {
   }
 
   async scan(now = new Date(), options: ScanOptions = {}) {
-    const missed = options.userIds?.length ? 0 : await this.schedule.markMissed(now);
+    const everyone = !options.userIds?.length;
+    const closed = everyone ? await this.closeForgotten(now) : 0;
+    const missed = everyone ? await this.schedule.markMissed(now) : 0;
     const eligible = await loadEligibleStudents(this.db, options.userIds);
     let sent = 0;
     let failed = 0;
@@ -68,11 +72,23 @@ export class TrainingDailyScheduler implements OnModuleInit {
       }
     }
     this.logger.info(
-      { event: 'training_daily_scan', eligible: eligible.length, sent, failed, missed },
+      { event: 'training_daily_scan', eligible: eligible.length, sent, failed, missed, closed },
       'varredura do link diário concluída',
     );
     if (failed > 0) throw new Error(`${failed} aluno(s) sem o link do dia nesta varredura`);
     return { status: 'SCANNED', eligible: eligible.length, sent, missed };
+  }
+
+  private async closeForgotten(now: Date): Promise<number> {
+    try {
+      return await this.workouts.closeForgotten(now);
+    } catch (err: unknown) {
+      this.logger.warn(
+        { event: 'forgotten_workouts_failed', err },
+        'treinos abertos não encerrados nesta varredura',
+      );
+      return 0;
+    }
   }
 
   private async sendDay(

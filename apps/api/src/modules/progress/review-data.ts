@@ -19,6 +19,9 @@ const empty = (weekStart: string): WeekMetrics => ({
   planned: 0,
   done: 0,
   missed: 0,
+  upcoming: 0,
+  unfinished: 0,
+  ownWorkouts: 0,
   keyPlanned: 0,
   keyDone: 0,
   load: 0,
@@ -48,9 +51,11 @@ export async function collectWeeks(
       on: scheduledSessions.scheduledOn,
       status: scheduledSessions.status,
       priority: planSessions.priority,
+      execution: sessionExecutions.status,
     })
     .from(scheduledSessions)
     .innerJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
+    .leftJoin(sessionExecutions, eq(sessionExecutions.scheduledSessionId, scheduledSessions.id))
     .where(
       and(
         eq(scheduledSessions.userId, userId),
@@ -64,8 +69,13 @@ export async function collectWeeks(
     if (!week) continue;
     const done = row.status === 'DONE' || row.status === 'PARTIAL';
     week.planned += 1;
+    if (row.status === 'PLANNED') {
+      week.upcoming += 1;
+      continue;
+    }
     if (done) week.done += 1;
     else week.missed += 1;
+    if (!done && row.execution === 'IN_PROGRESS') week.unfinished += 1;
     if (row.priority === 'KEY') {
       week.keyPlanned += 1;
       if (done) week.keyDone += 1;
@@ -78,6 +88,7 @@ export async function collectWeeks(
       rpe: sessionExecutions.rpe,
       load: sessionExecutions.load,
       pain: sessionExecutions.painReports,
+      scheduledSessionId: sessionExecutions.scheduledSessionId,
     })
     .from(sessionExecutions)
     .where(
@@ -94,6 +105,7 @@ export async function collectWeeks(
     if (!week) continue;
     week.load += row.load ?? 0;
     week.painReports += row.pain.length;
+    if (row.scheduledSessionId === null) week.ownWorkouts += 1;
     if (row.rpe !== null) rpes.set(week.weekStart, [...(rpes.get(week.weekStart) ?? []), row.rpe]);
   }
   for (const [start, values] of rpes) {

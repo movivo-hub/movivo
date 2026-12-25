@@ -15,6 +15,9 @@ const week = (index: number, over: Partial<WeekMetrics> = {}): WeekMetrics => ({
   planned: 3,
   done: 3,
   missed: 0,
+  upcoming: 0,
+  unfinished: 0,
+  ownWorkouts: 0,
   keyPlanned: 1,
   keyDone: 1,
   load: 900,
@@ -77,6 +80,27 @@ describe('computeSignals', () => {
   it('adesão baixa só dispara com duas semanas seguidas', () => {
     expect(kinds([week(0), week(1, { done: 1 })])).toEqual([]);
     expect(kinds([week(0), week(1, { done: 1 }), week(2, { done: 1 })])).toContain('ADHERENCE_LOW');
+  });
+
+  it('sessão que ainda vai acontecer não derruba a adesão', () => {
+    const sunday = { planned: 4, done: 2, upcoming: 1, missed: 1 };
+    expect(kinds([week(0), week(1, sunday), week(2, sunday)])).toEqual([]);
+  });
+
+  it('treino por conta própria conta na adesão e aparece no sinal quando ainda falta', () => {
+    const active = { done: 1, missed: 3, ownWorkouts: 2 };
+    expect(kinds([week(0), week(1, active), week(2, active)])).not.toContain('ADHERENCE_LOW');
+    const signals = computeSignals(
+      [
+        week(0),
+        week(1, { planned: 4, done: 0, missed: 4 }),
+        week(2, { planned: 4, done: 1, missed: 3, ownWorkouts: 1 }),
+      ],
+      ctx,
+    );
+    expect(signals.find((s) => s.kind === 'ADHERENCE_LOW')?.detail).toBe(
+      'Concluiu 0/4 e 1/4 das sessões nas duas últimas semanas e fez 1 por conta própria.',
+    );
   });
 
   it('sessões-chave puladas', () => {

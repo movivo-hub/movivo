@@ -5,7 +5,11 @@ import { TrainingDailyScheduler } from './training-daily.scheduler';
 const ANA = '11111111-1111-4111-8111-111111111111';
 const FOUR_AM = new Date('2026-12-25T07:00:00Z');
 
-function build(rows: Array<{ title: string; status: string }>, allowed = true) {
+function build(
+  rows: Array<{ title: string; status: string }>,
+  allowed = true,
+  closeForgotten = vi.fn(async (_now: Date) => 0),
+) {
   const query = { from: () => query, innerJoin: () => query, where: () => query } as {
     from: () => unknown;
     innerJoin: () => unknown;
@@ -27,21 +31,24 @@ function build(rows: Array<{ title: string; status: string }>, allowed = true) {
     set: vi.fn(async (key: string) => sent.add(key)),
   };
   const followUp = { allows: vi.fn().mockResolvedValue(allowed) };
+  const markMissed = vi.fn().mockResolvedValue(0);
+  const warn = vi.fn();
   const deps = [
     {},
     {},
     db,
     links,
-    { markMissed: vi.fn().mockResolvedValue(0) },
+    { markMissed },
+    { closeForgotten },
     followUp,
     redis,
     { forUser: (...parts: string[]) => parts.join(':') },
-    { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() },
+    { setContext: vi.fn(), info: vi.fn(), warn },
   ];
   const scheduler = new TrainingDailyScheduler(
     ...(deps as unknown as ConstructorParameters<typeof TrainingDailyScheduler>),
   );
-  return { scheduler, links };
+  return { scheduler, links, markMissed, warn };
 }
 
 describe('link do dia às 4h', () => {
@@ -71,5 +78,29 @@ describe('link do dia às 4h', () => {
     for (const { links } of [later, notStarted, done]) {
       expect(links.sendDaily).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('treinos que ficaram abertos', () => {
+  it('são fechados antes de marcar o que não foi feito', async () => {
+    const closeForgotten = vi.fn(async () => 2);
+    const { scheduler, markMissed } = build([], true, closeForgotten);
+    await scheduler.scan(FOUR_AM);
+    expect(closeForgotten).toHaveBeenCalledWith(FOUR_AM);
+    expect(closeForgotten.mock.invocationCallOrder[0]).toBeLessThan(
+      markMissed.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('se o fechamento falhar, o link do dia sai do mesmo jeito', async () => {
+    const closeForgotten = vi.fn(async () => {
+      throw new Error('banco fora do ar');
+    });
+    const { scheduler, warn } = build([], true, closeForgotten);
+    expect(await scheduler.scan(FOUR_AM)).toMatchObject({ sent: 1 });
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'forgotten_workouts_failed' }),
+      expect.any(String),
+    );
   });
 });

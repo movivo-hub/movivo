@@ -21,7 +21,9 @@ import { ConversationStore } from '../conversation/conversation-store';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
+import { sleepHoursOf } from '../student-state/observations';
 import { StudentStateReader } from '../student-state/student-state.reader';
+import { adjustedSession } from '../training/session-adjustment';
 import { AgentMessenger } from './agent-messenger';
 import { SessionSnapshotService } from './session-snapshot.service';
 import { loadMetricsView } from './load-metrics';
@@ -174,18 +176,20 @@ export class WorkoutFeedbackService {
     if (execution.painReports.length > 0) return 'PAIN_FLOW';
     if (execution.modality !== 'STRENGTH' && execution.rpe === null) return null;
 
-    const [scheduled] = execution.scheduledSessionId
+    const [planned] = execution.scheduledSessionId
       ? await tx
           .select({
             title: planSessions.title,
             content: planSessions.content,
             minutes: planSessions.estimatedMinutes,
             load: planSessions.estimatedLoad,
+            adjustment: scheduledSessions.adjustment,
           })
           .from(scheduledSessions)
           .innerJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
           .where(eq(scheduledSessions.id, execution.scheduledSessionId))
       : [];
+    const scheduled = planned && adjustedSession(planned, planned.adjustment);
 
     const recent = await tx
       .select({ rpe: sessionExecutions.rpe })
@@ -223,6 +227,7 @@ export class WorkoutFeedbackService {
         minutes: scheduled?.minutes ?? null,
         load: scheduled?.load ?? null,
         kind: scheduled?.content.modality === 'RUNNING' ? scheduled.content.kind : null,
+        shortenedByTeam: Boolean(planned?.adjustment?.shorten),
       },
       recent: {
         sessions28d: recent.length,
@@ -238,13 +243,14 @@ export class WorkoutFeedbackService {
             soreness: checkIn.soreness,
             mood: checkIn.mood,
             stress: checkIn.stress,
+            sleepHours: sleepHoursOf(checkIn.sleepMinutes),
           }
         : null,
       loadMetrics: loadMetricsView(loadMetrics),
     };
 
     if (execution.modality === 'STRENGTH') {
-      const planned: PlannedExercise[] =
+      const prescribed: PlannedExercise[] =
         scheduled?.content.modality === 'STRENGTH'
           ? scheduled.content.exercises.map((e) => ({
               exerciseId: e.exerciseId,
@@ -270,8 +276,8 @@ export class WorkoutFeedbackService {
         .where(eq(executionSets.executionId, executionId));
       if (sets.filter((s) => s.completed).length === 0) return null;
       const exercises: PlannedExercise[] =
-        planned.length > 0
-          ? planned
+        prescribed.length > 0
+          ? prescribed
           : [...new Set(sets.map((s) => s.exerciseId))].map((exerciseId) => ({
               exerciseId,
               name: exerciseId.replaceAll('_', ' '),

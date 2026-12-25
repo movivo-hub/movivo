@@ -17,7 +17,6 @@ import { KnowledgeRetrievalService } from '../../core/knowledge/knowledge-retrie
 import { nutritionPlans, weeklyReviews } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { DecisionExecutor } from '../coaching/decision/decision-executor.service';
-import { ConversationStore } from '../conversation/conversation-store';
 import { DomainCommands } from '../conversation/domain-commands.service';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays } from '../planning/calc/week-planner';
@@ -25,9 +24,6 @@ import { reviewWeekStart } from './review-week';
 import { todayIn } from '../planning/plan-generation.service';
 import { PublishedPolicies } from '../coaching/policy/published-policies';
 import { StudentStateReader } from '../student-state/student-state.reader';
-import { QUEUE } from '../jobs/jobs.config';
-import { QueueManager } from '../jobs/queue-manager.service';
-import type { WhatsappOutboundJob } from '../jobs/whatsapp-outbound.contract';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
 import { collectWeeks } from './review-data';
@@ -74,8 +70,6 @@ export class WeeklyReviewService {
     private readonly executor: DecisionExecutor,
     private readonly policies: PublishedPolicies,
     private readonly commands: DomainCommands,
-    private readonly store: ConversationStore,
-    private readonly queues: QueueManager,
     private readonly logger: PinoLogger,
     @Optional()
     @Inject(KnowledgeRetrievalService)
@@ -193,7 +187,17 @@ export class WeeklyReviewService {
     await this.db.runAsSystem((tx) =>
       tx
         .update(weeklyReviews)
-        .set({ proposalIds: outcome.proposalIds })
+        .set({
+          proposalIds: outcome.proposalIds,
+          record: {
+            ...record,
+            interventions: record.interventions.map((item, index) => ({
+              ...item,
+              executed: outcome.executed[index] === true,
+            })),
+            toTell: outcome.toTell,
+          },
+        })
         .where(eq(weeklyReviews.id, saved.id)),
     );
     this.logger.info(
@@ -213,7 +217,7 @@ export class WeeklyReviewService {
       signals: signals.length,
       modelUsed: signals.length > 0,
       proposals: outcome.proposalIds.length,
-      executed: outcome.executed,
+      executed: outcome.executed.filter(Boolean).length,
     };
   }
 
@@ -253,9 +257,10 @@ export class WeeklyReviewService {
     signals: readonly ReviewSignal[],
     today: string,
     modelRunId: string | null,
-  ): Promise<{ proposalIds: string[]; executed: number }> {
+  ): Promise<{ proposalIds: string[]; executed: boolean[]; toTell: string[] }> {
     const proposalIds: string[] = [];
-    let executed = 0;
+    const executed: boolean[] = [];
+    const toTell: string[] = [];
     for (const item of output.interventions) {
       const { action } = item;
       const hypotheses = output.hypotheses
@@ -291,31 +296,12 @@ export class WeeklyReviewService {
         { modelRunId },
       );
       proposalIds.push(outcome.proposalId);
-      if (outcome.verdict !== 'EXECUTE' || !outcome.execution) continue;
-      executed += 1;
-      const text = outcome.execution.result.text;
-      if (typeof text === 'string') await this.sendToStudent(userId, text, outcome.decisionId);
+      const execution = outcome.verdict === 'EXECUTE' ? outcome.execution : null;
+      executed.push(Boolean(execution));
+      const text = execution?.result.text;
+      if (typeof text === 'string') toTell.push(text);
     }
-    return { proposalIds, executed };
-  }
-
-  private async sendToStudent(userId: string, text: string, decisionId: string): Promise<void> {
-    await this.store.persistTurn({
-      userId,
-      direction: 'OUTBOUND',
-      content: text,
-      validationPassed: true,
-    });
-    const job: WhatsappOutboundJob = {
-      userId,
-      type: 'CONVERSATION_MESSAGE',
-      text,
-      dedupeId: `review_${decisionId}`,
-      recorded: true,
-    };
-    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-message', job, {
-      jobId: `agent-message_review_${decisionId}`,
-    });
+    return { proposalIds, executed, toTell };
   }
 
   private async volumeLimit(): Promise<number> {

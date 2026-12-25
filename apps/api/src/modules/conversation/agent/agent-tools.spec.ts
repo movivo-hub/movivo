@@ -18,6 +18,7 @@ function setup(message: string, reply: FlowReply = { status: 'INFORMED', reply: 
     flow: vi.fn<AgentToolPorts['flow']>(async () => reply),
     moveSession: vi.fn<AgentToolPorts['moveSession']>(async () => reply),
     recordWeight: vi.fn<AgentToolPorts['recordWeight']>(async () => reply),
+    recordWorkout: vi.fn<AgentToolPorts['recordWorkout']>(async () => reply),
     openCase: vi.fn<AgentToolPorts['openCase']>(async () => reply),
     evidence: vi.fn<AgentToolPorts['evidence']>(async () => []),
   };
@@ -87,6 +88,88 @@ describe('resultado de um fluxo para o agente', () => {
     expect(
       toolResultOf({ status: 'INFORMED', reply: 'link' }, { informed: 'INFO', verbatim: true }),
     ).toEqual({ status: 'INFO', facts: {}, literal: 'link' });
+  });
+});
+
+describe('registrar_treino', () => {
+  const planned = { dia: '2026-12-21', treino: 'DO_PLANO', modalidade: 'MUSCULACAO' };
+
+  it('o treino que ele conta vira treino feito, com os números que ele disse', async () => {
+    const said = 'treinei hoje, uns 50 min, esforço oito';
+    const { ports, call } = setup(said, { status: 'EXECUTED', reply: 'Registrei' });
+    expect(
+      await call('registrar_treino', { ...planned, trecho: said, minutos: 50, esforco: 8 }),
+    ).toEqual({ status: 'DONE', resultado: 'Registrei' });
+    expect(ports.recordWorkout).toHaveBeenCalledWith({
+      performedOn: '2026-12-21',
+      plannedOn: '2026-12-21',
+      modality: 'STRENGTH',
+      partial: false,
+      minutes: 50,
+      rpe: 8,
+      said,
+    });
+  });
+
+  it('número que ele não disse fica em branco, sem recusar o registro', async () => {
+    const { ports, call } = setup('corri 5 km ontem, só metade do treino');
+    await call('registrar_treino', {
+      trecho: 'corri 5 km ontem, só metade do treino',
+      dia: '2026-12-20',
+      treino: 'DO_PLANO',
+      marcado_para: '2026-12-22',
+      modalidade: 'CORRIDA',
+      parcial: true,
+      minutos: 40,
+      esforco: 7,
+    });
+    expect(ports.recordWorkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        performedOn: '2026-12-20',
+        plannedOn: '2026-12-22',
+        modality: 'RUNNING',
+        partial: true,
+        minutes: null,
+        rpe: null,
+      }),
+    );
+  });
+
+  it('treino por conta própria não procura a agenda', async () => {
+    const { ports, call } = setup('fiz luta hoje por 1 hora, foi 9');
+    await call('registrar_treino', {
+      trecho: 'fiz luta hoje por 1 hora, foi 9',
+      dia: '2026-12-21',
+      treino: 'POR_CONTA',
+      modalidade: 'OUTRO_ESPORTE',
+      minutos: 60,
+      esforco: 9,
+    });
+    expect(ports.recordWorkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plannedOn: null,
+        modality: 'EXTERNAL_SPORT',
+        minutes: 60,
+        rpe: 9,
+      }),
+    );
+  });
+
+  it.each(['2026-12-22', '2026-12-13'])('dia %s fica fora do prazo', async (dia) => {
+    const { ports, call } = setup('treinei');
+    expect(await call('registrar_treino', { ...planned, trecho: 'treinei', dia })).toMatchObject({
+      status: 'FORA_DO_PRAZO',
+    });
+    expect(ports.recordWorkout).not.toHaveBeenCalled();
+  });
+
+  it('sem treino do plano no dia, devolve o caminho ao agente', async () => {
+    const { ports, call } = setup('treinei');
+    ports.recordWorkout.mockResolvedValue(null);
+    expect(await call('registrar_treino', { ...planned, trecho: 'treinei' })).toMatchObject({
+      status: 'NAO_ENCONTRADO',
+      motivo: expect.stringContaining('POR_CONTA'),
+    });
   });
 });
 

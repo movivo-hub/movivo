@@ -11,6 +11,7 @@ import {
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
 import { collectWeeks } from './review-data';
+import { dueSessions } from './review-signals';
 
 const MONTHS = [
   'janeiro',
@@ -47,7 +48,7 @@ export interface MonthlyReport {
   firstName: string | null;
   fullName: string | null;
   weeks: WeekMetrics[];
-  sessions: { planned: number; done: number; keyPlanned: number; keyDone: number };
+  sessions: { planned: number; done: number; keyPlanned: number; keyDone: number; own: number };
   previousRate: number | null;
   checkIns: { answered: number; avgEnergy: number | null; avgSleep: number | null };
   weight: { first: number; last: number } | null;
@@ -107,16 +108,22 @@ export function formatDuration(seconds: number): string {
   return h > 0 ? `${h}h${mm}min${ss}s` : `${m}min${ss}s`;
 }
 
+const untilNow = (weeks: readonly WeekMetrics[]): WeekMetrics[] =>
+  weeks.map((week) => ({ ...week, planned: dueSessions(week), upcoming: 0 }));
+
 export function summarize(
   month: string,
   name: string | null,
-  weeks: readonly WeekMetrics[],
+  monthWeeks: readonly WeekMetrics[],
   previous: readonly WeekMetrics[],
   runs: readonly { date: string; meters: number; seconds: number }[],
   analyses: readonly (FollowUpAnalysis | null | undefined)[],
 ): MonthlyReport {
-  const sum = (list: readonly WeekMetrics[], key: 'planned' | 'done' | 'keyPlanned' | 'keyDone') =>
-    list.reduce((total, week) => total + week[key], 0);
+  const weeks = untilNow(monthWeeks);
+  const sum = (
+    list: readonly WeekMetrics[],
+    key: 'planned' | 'done' | 'keyPlanned' | 'keyDone' | 'ownWorkouts',
+  ) => list.reduce((total, week) => total + week[key], 0);
   const checkIns = weeks.flatMap((w) => (w.checkIn ? [w.checkIn] : []));
   const weights = weeks.flatMap((w) => (w.weightKg === null ? [] : [w.weightKg]));
   const firstWeight = weights[0];
@@ -126,14 +133,15 @@ export function summarize(
     label: monthLabel(month),
     firstName: name?.trim().split(/\s+/)[0] || null,
     fullName: name?.trim() || null,
-    weeks: [...weeks],
+    weeks,
     sessions: {
       planned: sum(weeks, 'planned'),
       done: sum(weeks, 'done'),
       keyPlanned: sum(weeks, 'keyPlanned'),
       keyDone: sum(weeks, 'keyDone'),
+      own: sum(weeks, 'ownWorkouts'),
     },
-    previousRate: rate(sum(previous, 'done'), sum(previous, 'planned')),
+    previousRate: rate(sum(previous, 'done'), sum(untilNow(previous), 'planned')),
     checkIns: {
       answered: checkIns.length,
       avgEnergy: average(checkIns.flatMap((c) => (c.energy === null ? [] : [c.energy]))),
@@ -206,6 +214,9 @@ export async function loadMonthlyReport(
 
 const percent = (value: number | null) => (value === null ? '-' : `${Math.round(value * 100)}%`);
 
+export const ownWorkoutsText = (count: number): string =>
+  `${count} ${count === 1 ? 'treino' : 'treinos'} por conta própria`;
+
 export function reportMessage(report: MonthlyReport): string {
   const { sessions } = report;
   const current = rate(sessions.done, sessions.planned);
@@ -216,7 +227,7 @@ export function reportMessage(report: MonthlyReport): string {
           report.previousRate !== null
             ? `; no mês anterior foram ${percent(report.previousRate)}`
             : ''
-        }. Cada sessão feita conta.`
+        }.${sessions.own > 0 ? ` E ainda fez ${ownWorkoutsText(sessions.own)}.` : ''} Cada sessão feita conta.`
       : 'Este mês ainda não teve sessões agendadas: o relatório mostra o ponto de partida.',
   ];
   if (report.focus[0]) lines.push(`Para o próximo mês, o foco sugerido é: ${report.focus[0]}`);
