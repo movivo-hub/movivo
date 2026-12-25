@@ -1,9 +1,16 @@
-import type { DailyTargets, EnergyStrategy, PlanSession } from '@movivo/shared';
+import type { DailyTargets, EnergyStrategy } from '@movivo/shared';
 
 import type { NutritionRules, ProteinGoalKey, Range } from './params';
+import {
+  NON_TRAINING_ACTIVITY,
+  trainingDayExtraKcal,
+  trainingDaysOf,
+  type TrainingWeek,
+} from './session-energy';
 
-const NON_TRAINING_ACTIVITY = 1.3;
 const KCAL_PER_KG = 7_700;
+const OBESITY_BMI = 30;
+const EXCESS_WEIGHT_SHARE = 0.25;
 const OUTLOOK_WEEKS = 12;
 const REAL_LIFE_SHARE = 0.5;
 const STEADY_KG = 1;
@@ -28,24 +35,9 @@ export function basalMetabolicRate(
   return Math.round(base + (body.sex === 'MALE' ? 5 : -161));
 }
 
-export function metOfRpe(rpe: number): number {
-  return 3 + 0.8 * rpe;
-}
-
-export type SessionEffort = Pick<
-  PlanSession,
-  'weeklyFrequency' | 'estimatedRpe' | 'estimatedMinutes'
->;
-
-export function averageSessionKcal(sessions: readonly SessionEffort[], weightKg: number): number {
-  const total = sessions.reduce((sum, s) => sum + s.weeklyFrequency, 0);
-  if (total === 0) return 0;
-  const kcal = sessions.reduce(
-    (sum, s) =>
-      sum + s.weeklyFrequency * ((metOfRpe(s.estimatedRpe) * weightKg * s.estimatedMinutes) / 60),
-    0,
-  );
-  return Math.round(kcal / total);
+export function referenceWeightKg({ weightKg, heightCm }: BodyInputs): number {
+  const limit = OBESITY_BMI * (heightCm / 100) ** 2;
+  return weightKg <= limit ? weightKg : limit + (weightKg - limit) * EXCESS_WEIGHT_SHARE;
 }
 
 export interface EnergyEstimate {
@@ -56,7 +48,7 @@ export interface EnergyEstimate {
 
 export function estimateExpenditure(
   body: BodyInputs,
-  sessions: readonly SessionEffort[],
+  week: TrainingWeek,
   rules: Pick<NutritionRules, 'estimationMethod'>,
 ): EnergyEstimate {
   const bmr = basalMetabolicRate(body, rules.estimationMethod);
@@ -64,7 +56,7 @@ export function estimateExpenditure(
   return {
     bmr,
     restDayKcal,
-    trainingDayKcal: restDayKcal + averageSessionKcal(sessions, body.weightKg),
+    trainingDayKcal: restDayKcal + trainingDayExtraKcal(week, body.weightKg),
   };
 }
 
@@ -107,11 +99,13 @@ export function energyRangeFor(
     : { min: Math.max(range.min, floor), max: Math.max(range.max, floor) };
 }
 
-export function proteinGoalKey(strategy: EnergyStrategy, enduranceFocus: boolean): ProteinGoalKey {
+export type ProteinFocus = Extract<ProteinGoalKey, 'HYPERTROPHY' | 'ENDURANCE' | 'HEALTH'>;
+
+export function proteinGoalKey(strategy: EnergyStrategy, focus: ProteinFocus): ProteinGoalKey {
   if (strategy === 'RECOMPOSITION') return 'RECOMPOSITION';
   if (strategy === 'DEFICIT') return 'FAT_LOSS';
   if (strategy === 'SURPLUS') return 'HYPERTROPHY';
-  return enduranceFocus ? 'ENDURANCE' : 'HEALTH';
+  return focus;
 }
 
 export interface DayBounds {
@@ -127,24 +121,22 @@ export function dayBounds(
   expenditureKcal: number,
   body: BodyInputs,
   rules: NutritionRules,
-  enduranceFocus: boolean,
+  focus: ProteinFocus,
 ): DayBounds {
   const energyKcal = energyRangeFor(strategy, expenditureKcal, rules, body.sex);
-  const protein = rules.proteinGPerKg[proteinGoalKey(strategy, enduranceFocus)];
+  const protein = rules.proteinGPerKg[proteinGoalKey(strategy, focus)];
+  const kg = referenceWeightKg(body);
   return {
     energyKcal,
     proteinG: protein
-      ? {
-          min: Math.round(protein.min * body.weightKg),
-          max: Math.round(protein.max * body.weightKg),
-        }
+      ? { min: Math.round(protein.min * kg), max: Math.round(protein.max * kg) }
       : { min: 0, max: Number.POSITIVE_INFINITY },
-    fatMinG: rules.fatMinGPerKg === null ? null : Math.round(rules.fatMinGPerKg * body.weightKg),
+    fatMinG: rules.fatMinGPerKg === null ? null : Math.round(rules.fatMinGPerKg * kg),
     fiberMinG:
       rules.fiberGPer1000Kcal === null
         ? null
         : Math.round((rules.fiberGPer1000Kcal * energyKcal.min) / 1000),
-    waterMinMl: rules.waterMlPerKg === null ? null : Math.round(rules.waterMlPerKg * body.weightKg),
+    waterMinMl: rules.waterMlPerKg === null ? null : Math.round(rules.waterMlPerKg * kg),
   };
 }
 
@@ -171,14 +163,11 @@ const middleOf = ({ min, max }: Range) => (min + max) / 2;
 
 export function weightOutlook(
   body: BodyInputs,
-  sessions: readonly SessionEffort[],
+  week: TrainingWeek,
   plan: Record<'trainingDay' | 'restDay', Pick<DailyTargets, 'energyKcal'>>,
 ): WeightOutlook {
-  const spent = estimateExpenditure(body, sessions, { estimationMethod: 'MIFFLIN_ST_JEOR' });
-  const trainingDays = Math.min(
-    7,
-    sessions.reduce((sum, session) => sum + session.weeklyFrequency, 0),
-  );
+  const spent = estimateExpenditure(body, week, { estimationMethod: 'MIFFLIN_ST_JEOR' });
+  const trainingDays = trainingDaysOf(week);
   const weeklyKcal =
     trainingDays * (middleOf(plan.trainingDay.energyKcal) - spent.trainingDayKcal) +
     (7 - trainingDays) * (middleOf(plan.restDay.energyKcal) - spent.restDayKcal);

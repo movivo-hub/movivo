@@ -221,6 +221,14 @@ export const REALISTIC_NUTRITION = {
     version: 3,
     strategy: 'RECOMPOSITION',
     targets: { trainingDay: TRAINING_DAY_TARGETS, restDay: REST_DAY_TARGETS },
+    restDayNote:
+      'Nos dias sem treino, coma metade da porção de arroz, massa, batata, mandioca ou pão no almoço e no jantar. O resto do cardápio continua igual.',
+    guidelines: [
+      'Beba água ao longo do dia e leve uma garrafa para os treinos.',
+      'Quando comer fora, monte o prato com uma proteína, uma porção de arroz ou massa e salada.',
+      'Se pular uma refeição, siga a próxima como está no cardápio.',
+    ],
+    supplements: [{ name: 'Creatina', guidance: '3 g por dia, em qualquer horário.' }],
     freeMeals: FREE_MEALS,
     meals: NUTRITION_MEALS,
   },

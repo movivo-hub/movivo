@@ -37,6 +37,7 @@ import {
   trackedSlots,
   type LoggedMeal,
 } from '../nutrition/meal-routine';
+import { menuKcal } from '../planning/calc/menu';
 import { addDays } from '../planning/calc/week-planner';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { loadEligibleStudents, localParts } from '../training/eligibility';
@@ -181,6 +182,10 @@ export class MealRoutineService {
         signals: dayReading({
           strategy: data.structure.strategy,
           targets,
+          menuKcal:
+            data.raceDay || data.structure.restDayNote
+              ? null
+              : menuKcal(data.structure.meals) || null,
           consumed: totals,
           waterMl: data.waterMl,
           meals: todays,

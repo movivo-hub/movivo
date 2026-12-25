@@ -33,11 +33,12 @@ import { painSignals } from '../coaching/safety/sentinel-rules';
 import { SafetyService } from '../coaching/safety/safety.service';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { OutboxRelay } from '../domain-events/outbox-relay';
+import { planWeekOf } from '../planning/calc/rollover';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { saveDailyCheckIn } from './daily-check-in';
 import { FitParseError, parseFit } from './import/fit-parser';
-import { applyAdjustment } from './session-adjustment';
+import { adjustedSession } from './session-adjustment';
 import { GpxParseError, parseGpx } from './import/gpx-parser';
 import { workoutScreenshotTask } from '../vision/vision-tasks';
 import { readWorkEvidence } from './work-evidence';
@@ -113,6 +114,7 @@ export class ExecutionService {
         : [];
       const structureOf = (planId: string, key: string) =>
         plans.find((p) => p.id === planId)?.structure.sessions.find((x) => x.key === key);
+      const current = plans.find((p) => p.status === 'ACTIVE') ?? plans[0];
 
       const ids = rows.map((r) => r.scheduled.id);
       const executions = ids.length
@@ -144,6 +146,10 @@ export class ExecutionService {
         .filter((r) => r.scheduled.scheduledOn === date)
         .map((r) => {
           const execution = executions.find((e) => e.scheduledSessionId === r.scheduled.id);
+          const { content, minutes } = adjustedSession(
+            { content: r.plan.content, minutes: r.plan.estimatedMinutes, load: 0 },
+            r.scheduled.adjustment,
+          );
           return {
             scheduledSessionId: r.scheduled.id,
             planSessionKey: r.plan.key,
@@ -151,12 +157,12 @@ export class ExecutionService {
             purpose: structureOf(r.scheduled.planId, r.plan.key)?.purpose ?? '',
             modality: r.plan.modality as TrainingDay['selected'][number]['modality'],
             priority: r.plan.priority as TrainingDay['selected'][number]['priority'],
-            estimatedMinutes: r.plan.estimatedMinutes,
+            estimatedMinutes: minutes,
             estimatedRpe: structureOf(r.scheduled.planId, r.plan.key)?.estimatedRpe ?? 0,
             scheduledOn: r.scheduled.scheduledOn,
             slot: r.scheduled.slot as TrainingDay['selected'][number]['slot'],
             status: r.scheduled.status as TrainingDay['selected'][number]['status'],
-            content: applyAdjustment(r.plan.content, r.scheduled.adjustment),
+            content,
             execution: execution ? (views.get(execution.id) ?? null) : null,
           };
         });
@@ -191,6 +197,13 @@ export class ExecutionService {
         week,
         selected,
         hasPlan: rows.length > 0 || Boolean(first?.on),
+        planWeek:
+          (current &&
+            planWeekOf(
+              { startsOn: current.startsOn, phases: current.structure.phases },
+              weekStart,
+            )) ??
+          null,
         firstScheduledOn: first?.on ?? null,
         checkedInToday: Boolean(answered),
       };

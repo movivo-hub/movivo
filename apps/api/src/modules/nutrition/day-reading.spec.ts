@@ -5,6 +5,7 @@ import { dayReading, type DayToRead } from './day-reading';
 const DAY: DayToRead = {
   strategy: 'DEFICIT',
   targets: { energyKcal: { min: 1_700, max: 1_800 }, proteinG: 100, fiberG: 28, waterMl: 2_500 },
+  menuKcal: null,
   consumed: { energyKcal: 1_750, proteinG: 105, fiberG: 26 },
   waterMl: null,
   meals: [{ foods: [{ label: 'Arroz com feijão', grams: 200 }] }],
@@ -28,6 +29,15 @@ describe('leitura do dia alimentar', () => {
     ['PROTEIN_ABOVE', { consumed: { energyKcal: 1_750, proteinG: 153, fiberG: 26 } }],
   ])('reconhece %s', (kind, changes) => {
     expect(kinds(changes)).toEqual([kind]);
+  });
+
+  it('quem come o cardápio do plano como está nunca saiu da meta', () => {
+    const eaten = (energyKcal: number) => ({ energyKcal, proteinG: 105, fiberG: 26 });
+    expect(kinds({ consumed: eaten(2_100) })).toEqual(['ENERGY_HIGH']);
+    expect(kinds({ menuKcal: 2_100, consumed: eaten(2_100) })).toEqual([]);
+    expect(kinds({ consumed: eaten(1_400) })).toEqual(['ENERGY_LOW']);
+    expect(kinds({ menuKcal: 1_400, consumed: eaten(1_400) })).toEqual([]);
+    expect(kinds({ menuKcal: 2_100, consumed: eaten(2_500) })).toEqual(['ENERGY_HIGH']);
   });
 
   it('põe o que mais pesa no resultado na frente', () => {

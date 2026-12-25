@@ -188,6 +188,9 @@ describe('plan-pdf', () => {
       'Feminino',
       'Peso inicial',
       'Data final do protocolo',
+      'Fases do treino',
+      'Semanas 1 a 4',
+      'Técnica e volume baixo.',
     ]) {
       expect(text).toContain(expected);
     }
@@ -555,6 +558,14 @@ describe('protocol-pdf com cardápio', () => {
 
     const structure = withMenu.nutrition?.structure;
     if (!structure || !withMenu.nutrition) throw new Error('fixture sem plano alimentar');
+    const withRestDay = await nutritionPlanPdf({
+      ...withMenu,
+      nutrition: {
+        ...withMenu.nutrition,
+        structure: { ...structure, restDayNote: 'Nos dias sem treino, pule o pré-treino.' },
+      },
+    });
+    expect(withRestDay.length).toBeGreaterThan(pdf.length);
     const withFree = await nutritionPlanPdf({
       ...withMenu,
       nutrition: {

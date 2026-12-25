@@ -192,6 +192,11 @@ function MealView({ meal, compact = false }: { meal: PlannedMeal; compact?: bool
 function NutritionExtras({ structure }: { structure: NutritionPlanStructure }) {
   return (
     <div className="rounded-xl border border-border bg-card px-4">
+      {structure.restDayNote ? (
+        <Disclosure title="Dias sem treino" summary="O que muda no cardápio">
+          <p>{structure.restDayNote}</p>
+        </Disclosure>
+      ) : null}
       <Disclosure
         title="Orientações"
         summary={`${structure.guidelines.length} ${structure.guidelines.length === 1 ? 'orientação' : 'orientações'}`}
@@ -757,6 +762,14 @@ export function NutritionPlanEditor({
           );
         })}
       </ol>
+      <TextInput
+        multiline
+        label="Dias sem treino: o que muda no cardápio"
+        ariaLabel="O que muda no cardápio nos dias sem treino"
+        value={structure.restDayNote ?? ''}
+        maxLength={300}
+        onChange={(text) => onChange({ ...structure, restDayNote: text.trim() ? text : undefined })}
+      />
       <TextInput
         multiline
         label="Orientações (uma por linha, até 10)"

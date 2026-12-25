@@ -22,6 +22,8 @@ import {
   quantityLabel,
   RACE_KIND_LABELS,
   paceClock,
+  phaseRows,
+  phasesHint,
   treadmillSpeedLabel,
   HYROX_STATION_LABELS,
   MEAL_SLOT_LABELS,
@@ -35,6 +37,7 @@ import {
   type MealOption,
   type NutritionPlanStructure,
   type PaceReference,
+  type PlanPhase,
   type PlanRead,
   type PlanSession,
   type RaceDetails,
@@ -604,6 +607,28 @@ function weekOverview(groups: readonly DayGroup[]): Content {
   });
 }
 
+function phaseTable(phases: readonly PlanPhase[]): Content {
+  return styledTable({
+    headerRows: 1,
+    widths: [90, 120, '*'],
+    body: [
+      [th('Quando'), th('Fase'), th('Foco')],
+      ...phaseRows(phases).map((row): Row => [
+        { text: row.weeks, fontSize: 9.5, bold: true },
+        { text: t(row.name), fontSize: 9.5 },
+        {
+          stack: [
+            { text: t(row.focus), fontSize: 9, lineHeight: 1.3 },
+            ...(row.lightWeek
+              ? [{ text: row.lightWeek, fontSize: 8.5, color: COLOR.musgo, margin: [0, 3, 0, 0] }]
+              : []),
+          ] as Content[],
+        },
+      ]),
+    ],
+  });
+}
+
 function dayHeading(day: Weekday | null): Content {
   return {
     columns: [
@@ -780,6 +805,8 @@ export function trainingPlanPdf(plan: PlanRead, student?: PdfStudent): Promise<B
       text: explanation,
       steps: howItWorks({ hasStrength, hasRuns, hasReferences: references.length > 0 }),
     }),
+    ...sectionTitle('Fases do treino', phasesHint(structure.phases)),
+    phaseTable(structure.phases),
     ...sectionTitle(
       'Sua semana base',
       'Estes são os dias de cada treino. Se precisar, você pode trocar ou ajustar durante a semana.',
@@ -1245,38 +1272,41 @@ function freeMealsSection(free: FreeMeals): Content {
           paddingBottom: () => 0,
         },
       },
-      {
-        margin: [0, 10, 0, 0],
-        table: {
-          widths: [4, '*'],
-          body: [
-            [
-              { text: '', fillColor: COLOR.pulso },
-              {
-                fillColor: COLOR.nevoa,
-                stack: [
-                  caps('E se der vontade de outra coisa?', COLOR.petroleo),
-                  {
-                    text: t(free.guidance.trim() || FREE_MEALS_GUIDANCE),
-                    fontSize: 9,
-                    lineHeight: 1.35,
-                    margin: [0, 5, 0, 0],
-                  },
-                ],
-              },
-            ],
-          ],
-        },
-        layout: {
-          hLineWidth: () => 0,
-          vLineWidth: () => 0,
-          paddingLeft: (i: number) => (i === 1 ? 16 : 0),
-          paddingRight: () => 0,
-          paddingTop: () => 12,
-          paddingBottom: () => 12,
-        },
-      },
+      callout(
+        'E se der vontade de outra coisa?',
+        free.guidance.trim() || FREE_MEALS_GUIDANCE,
+        [0, 10, 0, 0],
+      ),
     ],
+  };
+}
+
+function callout(label: string, text: string, margin: [number, number, number, number]): Content {
+  return {
+    margin,
+    table: {
+      widths: [4, '*'],
+      body: [
+        [
+          { text: '', fillColor: COLOR.pulso },
+          {
+            fillColor: COLOR.nevoa,
+            stack: [
+              caps(label, COLOR.petroleo),
+              { text: t(text), fontSize: 9, lineHeight: 1.35, margin: [0, 5, 0, 0] },
+            ],
+          },
+        ],
+      ],
+    },
+    layout: {
+      hLineWidth: () => 0,
+      vLineWidth: () => 0,
+      paddingLeft: (i: number) => (i === 1 ? 16 : 0),
+      paddingRight: () => 0,
+      paddingTop: () => 12,
+      paddingBottom: () => 12,
+    },
   };
 }
 
@@ -1479,6 +1509,7 @@ export function nutritionPlanPdf(plan: PlanRead, student?: PdfStudent): Promise<
         ? 'Uma tabela por refeição. Escolha uma opção e, se quiser variar, use a troca indicada embaixo do alimento.'
         : 'Como distribuir o seu dia.',
     ),
+    ...(s.restDayNote ? [callout('Dias sem treino', s.restDayNote, [0, 0, 0, 12])] : []),
     ...s.meals.map(mealTable),
     ...(s.freeMeals ? [freeMealsSection(s.freeMeals)] : []),
     ...sectionTitle('Orientações', undefined, 14),

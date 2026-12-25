@@ -40,7 +40,7 @@ import {
   goalStrategyOf,
   insertPlanSessions,
   baseWeekOf,
-  latestTrainingSessions,
+  latestTrainingWeek,
   scheduleWeek,
 } from './plan-publisher.service';
 import { nextDeliveredVersion } from './plan-versions';
@@ -259,10 +259,9 @@ export class ProtocolReviewService {
       ];
       rejectIfAny(violations);
       const catalog = this.catalog.getAll();
-      const advisories = violations.filter((v) => !isBlocking(v)).map((v) => v.message);
       return {
         kind: 'TRAINING',
-        ...(advisories.length > 0 ? { advisories } : {}),
+        ...advisoriesOf(violations),
         structure: withPaceReferences(
           {
             ...request.structure,
@@ -278,7 +277,7 @@ export class ProtocolReviewService {
     const strategy = await this.strategyOf(userId, plan.goalId);
     const base = nutritionInputOf(view, doc.parameters, {
       strategy: request.structure.strategy,
-      sessions: await this.db.runAsSystem((tx) => latestTrainingSessions(tx, userId)),
+      week: await this.db.runAsSystem((tx) => latestTrainingWeek(tx, userId)),
       enduranceFocus: (strategy?.modalityFocus[0] ?? 'STRENGTH') !== 'STRENGTH',
     });
     if (!base) {
@@ -296,7 +295,7 @@ export class ProtocolReviewService {
     const rebuilt = rebuildNutrition(request.structure, input);
     violations.push(...rebuilt.violations);
     rejectIfAny(violations);
-    return { kind: 'NUTRITION', structure: rebuilt.structure };
+    return { kind: 'NUTRITION', ...advisoriesOf(violations), structure: rebuilt.structure };
   }
 
   async replaceDraft(
@@ -433,6 +432,11 @@ export function exerciseOptionsOf(
       equipment: [...e.equipment],
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+function advisoriesOf(violations: readonly Violation[]): { advisories?: string[] } {
+  const advisories = violations.filter((v) => !isBlocking(v)).map((v) => v.message);
+  return advisories.length > 0 ? { advisories } : {};
 }
 
 export function rejectIfAny(violations: readonly Violation[]): void {

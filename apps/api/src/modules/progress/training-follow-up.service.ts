@@ -15,7 +15,7 @@ import { ConversationStore } from '../conversation/conversation-store';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
 import { reviewWeekStart } from './review-week';
-import { isDeloadWeek, weekIndexOf } from '../planning/calc/rollover';
+import { isDeloadWeek, phaseOfWeek, weekIndexOf } from '../planning/calc/rollover';
 import { PlanGenerationService, todayIn } from '../planning/plan-generation.service';
 import { CommitmentService } from '../student-state/commitment.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
@@ -181,15 +181,7 @@ export class TrainingFollowUpService {
 
     const phases = plan.structure.phases;
     const weekIndex = weekIndexOf(plan.startsOn, mondayOf(today));
-    let cursor = weekIndex;
-    let phase = phases.at(-1);
-    for (const candidate of phases) {
-      if (cursor < candidate.weeks) {
-        phase = candidate;
-        break;
-      }
-      cursor -= candidate.weeks;
-    }
+    const phase = phaseOfWeek(phases, weekIndex) ?? phases.at(-1);
 
     const since = addDays(today, -PROGRESSION_DAYS);
     const sets = await tx

@@ -1,6 +1,13 @@
-import type { PainReport } from '@movivo/shared';
+import type {
+  PainReport,
+  SessionAdjustment,
+  SessionContent,
+  StrengthExercise,
+} from '@movivo/shared';
 
 import { weekdayOf } from '../../core/time/student-clock';
+import { adjustedSession } from '../training/session-adjustment';
+import { sessionDetails } from './session-details';
 
 const SAID_CHARS = 160;
 const OWN_WORKOUT = 'treino por conta própria';
@@ -33,6 +40,28 @@ interface AgendaRow {
   modality: string | null;
   session: string | null;
   opened: string | null;
+  content: SessionContent | null;
+  minutes: number | null;
+  adjustment: SessionAdjustment | null;
+}
+
+function doseOf({ name, sets, reps, durationSeconds }: StrengthExercise): string {
+  return `${name}: ${sets} x ${reps ? `${reps.min}-${reps.max}` : `${durationSeconds} s`}`;
+}
+
+function thatDay({ content, minutes, adjustment }: AgendaRow) {
+  if (!content || !adjustment) return {};
+  const session = adjustedSession({ content, minutes: minutes ?? 0, load: 0 }, adjustment);
+  return {
+    thatDay: {
+      minutes: session.minutes,
+      ...(adjustment.recovery ? { lightWeek: true } : {}),
+      details:
+        session.content.modality === 'STRENGTH'
+          ? session.content.exercises.map(doseOf)
+          : sessionDetails(session.content),
+    },
+  };
 }
 
 const NOT_DONE = ['PLANNED', 'MISSED', 'SKIPPED'];
@@ -51,6 +80,14 @@ export function agendaOf(rows: readonly AgendaRow[], today: string) {
       })),
     next7Days: dated
       .filter((row) => row.scheduledOn >= today)
-      .map(({ opened: _opened, ...row }) => row),
+      .map((row) => ({
+        scheduledOn: row.scheduledOn,
+        weekday: row.weekday,
+        slot: row.slot,
+        status: row.status,
+        modality: row.modality,
+        session: row.session,
+        ...thatDay(row),
+      })),
   };
 }

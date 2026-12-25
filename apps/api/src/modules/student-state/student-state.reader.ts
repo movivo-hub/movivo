@@ -48,6 +48,8 @@ import {
 } from '../../core/database/tenant-database.service';
 import { ageOn, shiftDate, studentNow } from '../../core/time/student-clock';
 import { weightOutlook } from '../planning/calc/energy';
+import { planWeekOf } from '../planning/calc/rollover';
+import { mondayOf } from '../planning/calc/week-planner';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
 import { trainingDatesOf } from '../training/training-day';
 import { contactRequests, readContactPreferences } from './contact-preferences';
@@ -402,6 +404,9 @@ export class StudentStateReader {
         status: scheduledSessions.status,
         modality: planSessions.modality,
         session: planSessions.title,
+        content: planSessions.content,
+        minutes: planSessions.estimatedMinutes,
+        adjustment: scheduledSessions.adjustment,
         opened: sessionExecutions.status,
       })
       .from(scheduledSessions)
@@ -426,6 +431,10 @@ export class StudentStateReader {
             startsOn: plan.startsOn,
             summary: plan.structure.summary,
             phases: plan.structure.phases,
+            currentWeek: planWeekOf(
+              { startsOn: plan.startsOn, phases: plan.structure.phases },
+              mondayOf(today),
+            ),
             modalityPriorities: plan.structure.modalityPriorities,
             sessions: sessionsView,
           }
@@ -474,6 +483,9 @@ export class StudentStateReader {
             version: plan.version,
             strategy: plan.structure.strategy,
             targets,
+            restDayNote: plan.structure.restDayNote ?? null,
+            guidelines: plan.structure.guidelines,
+            supplements: plan.structure.supplements,
             freeMeals: plan.structure.freeMeals ?? null,
             meals: plan.structure.meals.map((meal) => ({
               slot: meal.slot,
@@ -526,21 +538,13 @@ export class StudentStateReader {
     const { biologicalSex: sex, ageYears, heightCm } = await this.identity(tx, userId, today);
     const weightKg = (await this.body(tx, userId))['WEIGHT']?.latest;
     if (!sex || !ageYears || !heightCm || !weightKg) return null;
-    const sessions = await tx
-      .select({
-        weeklyFrequency: planSessions.weeklyFrequency,
-        estimatedMinutes: planSessions.estimatedMinutes,
-        estimatedLoad: planSessions.estimatedLoad,
-      })
-      .from(planSessions)
-      .innerJoin(trainingPlans, eq(trainingPlans.id, planSessions.planId))
+    const [training] = await tx
+      .select({ structure: trainingPlans.structure })
+      .from(trainingPlans)
       .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
     return weightOutlook(
       { sex, ageYears, heightCm, weightKg },
-      sessions.map(({ estimatedLoad, ...session }) => ({
-        ...session,
-        estimatedRpe: estimatedLoad / Math.max(1, session.estimatedMinutes),
-      })),
+      training?.structure ?? { sessions: [] },
       plan,
     );
   }

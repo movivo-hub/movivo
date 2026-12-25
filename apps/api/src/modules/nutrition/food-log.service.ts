@@ -526,6 +526,10 @@ export class FoodLogService {
           ),
         )
         .orderBy(asc(foodLogs.createdAt));
+      const raceDay = plan
+        ? ((await loadRaceDays(tx, userId, date, date)).get(date) ?? null)
+        : null;
+      const restDayNote = dayType === 'REST' && !raceDay ? plan?.structure.restDayNote : undefined;
       const confirmed = logs.filter((l) => l.confirmed);
       const sum = (pick: (t: (typeof logs)[number]['totals']) => number) =>
         Math.round(confirmed.reduce((s, l) => s + pick(l.totals), 0));
@@ -534,13 +538,8 @@ export class FoodLogService {
         today,
         date,
         dayType,
-        targets: plan
-          ? targetsForDay(
-              plan.structure,
-              dayType,
-              (await loadRaceDays(tx, userId, date, date)).get(date) ?? null,
-            )
-          : null,
+        targets: plan ? targetsForDay(plan.structure, dayType, raceDay) : null,
+        ...(restDayNote ? { restDayNote } : {}),
         logs: logs.map((l) => ({
           id: l.id,
           meal: l.meal as MealSlot,

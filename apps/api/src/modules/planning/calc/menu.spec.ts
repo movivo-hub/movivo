@@ -5,6 +5,9 @@ import {
   buildOption,
   dailyCost,
   groupOf,
+  mealTarget,
+  menuDayKcal,
+  menuKcal,
   rescaleOption,
   selectFoodCandidates,
   tokensOf,
@@ -192,6 +195,79 @@ describe('buildOption', () => {
     expect(issues).toEqual([]);
     expect(option.items[0]?.grams).toBe(200);
     expect(option.items[0]?.units).toBe(4);
+  });
+});
+
+describe('quantidade das trocas', () => {
+  const foods = new Map(FOODS);
+  for (const extra of [
+    candidate('cenoura', 'Cenoura, cozida', 'Verduras, hortaliças e derivados', 30, 0.8, 6.7, 0.2),
+    candidate('sobrecoxa', 'Sobrecoxa, assada', 'Carnes e derivados', 233, 29.2, 0, 12),
+    candidate('queijo', 'Queijo, minas', 'Leite e derivados', 264, 17.4, 3.2, 20.2),
+    candidate('iogurte', 'Iogurte, natural', 'Leite e derivados', 51, 4.1, 1.9, 3),
+    candidate('leite-coco', 'Bebida de coco', 'Leite e derivados', 40, 0, 6, 1),
+  ]) {
+    foods.set(extra.id, extra);
+  }
+  const swapOf = (foodId: string, grams: number, swap: string) => {
+    const { option } = buildOption(
+      { title: 'A', estimatedCostBrl: 5, items: [{ foodId, grams, swaps: [{ foodId: swap }] }] },
+      { energyKcal: 500, proteinG: 30 },
+      foods,
+      'm',
+      false,
+    );
+    return at(option.items, 0).swaps[0];
+  };
+
+  it('legume troca pela mesma quantidade, não por meio quilo do mais leve', () => {
+    expect(swapOf('cenoura', 100, 'alface')?.grams).toBe(100);
+  });
+
+  it('carne troca perto da mesma proteína, com a energia a no máximo 20%', () => {
+    const swap = swapOf('frango', 120, 'sobrecoxa');
+    expect(swap?.grams).toBe(100);
+    expect(swap?.energyKcal).toBe(233);
+    expect(swapOf('ovo', 150, 'frango')?.grams).toBe(110);
+  });
+
+  it('ovo troca com queijo e iogurte; carne não', () => {
+    expect(swapOf('ovo', 100, 'queijo')?.grams).toBe(65);
+    expect(swapOf('iogurte', 200, 'ovo')?.grams).toBe(60);
+    expect(swapOf('frango', 100, 'queijo')).toBeUndefined();
+  });
+
+  it('sem proteína para comparar, vale a energia', () => {
+    expect(swapOf('iogurte', 200, 'leite-coco')?.grams).toBe(255);
+  });
+});
+
+describe('energia do cardápio', () => {
+  const days = {
+    trainingDay: { energyKcal: { min: 2_300, max: 2_500 } },
+    restDay: { energyKcal: { min: 1_900, max: 2_100 } },
+  };
+
+  it('com a orientação dos dias sem treino, o cardápio é o do dia de treino; sem ela, a média', () => {
+    expect(menuDayKcal(days)).toBe(2_200);
+    expect(menuDayKcal({ ...days, restDayNote: 'Nos dias sem treino, pule o pré-treino.' })).toBe(
+      2_400,
+    );
+    expect(mealTarget({ energyShare: 0.25, proteinG: 30 }, 2_400)).toEqual({
+      energyKcal: 600,
+      proteinG: 30,
+    });
+  });
+
+  it('soma a média das opções de cada refeição; refeição sem opção não conta', () => {
+    const option = (energyKcal: number) => ({ totals: { energyKcal } }) as never;
+    expect(
+      menuKcal([
+        { slot: 'LUNCH', options: [option(600), option(700)] },
+        { slot: 'DINNER', options: [option(500)] },
+        { slot: 'SUPPER' },
+      ]),
+    ).toBe(1_150);
   });
 });
 

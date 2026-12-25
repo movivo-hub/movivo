@@ -146,6 +146,34 @@ const answerDay = async () => {
   await pick('Como está seu humor hoje?', 'Bom humor');
 };
 
+describe('TrainingDayView · semana do plano', () => {
+  const planWeek = { week: 3, weeks: 6, name: 'Hipertrofia', focus: null, light: false };
+
+  it('diz em que semana do plano o aluno está, sem repetir o foco de plano com uma fase só', async () => {
+    api.getTrainingDay.mockResolvedValue({ ...dayWith(STRENGTH), planWeek });
+    render(<TrainingDayView />);
+    expect(await screen.findByText('Semana 3 de 6 · Hipertrofia')).toBeInTheDocument();
+    expect(screen.queryByText(/Semana mais leve/)).not.toBeInTheDocument();
+  });
+
+  it('explica a semana mais leve e o que muda na fase atual', async () => {
+    api.getTrainingDay.mockResolvedValue({
+      ...dayWith(STRENGTH),
+      planWeek: { ...planWeek, week: 6, focus: 'Menos repetições e mais carga.', light: true },
+    });
+    render(<TrainingDayView />);
+    expect(await screen.findByText(/Semana mais leve de propósito/)).toBeInTheDocument();
+    expect(screen.getByText('Menos repetições e mais carga.')).toBeInTheDocument();
+  });
+
+  it('sem plano na semana não mostra contagem', async () => {
+    api.getTrainingDay.mockResolvedValue({ ...dayWith(STRENGTH), planWeek: null });
+    render(<TrainingDayView />);
+    expect(await screen.findByText('Força A')).toBeInTheDocument();
+    expect(screen.queryByText(/Semana \d+ de/)).not.toBeInTheDocument();
+  });
+});
+
 describe('TrainingDayView · etapa 2 (perguntas do dia)', () => {
   it('vem antes do treino e só libera com as cinco escalas respondidas', async () => {
     api.getTrainingDay

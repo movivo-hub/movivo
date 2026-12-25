@@ -5,11 +5,13 @@ import {
   mealSlotSchema,
   mealUnitSchema,
   normalizeFoodName,
+  type DailyTargets,
   type MealItem,
   type MealOption,
   type MealSwap,
   type MealTotals,
   type MealUnit,
+  type PlannedMeal,
 } from '@movivo/shared';
 
 import { everydayRank, isEverydayFood } from '../../catalog/foods/everyday-foods';
@@ -336,6 +338,14 @@ export function groupOf(food: FoodCandidate): FoodGroup {
   return starchy && isEverydayFood(food.name) ? 'STARCH' : 'OTHER';
 }
 
+const DENSE_DAIRY_KCAL = 150;
+
+function keepsDraftedPortion(food: FoodCandidate): boolean {
+  const group = groupOf(food);
+  if (group === 'DAIRY') return food.energyKcal > DENSE_DAIRY_KCAL;
+  return group === 'VEG' || group === 'FAT';
+}
+
 export const draftUnitSchema = mealUnitSchema;
 
 export const draftSwapSchema = z.object({
@@ -428,6 +438,28 @@ export interface BuiltOption {
 
 type SwapResult = { swap: MealSwap } | { problem: string };
 
+const SWAP_ENERGY = { min: 0.8, max: 1.2 };
+const PROTEIN_GROUPS: ReadonlySet<FoodGroup> = new Set(['PROTEIN', 'DAIRY']);
+
+const isEgg = (food: FoodCandidate): boolean => food.category.startsWith('Ovos');
+
+function interchangeable(a: FoodCandidate, b: FoodCandidate): boolean {
+  const eggAndDairy = [a, b].some(isEgg) && [a, b].some((food) => groupOf(food) === 'DAIRY');
+  return groupOf(a) === groupOf(b) || eggAndDairy;
+}
+
+function swapGrams(item: MealItem, food: FoodCandidate): number {
+  const group = groupOf(food);
+  if (group === 'VEG') return item.grams;
+  const sameEnergy = (item.energyKcal / food.energyKcal) * 100;
+  if (!PROTEIN_GROUPS.has(group) || food.proteinG === 0) return sameEnergy;
+  const sameProtein = (item.proteinG / food.proteinG) * 100;
+  return Math.min(
+    sameEnergy * SWAP_ENERGY.max,
+    Math.max(sameEnergy * SWAP_ENERGY.min, sameProtein),
+  );
+}
+
 function buildSwap(
   item: MealItem,
   itemFood: FoodCandidate,
@@ -439,21 +471,20 @@ function buildSwap(
   if (!food) {
     return { problem: `${path}: o alimento "${draft.foodId}" não está na lista permitida` };
   }
-  if (food.id === itemFood.id || groupOf(food) !== groupOf(itemFood)) {
+  if (food.id === itemFood.id || !interchangeable(food, itemFood)) {
     return {
       problem: `${path}: "${food.name}" não é uma troca equivalente de "${itemFood.name}" (use o mesmo grupo de alimento)`,
     };
   }
-  const raw = (item.energyKcal / food.energyKcal) * 100;
   const unit = countableUnit(draft.unit);
-  const snapped = snap(raw, unit);
+  const snapped = snap(swapGrams(item, food), unit);
   if (
     snapped.grams > MAX_SWAP_GRAMS ||
     snapped.grams > item.grams * SWAP_VOLUME.max ||
     snapped.grams < item.grams * SWAP_VOLUME.min
   ) {
     return {
-      problem: `${path}: "${food.name}" pediria ${snapped.grams} g para igualar a energia de ${item.grams} g de "${itemFood.name}"; escolha uma troca de densidade parecida`,
+      problem: `${path}: "${food.name}" pediria ${snapped.grams} g para equivaler a ${item.grams} g de "${itemFood.name}"; escolha uma troca de densidade parecida`,
     };
   }
   return {
@@ -486,7 +517,11 @@ export function buildOption(
   });
   const portions = fit
     ? fitPortions(
-        known.map(({ item, food }) => ({ grams: item.grams, food })),
+        known.map(({ item, food }) => ({
+          grams: item.grams,
+          food,
+          fixed: keepsDraftedPortion(food),
+        })),
         target,
       )
     : null;
@@ -562,20 +597,36 @@ export function buildOption(
   return { option, issues, notices };
 }
 
+export interface PlanDays {
+  trainingDay: Pick<DailyTargets, 'energyKcal'>;
+  restDay: Pick<DailyTargets, 'energyKcal'>;
+  restDayNote?: string | undefined;
+}
+
+export const midpoint = ({ min, max }: DailyTargets['energyKcal']): number => (min + max) / 2;
+
+export function menuDayKcal({ trainingDay, restDay, restDayNote }: PlanDays): number {
+  const training = midpoint(trainingDay.energyKcal);
+  return restDayNote ? training : (training + midpoint(restDay.energyKcal)) / 2;
+}
+
 export function mealTarget(
   meal: { energyShare: number; proteinG: number },
-  days: {
-    trainingDay: { energyKcal: { min: number; max: number } };
-    restDay: { energyKcal: { min: number; max: number } };
-  },
+  dayKcal: number,
 ): MealTarget {
-  const mean =
-    (days.trainingDay.energyKcal.min +
-      days.trainingDay.energyKcal.max +
-      days.restDay.energyKcal.min +
-      days.restDay.energyKcal.max) /
-    4;
-  return { energyKcal: meal.energyShare * mean, proteinG: meal.proteinG };
+  return { energyKcal: meal.energyShare * dayKcal, proteinG: meal.proteinG };
+}
+
+type MenuMeal = Pick<PlannedMeal, 'slot' | 'options'>;
+
+export const meanOf = (values: readonly number[]): number =>
+  values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
+
+export function menuKcal(meals: readonly MenuMeal[]): number {
+  return meals.reduce(
+    (sum, { options = [] }) => sum + meanOf(options.map((option) => option.totals.energyKcal)),
+    0,
+  );
 }
 
 export function dailyCost(

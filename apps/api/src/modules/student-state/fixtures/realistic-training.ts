@@ -432,6 +432,13 @@ export const REALISTIC_TRAINING = {
     startsOn: '2026-10-26',
     summary: PLAN_SUMMARY,
     phases: PLAN_PHASES,
+    currentWeek: {
+      week: 8,
+      weeks: 15,
+      name: 'Construção',
+      focus: 'Tiros de limiar, longão progressivo e força com mais carga.',
+      light: false,
+    },
     modalityPriorities: [
       { modality: 'RUNNING', priority: 1 },
       { modality: 'STRENGTH', priority: 2 },

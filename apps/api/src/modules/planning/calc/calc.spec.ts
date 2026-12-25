@@ -8,6 +8,8 @@ import {
   energyRangeFor,
   estimateExpenditure,
   minIntakeForWeeklyLoss,
+  proteinGoalKey,
+  referenceWeightKg,
   weeklyLossPct,
   weightOutlook,
 } from './energy';
@@ -125,7 +127,11 @@ describe('energia', () => {
   });
 
   it('o dia de treino gasta mais que o de descanso', () => {
-    const estimate = estimateExpenditure(body, [session({ content: STRENGTH_LOWER })], rules);
+    const estimate = estimateExpenditure(
+      body,
+      { sessions: [session({ content: STRENGTH_LOWER })] },
+      rules,
+    );
     expect(estimate.trainingDayKcal).toBeGreaterThan(estimate.restDayKcal);
   });
 
@@ -141,10 +147,29 @@ describe('energia', () => {
   });
 
   it('limites do dia trazem proteína por kg e gordura mínima', () => {
-    const bounds = dayBounds('DEFICIT', 2_400, body, rules, false);
+    const bounds = dayBounds('DEFICIT', 2_400, body, rules, 'HEALTH');
     expect(bounds.proteinG).toEqual({ min: 144, max: 192 });
     expect(bounds.fatMinG).toBe(56);
     expect(bounds.waterMinMl).toBe(2_800);
+  });
+
+  it('acima de IMC 30 só um quarto do peso a mais conta nas metas por kg', () => {
+    const heavy = { ...body, weightKg: 137.2 };
+    expect(referenceWeightKg(body)).toBe(80);
+    expect(referenceWeightKg(heavy)).toBeCloseTo(107.2);
+    const bounds = dayBounds('DEFICIT', 3_000, heavy, rules, 'HEALTH');
+    expect(bounds.proteinG).toEqual({ min: 193, max: 257 });
+    expect(bounds.fatMinG).toBe(75);
+    expect(bounds.waterMinMl).toBe(3_752);
+  });
+
+  it('em manutenção a proteína segue o foco do aluno; déficit e superávit têm faixa própria', () => {
+    expect(proteinGoalKey('MAINTENANCE', 'HYPERTROPHY')).toBe('HYPERTROPHY');
+    expect(proteinGoalKey('PERFORMANCE_FUELING', 'ENDURANCE')).toBe('ENDURANCE');
+    expect(proteinGoalKey('MAINTENANCE', 'HEALTH')).toBe('HEALTH');
+    expect(proteinGoalKey('DEFICIT', 'HYPERTROPHY')).toBe('FAT_LOSS');
+    expect(proteinGoalKey('SURPLUS', 'HEALTH')).toBe('HYPERTROPHY');
+    expect(proteinGoalKey('RECOMPOSITION', 'HEALTH')).toBe('RECOMPOSITION');
   });
 
   it('perda semanal implícita cresce com o déficit', () => {
@@ -161,8 +186,10 @@ describe('energia', () => {
   });
 
   describe('estimativa de peso em 12 semanas', () => {
-    const sessions = [{ weeklyFrequency: 4, estimatedRpe: 7, estimatedMinutes: 60 }];
-    const spent = estimateExpenditure(body, sessions, { estimationMethod: 'MIFFLIN_ST_JEOR' });
+    const week = {
+      sessions: [session({ content: STRENGTH_LOWER, weeklyFrequency: 4, estimatedRpe: 7 })],
+    };
+    const spent = estimateExpenditure(body, week, { estimationMethod: 'MIFFLIN_ST_JEOR' });
     const eating = (balance: number) => ({
       trainingDay: {
         energyKcal: {
@@ -179,7 +206,7 @@ describe('energia', () => {
     });
 
     it('déficit vira perda em faixa: da metade ao total do que a conta dá', () => {
-      expect(weightOutlook(body, sessions, eating(-500))).toEqual({
+      expect(weightOutlook(body, week, eating(-500))).toEqual({
         weeks: 12,
         direction: 'LOSS',
         kg: { min: 2, max: 5 },
@@ -187,7 +214,7 @@ describe('energia', () => {
     });
 
     it('superávit vira ganho', () => {
-      expect(weightOutlook(body, sessions, eating(300))).toEqual({
+      expect(weightOutlook(body, week, eating(300))).toEqual({
         weeks: 12,
         direction: 'GAIN',
         kg: { min: 1, max: 3 },
@@ -195,7 +222,7 @@ describe('energia', () => {
     });
 
     it('comer perto do gasto mantém o peso', () => {
-      expect(weightOutlook(body, sessions, eating(-50))).toEqual({
+      expect(weightOutlook(body, week, eating(-50))).toEqual({
         weeks: 12,
         direction: 'STEADY',
         kg: null,
@@ -203,7 +230,17 @@ describe('energia', () => {
     });
 
     it('mais sessões do que dias não passam de sete dias de treino', () => {
-      const twiceADay = [{ weeklyFrequency: 14, estimatedRpe: 5, estimatedMinutes: 30 }];
+      const twiceADay = {
+        sessions: ['A', 'B'].map((key) =>
+          session({
+            key,
+            content: STRENGTH_LOWER,
+            weeklyFrequency: 7,
+            estimatedRpe: 5,
+            estimatedMinutes: 30,
+          }),
+        ),
+      };
       const { trainingDayKcal } = estimateExpenditure(body, twiceADay, {
         estimationMethod: 'MIFFLIN_ST_JEOR',
       });

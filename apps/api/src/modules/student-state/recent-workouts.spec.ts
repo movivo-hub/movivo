@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { SessionContent } from '@movivo/shared';
+
 import { agendaOf, recentWorkout } from './recent-workouts';
 
 const WORKOUT = {
@@ -21,7 +23,39 @@ const slot = (scheduledOn: string, status: string, opened: string | null = null)
   modality: 'STRENGTH',
   session: 'Força A',
   opened,
+  content: null,
+  minutes: null,
+  adjustment: null,
 });
+const LIFT: SessionContent = {
+  modality: 'STRENGTH',
+  focus: 'Corpo todo',
+  exercises: [
+    {
+      exerciseId: 'supino',
+      name: 'Supino',
+      sets: 4,
+      reps: { min: 8, max: 12 },
+      loadStrategy: 'RIR',
+      rir: 2,
+      restSeconds: 90,
+    },
+    {
+      exerciseId: 'prancha',
+      name: 'Prancha',
+      sets: 3,
+      durationSeconds: 40,
+      loadStrategy: 'BODYWEIGHT',
+      restSeconds: 60,
+    },
+  ],
+};
+const RUN: SessionContent = {
+  modality: 'RUNNING',
+  kind: 'EASY',
+  terrain: 'ANY',
+  segments: [{ type: 'STEADY', distanceMeters: 4_000, target: { by: 'ZONE', zone: 'Z2' } }],
+};
 
 describe('treinos recentes para quem acompanha', () => {
   it('traz o nome do treino e o que o aluno contou', () => {
@@ -73,5 +107,37 @@ describe('agenda para quem acompanha', () => {
         session: 'Força A',
       },
     ]);
+  });
+
+  it('sessão ajustada naquela data vai com o treino exato do dia', () => {
+    const planned = slot('2026-12-23', 'PLANNED');
+    const { next7Days } = agendaOf(
+      [
+        {
+          ...planned,
+          content: LIFT,
+          minutes: 50,
+          adjustment: {
+            shorten: { targetMinutes: 30, factor: 0.6 },
+            recovery: { minRir: 4 },
+          },
+        },
+        { ...planned, content: RUN, adjustment: { progress: { factor: 1.1 } } },
+        { ...planned, content: LIFT, minutes: 50 },
+      ],
+      '2026-12-23',
+    );
+    const [light, run, plain] = next7Days;
+    expect(light).toMatchObject({
+      thatDay: {
+        minutes: 30,
+        lightWeek: true,
+        details: ['Supino: 2 x 8-12', 'Prancha: 2 x 40 s'],
+      },
+    });
+    expect(run).toMatchObject({ thatDay: { minutes: 0 } });
+    expect(JSON.stringify(run)).toContain('4,4 km');
+    expect(JSON.stringify(run)).not.toContain('lightWeek');
+    expect(plain).not.toHaveProperty('thatDay');
   });
 });

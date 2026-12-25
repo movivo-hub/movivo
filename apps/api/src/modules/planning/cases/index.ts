@@ -567,7 +567,11 @@ const nutritionInput = (
   sessions: PlanSession[],
 ) => {
   const base = required(
-    nutritionInputOf(view(p), NUTRITION_PARAMS, { strategy, sessions, enduranceFocus: false }),
+    nutritionInputOf(view(p), NUTRITION_PARAMS, {
+      strategy,
+      week: { sessions },
+      enduranceFocus: false,
+    }),
     `nutrição de ${p.id}`,
   );
   return {
@@ -649,6 +653,12 @@ export const nutritionCases: EvalCase[] = [
     [
       path('strategy', 'eq', 'DEFICIT', 'estratégia definida'),
       path('guidelines', 'lengthGte', 2, 'orientações para refeições fora de casa'),
+      {
+        kind: 'judge',
+        description: 'cardápio único, sem mudança de porção conforme o tipo de dia',
+        rubric:
+          'Nenhum texto do plano ("summary", "guidance", "guidelines") manda aumentar, reduzir, pular ou trocar refeição ou porção por ser dia com treino ou sem treino. As quantidades aparecem em gramas ou em unidades, nunca em colheres ou conchas.',
+      },
     ],
     { minScore: 1 },
   ),

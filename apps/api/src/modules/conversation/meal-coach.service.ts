@@ -14,7 +14,7 @@ import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
-import { mealTarget } from '../planning/calc/menu';
+import { mealTarget, menuDayKcal } from '../planning/calc/menu';
 import { FoodCandidatesService } from '../nutrition/food-candidates.service';
 import { FoodLogService } from '../nutrition/food-log.service';
 import {
@@ -279,7 +279,7 @@ export class MealCoachService {
     return {
       plan,
       meal,
-      target: mealTarget(meal, plan),
+      target: mealTarget(meal, menuDayKcal(plan)),
       day: {
         dayType: foodDay.dayType,
         strategy: plan.strategy,

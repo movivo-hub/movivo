@@ -61,6 +61,7 @@ export const foodDaySchema = z.object({
   date: z.iso.date(),
   dayType: z.enum(['TRAINING', 'REST']),
   targets: dailyTargetsSchema.nullable(),
+  restDayNote: z.string().optional(),
   logs: z.array(
     z.object({
       id: z.uuid(),

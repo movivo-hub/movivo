@@ -22,6 +22,7 @@ export type LoggedFood = Pick<FoodLogItem, 'label' | 'grams'>;
 export interface DayToRead {
   strategy: string;
   targets: Pick<DailyTargets, 'energyKcal' | 'proteinG' | 'fiberG' | 'waterMl'>;
+  menuKcal: number | null;
   consumed: { energyKcal: number; proteinG: number; fiberG: number };
   waterMl: number | null;
   meals: ReadonlyArray<{ foods: readonly LoggedFood[] }>;
@@ -59,13 +60,15 @@ function sweetDrinks({ strategy, meals }: DayToRead): string[] {
 
 export function dayReading(day: DayToRead): DaySignal[] {
   const { targets, consumed, waterMl, complete } = day;
+  const { min, max } = targets.energyKcal;
+  const menuKcal = day.menuKcal ?? min;
   const short = (eaten: number, target: number, enough: number) =>
     complete && eaten < target * enough;
   const drinks = sweetDrinks(day);
   const found: Record<DaySignal['kind'], boolean> = {
-    ENERGY_HIGH: consumed.energyKcal > targets.energyKcal.max * ENERGY_CEILING,
+    ENERGY_HIGH: consumed.energyKcal > Math.max(max, menuKcal) * ENERGY_CEILING,
     PROTEIN_LOW: short(consumed.proteinG, targets.proteinG, ENOUGH),
-    ENERGY_LOW: short(consumed.energyKcal, targets.energyKcal.min, ENOUGH),
+    ENERGY_LOW: short(consumed.energyKcal, Math.min(min, menuKcal), ENOUGH),
     FIBER_LOW: short(consumed.fiberG, targets.fiberG, ENOUGH_FIBER),
     SWEET_DRINKS: drinks.length > 0,
     WATER_LOW: waterMl !== null && waterMl > 0 && short(waterMl, targets.waterMl, ENOUGH_WATER),

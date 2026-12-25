@@ -43,7 +43,8 @@ import {
   painTriggered,
   restrictedTagsOf,
 } from './calc/pain-caution';
-import { dayBounds, estimateExpenditure, type BodyInputs } from './calc/energy';
+import { dayBounds, estimateExpenditure, type BodyInputs, type ProteinFocus } from './calc/energy';
+import type { TrainingWeek } from './calc/session-energy';
 import type { PlanCheckContext } from './calc/plan-check';
 import {
   hybridRules,
@@ -996,12 +997,27 @@ export function withCatalogNames(
   );
 }
 
+const MUSCLE_GOALS: ReadonlySet<DeclaredGoalKind> = new Set([
+  'HYPERTROPHY',
+  'STRENGTH',
+  'BODY_DEFINITION',
+  'BODYBUILDING_COMPETITION',
+]);
+
+function proteinFocusOf(view: StateView, enduranceFocus: boolean): ProteinFocus {
+  const declared = view.goal?.declared;
+  const wantsMuscle =
+    declared && [declared.primary, ...declared.secondary].some((goal) => MUSCLE_GOALS.has(goal));
+  if (wantsMuscle) return 'HYPERTROPHY';
+  return enduranceFocus ? 'ENDURANCE' : 'HEALTH';
+}
+
 export function nutritionInputOf(
   view: StateView,
   params: Parameters<typeof nutritionRules>[0],
   options: {
     strategy: NutritionInput['strategy'];
-    sessions: readonly PlanSession[];
+    week: TrainingWeek;
     enduranceFocus: boolean;
   },
 ): NutritionInput | null {
@@ -1016,9 +1032,10 @@ export function nutritionInputOf(
     weightKg,
     bodyFatPercent: view.body['BODY_FAT_PERCENT']?.latest ?? null,
   };
-  const expenditure = estimateExpenditure(body, options.sessions, rules);
+  const expenditure = estimateExpenditure(body, options.week, rules);
+  const focus = proteinFocusOf(view, options.enduranceFocus);
   const bound = (kcal: number) => {
-    const b = dayBounds(options.strategy, kcal, body, rules, options.enduranceFocus);
+    const b = dayBounds(options.strategy, kcal, body, rules, focus);
     return {
       energyKcal: b.energyKcal,
       proteinG: {

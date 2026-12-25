@@ -15,7 +15,6 @@ import {
   type PostureRegion,
   type SessionPlan,
   type NutritionPlanStructure,
-  type PlanSession,
   type TrainingPlanStructure,
 } from '@movivo/shared';
 
@@ -54,6 +53,7 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { checkTrainingPlan, type PlanCheckContext } from './calc/plan-check';
 import { withPaceReferences } from './calc/pace-reference';
+import type { TrainingWeek } from './calc/session-energy';
 import { nutritionRules, hybridRules, hyroxRules } from './calc/params';
 import {
   combinedSlotOf,
@@ -77,7 +77,7 @@ import { PlanDelivery } from './plan-delivery.service';
 import { FOOD_CHANGE_DOMAIN, FOOD_CHANGE_WINDOW_MS, foodChangeInstruction } from './food-change';
 import {
   goalStrategyOf,
-  latestTrainingSessions,
+  latestTrainingWeek,
   PlanPublisher,
   type ScheduleContext,
 } from './plan-publisher.service';
@@ -505,7 +505,7 @@ export class PlanGenerationService {
     const doc = await this.requireDomain('NUTRITION', 'NUTRITION');
     const input = nutritionInputOf(view, doc.parameters, {
       strategy: strategy?.energyStrategy ?? 'MAINTENANCE',
-      sessions: await this.latestTrainingSessions(userId),
+      week: await this.latestTrainingWeek(userId),
       enduranceFocus: (strategy?.modalityFocus[0] ?? 'STRENGTH') !== 'STRENGTH',
     });
     if (!input) return null;
@@ -643,7 +643,7 @@ export class PlanGenerationService {
                 userId,
                 {
                   strategy: strategy.energyStrategy,
-                  sessions: await this.latestTrainingSessions(userId),
+                  week: await this.latestTrainingWeek(userId),
                   enduranceFocus: strategy.modalityFocus[0] !== 'STRENGTH',
                 },
                 instruction,
@@ -895,7 +895,7 @@ export class PlanGenerationService {
     const { sessionPlan } = strategy.strategy;
     const nutritionFor = (built: BuiltTraining) => ({
       strategy: strategy.strategy.energyStrategy,
-      sessions: built.structure.sessions,
+      week: built.structure,
       enduranceFocus: built.activeFocus[0] !== 'STRENGTH',
     });
     const withRenewal = (instruction: string | undefined, base: string | undefined) =>
@@ -1550,8 +1550,8 @@ export class PlanGenerationService {
     return this.db.runAsSystem((tx) => goalStrategyOf(tx, userId, goalId));
   }
 
-  private latestTrainingSessions(userId: string): Promise<PlanSession[]> {
-    return this.db.runAsSystem((tx) => latestTrainingSessions(tx, userId));
+  private latestTrainingWeek(userId: string): Promise<TrainingWeek> {
+    return this.db.runAsSystem((tx) => latestTrainingWeek(tx, userId));
   }
 }
 

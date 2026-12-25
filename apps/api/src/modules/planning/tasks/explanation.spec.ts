@@ -87,6 +87,19 @@ describe('coordination.explain_protocol', () => {
     expect(explanationMessageTask.input.safeParse(input).success).toBe(true);
   });
 
+  it('só avisa quando a mesma frase sobre estudos se repete a cada ponto', async () => {
+    const found = await messageViolations(input, {
+      message: `${message} As pesquisas mostram que a progressão aos poucos funciona.`,
+      sourceIds: ['trecho-1'],
+    });
+    expect(found).toEqual([
+      expect.objectContaining({
+        severity: 'ADVISORY',
+        message: expect.stringContaining('uma vez só'),
+      }),
+    ]);
+  });
+
   it('recusa palavra proibida, linguagem interna, fonte inventada e travessão', async () => {
     const found = await messageViolations(input, {
       message: `${message} É um tratamento definido pela metodologia — siga.`,

@@ -36,6 +36,7 @@ export * from './training/strength.schema';
 export * from './training/endurance.schema';
 export * from './training/running-workouts';
 export * from './training/plan.schema';
+export * from './training/plan-phases';
 export * from './training/execution.schema';
 export * from './student/goal.schema';
 export * from './student/student-state.schema';

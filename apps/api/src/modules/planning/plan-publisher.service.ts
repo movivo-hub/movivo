@@ -6,6 +6,7 @@ import type {
   GoalStrategy,
   NutritionPlanStructure,
   PlanSession,
+  SessionAdjustment,
   TrainingPlanStructure,
   Weekday,
   AvailabilityWindow,
@@ -25,9 +26,10 @@ import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { occurrencesOf, windowsByWeekday } from './calc/plan-check';
 import { nextDeliveredVersion, nextPlanVersion } from './plan-versions';
 import { sessionLoad } from './calc/load';
-import type { HybridRules } from './calc/params';
-import { runningProgressionAdjustment } from './calc/rollover';
+import { recoveryDose, type HybridRules } from './calc/params';
+import { weekAdjustment, weekIndexOf } from './calc/rollover';
 import { addDays, mondayOf, planWeek, type WeekPlan } from './calc/week-planner';
+import type { TrainingWeek } from './calc/session-energy';
 import type { StrategyOutput } from './tasks/strategy';
 
 const WEEKS_TO_SCHEDULE = 2;
@@ -39,10 +41,8 @@ export interface ScheduleContext {
   externalFixedDays: Readonly<Record<string, readonly Weekday[]>>;
 }
 
-export type ScheduledPlan = Pick<TrainingPlanStructure, 'sessions' | 'combinations'>;
-
 export function scheduleWeek(
-  plan: ScheduledPlan,
+  plan: TrainingWeek,
   schedule: ScheduleContext,
   weekStart: string,
   notBefore: string,
@@ -67,7 +67,7 @@ export interface BaseWeek {
 }
 
 export function baseWeekOf(
-  plan: ScheduledPlan,
+  plan: TrainingWeek,
   schedule: ScheduleContext,
   weekStart: string,
 ): BaseWeek {
@@ -127,10 +127,10 @@ export async function goalStrategyOf(
   return goal?.strategy ?? null;
 }
 
-export async function latestTrainingSessions(
+export async function latestTrainingWeek(
   tx: TenantTransaction,
   userId: string,
-): Promise<PlanSession[]> {
+): Promise<TrainingWeek> {
   const [plan] = await tx
     .select({ structure: trainingPlans.structure })
     .from(trainingPlans)
@@ -139,7 +139,7 @@ export async function latestTrainingSessions(
     )
     .orderBy(desc(trainingPlans.version))
     .limit(1);
-  return plan?.structure.sessions ?? [];
+  return plan?.structure ?? { sessions: [] };
 }
 
 @Injectable()
@@ -286,6 +286,7 @@ export class PlanPublisher {
     const firstMonday = mondayOf(startsOn);
     for (let week = 0; week < WEEKS_TO_SCHEDULE; week += 1) {
       const weekStart = addDays(firstMonday, week * 7);
+      const planWeek = weekIndexOf(startsOn, weekStart);
       const result = scheduleWeek(
         input.structure,
         input.schedule,
@@ -305,7 +306,7 @@ export class PlanPublisher {
             slot: assignment.slot,
             changeSource: 'PLANNER' as const,
             decisionId: input.decisionId,
-            ...progressionOf(input.structure.sessions, assignment.planSessionKey, week),
+            ...adjustmentOf(input.structure, assignment.planSessionKey, planWeek),
           })),
         );
         scheduled += result.assignments.length;
@@ -380,13 +381,13 @@ export class PlanPublisher {
   }
 }
 
-function progressionOf(
-  sessions: TrainingPlanStructure['sessions'],
+function adjustmentOf(
+  { sessions, phases }: TrainingPlanStructure,
   key: string,
   weekIndex: number,
-): { adjustment: NonNullable<ReturnType<typeof runningProgressionAdjustment>> } | object {
+): { adjustment?: SessionAdjustment } {
   const session = sessions.find((s) => s.key === key);
-  const adjustment = session ? runningProgressionAdjustment(session, weekIndex, false) : undefined;
+  const adjustment = session && weekAdjustment(session, phases, weekIndex, recoveryDose(undefined));
   return adjustment ? { adjustment } : {};
 }
 

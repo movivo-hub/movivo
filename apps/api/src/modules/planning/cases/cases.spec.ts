@@ -44,7 +44,11 @@ describe('casos de avaliação do planejamento', () => {
     const domains = registry
       .get(id)
       .cases.map((evalCase) => registry.taskFor(id, evalCase, flags).methodology);
-    expect(domains).toEqual([['STRENGTH', 'SAFETY'], ['NUTRITION']]);
+    expect(domains).toEqual([
+      ['STRENGTH', 'SAFETY'],
+      ['NUTRITION'],
+      ['STRENGTH', 'SAFETY', 'NUTRITION'],
+    ]);
   });
 
   it('só os construtores e a estratégia pensam em rascunho', () => {

@@ -6,7 +6,6 @@ import {
   type AvailabilityWindow,
   type CoachedModality,
   type CoachingAction,
-  type DailyTargets,
   type ModalityExperience,
   type NutritionPlanStructure,
   type StudentPreference,
@@ -28,8 +27,9 @@ import type { CommandResult } from '../coaching/decision/decision-executor.servi
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { sessionLoad } from '../planning/calc/load';
 import { nextDeliveredVersion, nextPlanVersion } from '../planning/plan-versions';
-import { rescaleOption } from '../planning/calc/menu';
+import { menuDayKcal, rescaleOption } from '../planning/calc/menu';
 import { ScheduleService } from '../training/schedule.service';
+import { shortenedTo } from '../training/session-adjustment';
 
 type Action<T extends CoachingAction['type']> = Extract<CoachingAction, { type: T }>;
 
@@ -215,20 +215,26 @@ export class DomainCommands {
     factor: number,
     decisionId: string,
   ): Promise<CommandResult> {
+    const planned = and(
+      eq(scheduledSessions.id, action.scheduledSessionId),
+      eq(scheduledSessions.userId, userId),
+      eq(scheduledSessions.status, 'PLANNED'),
+    );
+    const [current] = await tx
+      .select({ adjustment: scheduledSessions.adjustment })
+      .from(scheduledSessions)
+      .where(planned);
     const [row] = await tx
       .update(scheduledSessions)
       .set({
-        adjustment: { shorten: { targetMinutes: action.targetMinutes, factor } },
+        adjustment: shortenedTo(current?.adjustment, {
+          targetMinutes: action.targetMinutes,
+          factor,
+        }),
         changeSource: 'COACHING',
         decisionId,
       })
-      .where(
-        and(
-          eq(scheduledSessions.id, action.scheduledSessionId),
-          eq(scheduledSessions.userId, userId),
-          eq(scheduledSessions.status, 'PLANNED'),
-        ),
-      )
+      .where(planned)
       .returning({ id: scheduledSessions.id });
     return {
       command: 'training.shorten_session',
@@ -431,13 +437,8 @@ export class DomainCommands {
       trainingDay: shift(current.structure.trainingDay),
       restDay: shift(current.structure.restDay),
     };
-    const mean = (days: { trainingDay: DailyTargets; restDay: DailyTargets }) =>
-      (days.trainingDay.energyKcal.min +
-        days.trainingDay.energyKcal.max +
-        days.restDay.energyKcal.min +
-        days.restDay.energyKcal.max) /
-      4;
-    const factor = mean(shifted) / mean(current.structure);
+    const factor =
+      menuDayKcal({ ...current.structure, ...shifted }) / menuDayKcal(current.structure);
     const meals = current.structure.meals.map((meal) =>
       meal.options
         ? { ...meal, options: meal.options.map((option) => rescaleOption(option, factor)) }

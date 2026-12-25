@@ -38,6 +38,15 @@ export const trainingWeekDaySchema = z.object({
   ),
 });
 
+export const planWeekSchema = z.object({
+  week: z.number().int().min(1),
+  weeks: z.number().int().min(1),
+  name: z.string(),
+  focus: z.string().nullable(),
+  light: z.boolean(),
+});
+export type PlanWeek = z.infer<typeof planWeekSchema>;
+
 export const trainingDaySchema = z.object({
   firstName: z.string().nullable(),
   today: z.iso.date(),
@@ -45,6 +54,7 @@ export const trainingDaySchema = z.object({
   week: z.array(trainingWeekDaySchema).length(7),
   selected: z.array(trainingDaySessionSchema),
   hasPlan: z.boolean(),
+  planWeek: planWeekSchema.nullable().optional(),
   firstScheduledOn: z.iso.date().nullable().optional(),
   checkedInToday: z.boolean().optional(),
 });
