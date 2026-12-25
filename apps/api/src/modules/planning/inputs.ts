@@ -59,6 +59,7 @@ import {
   type RulesLevel,
 } from './calc/params';
 import type { PaceReferenceContext } from './calc/pace-reference';
+import { currentWeeklyKm as weeklyKmFrom } from './calc/running-volume';
 import { isStarter, runningWeekRoles } from './calc/running-week';
 import type { ScheduleContext } from './plan-publisher.service';
 import { preferenceOf, usualMealsOf, type StateView } from './state-view';
@@ -761,6 +762,17 @@ export function plausibleTarget(
   return targetSeconds < projected * (1 - MAX_TARGET_GAIN) ? null : targetSeconds;
 }
 
+function weeklyKmOf(view: StateView, today: string, declaredKm: number | undefined): number {
+  const runs = view.training.executions
+    .filter(({ modality }) => modality === 'RUNNING')
+    .map(({ performedOn, numbers, plannedKm }) => ({
+      date: performedOn,
+      km: numbers?.distanceKm ?? plannedKm ?? 0,
+    }))
+    .filter(({ km }) => km > 0);
+  return weeklyKmFrom(runs, declaredKm ?? null, today) ?? 0;
+}
+
 export function runningInputOf(
   view: StateView,
   options: {
@@ -792,7 +804,7 @@ export function runningInputOf(
       ? ('PERFORMANCE' as const)
       : ('FITNESS' as const);
   const level = levelOf(view, 'RUNNING');
-  const currentWeeklyKm = experience?.weeklyKm ?? 0;
+  const currentWeeklyKm = weeklyKmOf(view, options.today, experience?.weeklyKm);
   const starter = isStarter(currentWeeklyKm, level);
   const phase = race
     ? racePhase(race.weeksToRace)
@@ -896,10 +908,12 @@ export function hyroxInputOf(
     weeksInBlock: weeksToRace === null ? 4 : Math.max(2, Math.min(4, weeksToRace)),
     simulationDue: phase === 'PEAK' && (weeksToRace ?? 0) > 1,
     stationsWithEquipment: STATIONS_BY_VENUE[venue],
-    currentWeeklyKm:
+    currentWeeklyKm: weeklyKmOf(
+      view,
+      options.today,
       view.training.modalities.find((m) => m.modality === 'RUNNING')?.weeklyKm ??
-      experience?.weeklyKm ??
-      0,
+        experience?.weeklyKm,
+    ),
     modalityPriority: options.priority,
   };
 }

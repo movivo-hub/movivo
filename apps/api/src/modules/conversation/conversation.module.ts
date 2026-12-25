@@ -24,6 +24,7 @@ import { ConversationOrchestrator } from './orchestrator.service';
 import { PendingFlows } from './pending-flows';
 import { PhotoConsentRevocationService } from './photo-consent-revocation.service';
 import { RecordUpdateService } from './record-update.service';
+import { WorkoutPrintService } from './workout-print.service';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { RecordUpdateService } from './record-update.service';
     PendingFlows,
     PhotoConsentRevocationService,
     RecordUpdateService,
+    WorkoutPrintService,
   ],
   exports: [ConversationOrchestrator, ConversationStore, DomainCommands, FoodChatService],
 })

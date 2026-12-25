@@ -1,4 +1,4 @@
-import { CHAT_REPLY, FIXED_CHAT_REPLY_KINDS, type FixedChatReply } from '@movivo/shared';
+import { CHAT_REPLY, FIXED_CHAT_REPLY_KINDS, paceClock, type FixedChatReply } from '@movivo/shared';
 
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 import { addDays } from '../planning/calc/week-planner';
@@ -105,16 +105,22 @@ export const PHOTO_CHECK_DISCARDED_MESSAGE =
 
 export const SHORT_GREETING_MESSAGE = 'Oi! Como posso te ajudar hoje?';
 
-export function workoutOpenMessage(title: string | null): string {
-  return `Seu treino de hoje${title ? ` (${title})` : ''} ficou aberto no link. Quanto tempo ele durou? Eu fecho por aqui para você.`;
+export interface OpenWorkout {
+  id: string;
+  title: string | null;
+  performedOn: string;
 }
 
-export function workoutAbandonedMessage(title: string | null): string {
-  return `Tudo bem, marquei o treino de hoje${title ? ` (${title})` : ''} como não feito, sem contar como treino. Quando quiser, me diz como seguimos.`;
+export function workoutOpenMessage(open: OpenWorkout, today: string): string {
+  return `Seu treino ${openWorkoutName(open, today)} ficou aberto no link. Quanto tempo ele durou? Eu fecho por aqui para você.`;
 }
 
-export function workoutClosedMessage(title: string | null, minutes: number): string {
-  return `Pronto, fechei o seu treino de hoje${title ? ` (${title})` : ''} com ${minutes} minutos. Já já chega o retorno do treino por aqui.`;
+export function workoutAbandonedMessage(open: OpenWorkout, today: string): string {
+  return `Tudo bem, marquei o treino ${openWorkoutName(open, today)} como não feito, sem contar como treino. Quando quiser, me diz como seguimos.`;
+}
+
+export function workoutClosedMessage(open: OpenWorkout, today: string, minutes: number): string {
+  return `Pronto, fechei o seu treino ${openWorkoutName(open, today)} com ${minutes} minutos. Já já chega o retorno do treino por aqui.`;
 }
 
 export const FALLBACK_MESSAGE = 'Recebi sua mensagem e já te respondo.';
@@ -288,6 +294,13 @@ function trainedDay(date: string, today: string): string {
   return `do dia ${date.slice(8, 10)}/${date.slice(5, 7)}`;
 }
 
+export function openWorkoutName({ title, performedOn }: OpenWorkout, today: string): string {
+  return `${trainedDay(performedOn, today)}${title ? ` (${title})` : ''}`;
+}
+
+const kilometers = (meters: number): string =>
+  `${(meters / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} km`;
+
 function missingEffort({ minutes, rpe }: Pick<LoggedWorkout, 'minutes' | 'rpe'>): string {
   const effort = 'de 0 a 10, quanto foi puxado?';
   if (minutes === null) {
@@ -297,13 +310,16 @@ function missingEffort({ minutes, rpe }: Pick<LoggedWorkout, 'minutes' | 'rpe'>)
 }
 
 export function workoutLoggedMessage(logged: LoggedWorkout, today: string): string {
-  const { title, performedOn, partial, minutes, rpe, known, moved, stillPlanned } = logged;
+  const { title, performedOn, partial, minutes, rpe, metrics, known, moved, stillPlanned } = logged;
+  const { distanceMeters, avgPaceSecondsPerKm: pace } = metrics ?? {};
   const day = trainedDay(performedOn, today);
   const workout = title
     ? `o seu treino ${day} (${title})`
     : `o seu treino por conta própria ${day}`;
   const numbers = [
+    distanceMeters ? kilometers(distanceMeters) : null,
     minutes === null ? null : `${minutes} minutos`,
+    pace ? `ritmo de ${paceClock(pace)} por km` : null,
     rpe === null ? null : `esforço ${rpe} de 10`,
   ].filter(Boolean);
   return [
@@ -314,6 +330,15 @@ export function workoutLoggedMessage(logged: LoggedWorkout, today: string): stri
     stillPlanned ? ` ${stillPlanned}, marcado para hoje, continua na sua agenda.` : '',
     missingEffort(logged),
   ].join('');
+}
+
+export const UNREADABLE_PRINT_MESSAGE =
+  'Não consegui ler os números desse print. Me conta qual foi o treino, quanto tempo durou e, se tiver, a distância, que eu registro por aqui.';
+export const CHECK_PRINT_MESSAGE =
+  'Se eu li algum número errado no print, me conta o certo que eu corrijo.';
+
+export function oldPrintMessage(date: string): string {
+  return `Vi pelo print que esse treino é do dia ${date.slice(8, 10)}/${date.slice(5, 7)}, então não registrei na sua semana. Se foi em outro dia, me conta quando foi.`;
 }
 
 export const ASK_AVAILABLE_DAYS_MESSAGE = 'Em quais dias você consegue treinar nesta semana?';

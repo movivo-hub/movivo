@@ -7,6 +7,7 @@ import { outputLanguageViolations } from '../planning/tasks/common';
 
 export const workoutScreenshotInputSchema = z.object({
   expectedModality: z.enum(['RUNNING', 'HYROX', 'STRENGTH', 'EXTERNAL_SPORT']).nullable(),
+  today: z.iso.date().optional(),
 });
 export type WorkoutScreenshotInput = z.infer<typeof workoutScreenshotInputSchema>;
 
@@ -21,6 +22,7 @@ export const workoutScreenshotOutputSchema = z.object({
     'NOT_A_WORKOUT',
   ]),
   metrics: enduranceMetricsSchema,
+  date: z.string().trim().max(40).nullable().default(null),
   confidence: z.enum(['LOW', 'MEDIUM', 'HIGH']),
   visibleText: z.array(z.string().trim().min(1).max(120)).max(10),
   note: z.string().trim().max(200).nullable(),
@@ -85,7 +87,8 @@ Regras:
 3. Decimal brasileiro usa vírgula ("5,02") e inglês usa ponto ("5.02"): leia pelo contexto.
 4. "visibleText": as linhas principais como aparecem na tela (ex.: "Distância 5,02 km"), para o aluno conferir.
 5. "confidence": HIGH só quando todos os números principais estão nítidos; LOW se a imagem está cortada, borrada ou ambígua. Se não der para ler, diga em "note".
-6. Nunca interprete desempenho, saúde ou frequência cardíaca; apenas transcreva.`,
+6. Nunca interprete desempenho, saúde ou frequência cardíaca; apenas transcreva.
+7. "date": o dia do treino, só quando a tela mostra a data, em AAAA-MM-DD. Use "today" para entender "hoje", "ontem" e o ano que faltar: a data nunca é depois de "today". Se a tela não mostra o dia, null.`,
   tier: 'VISION',
   methodology: [],
   state: [],

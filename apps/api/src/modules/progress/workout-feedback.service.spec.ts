@@ -123,6 +123,7 @@ describe('leitura do treino feito', () => {
       minutes: 30,
       load: 180,
       kind: null,
+      details: null,
       shortenedByTeam: true,
     });
     expect(reviewed[0]?.checkIn).toMatchObject({ sleep: 2, sleepHours: 5.5 });
@@ -140,24 +141,46 @@ describe('leitura do treino feito', () => {
       minutes: null,
       load: null,
       kind: null,
+      details: null,
       shortenedByTeam: false,
     });
     expect(reviewed[0]?.checkIn).toBeNull();
     expect(reviewed[0]?.strength?.exercises).toHaveLength(1);
   });
 
-  it('corrida é lida pelos números, com o tipo do treino previsto', async () => {
+  it('corrida é lida pelos números, com o trecho e a zona pedidos, mesmo sem o esforço', async () => {
+    const segments = [
+      { type: 'STEADY', distanceMeters: 5_000, target: { by: 'ZONE', zone: 'Z2' } },
+    ];
     const { service, reviewed } = setup([
-      [sessionExecutions, [{ ...EXECUTION, modality: 'RUNNING' }], []],
+      [sessionExecutions, [{ ...EXECUTION, modality: 'RUNNING', rpe: null }], []],
       [
         scheduledSessions,
-        [{ ...SESSION, content: { modality: 'RUNNING', kind: 'EASY', segments: [] } }],
+        [
+          {
+            ...SESSION,
+            content: { modality: 'RUNNING', kind: 'EASY', terrain: 'ANY', segments },
+          },
+        ],
       ],
-      [executionMetrics, [{ metrics: { distanceKm: 5, movingSeconds: 1_800 } }]],
+      [executionMetrics, [{ metrics: { distanceMeters: 5_000, avgPaceSecondsPerKm: 337 } }]],
     ]);
     await service.handle(USER, 'execucao', NOW);
-    expect(reviewed[0]?.planned).toMatchObject({ kind: 'EASY', shortenedByTeam: false });
-    expect(reviewed[0]?.endurance).not.toBeNull();
+    expect(reviewed[0]?.planned).toMatchObject({
+      kind: 'EASY',
+      details: ['Rodagem leve', 'Contínuo: 5 km · zona 2'],
+      shortenedByTeam: false,
+    });
+    expect(reviewed[0]?.endurance).toMatchObject({ avgPace: '5:37/km' });
+  });
+
+  it('corrida sem esforço e sem números não vira comentário', async () => {
+    const { service, forms } = setup([
+      [sessionExecutions, [{ ...EXECUTION, modality: 'RUNNING', rpe: null }]],
+      [scheduledSessions, [SESSION]],
+    ]);
+    expect(await service.handle(USER, 'execucao', NOW)).toMatchObject({ reason: 'NO_DATA' });
+    expect(forms.comment).toHaveBeenCalledWith(USER, 'execucao');
   });
 
   it('pedido escrito no comentário fica fora do retorno e vai para a conversa depois dele', async () => {

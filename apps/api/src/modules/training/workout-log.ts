@@ -1,4 +1,4 @@
-import { sessionLoad, type SessionModality } from '@movivo/shared';
+import { sessionLoad, type EnduranceMetrics, type SessionModality } from '@movivo/shared';
 
 import type { PlannedSession } from './session-adjustment';
 
@@ -10,6 +10,8 @@ export interface WorkoutReport {
   minutes: number | null;
   rpe: number | null;
   said: string;
+  metrics: EnduranceMetrics | null;
+  printed?: boolean;
 }
 
 export interface LoggedWorkout {
@@ -18,6 +20,7 @@ export interface LoggedWorkout {
   partial: boolean;
   minutes: number | null;
   rpe: number | null;
+  metrics: EnduranceMetrics | null;
   known: boolean;
   moved: { title: string; to: string } | null;
   stillPlanned: string | null;
@@ -30,7 +33,7 @@ export interface Effort {
 
 export interface WorkEvidence {
   setsDone: number;
-  hasMetrics: boolean;
+  metrics: EnduranceMetrics | null;
   minutes: number | null;
 }
 
@@ -40,8 +43,46 @@ interface PlannedRow {
   execution: { status: string } | null;
 }
 
-export const TOLD_IN_CHAT = 'WHATSAPP_TEXT';
+const TOLD_IN_CHAT = 'WHATSAPP_TEXT';
+const PRINTED_IN_CHAT = 'WHATSAPP_SCREENSHOT';
+export const CHAT_SOURCES: readonly string[] = [TOLD_IN_CHAT, PRINTED_IN_CHAT];
+const PACE = { min: 100, max: 1_800 };
+const SAME_DISTANCE_MARGIN = 0.1;
 export const FINISHED: readonly string[] = ['COMPLETED', 'PARTIAL'];
+
+export const chatSource = ({ printed }: Pick<WorkoutReport, 'printed'>) =>
+  printed ? PRINTED_IN_CHAT : TOLD_IN_CHAT;
+
+export const cameFromChat = (source: string): boolean => CHAT_SOURCES.includes(source);
+
+function paceOf({ distanceMeters, movingSeconds }: EnduranceMetrics): number | undefined {
+  const pace =
+    distanceMeters && movingSeconds && Math.round(movingSeconds / (distanceMeters / 1_000));
+  return pace && pace >= PACE.min && pace <= PACE.max ? pace : undefined;
+}
+
+export function trainedMetrics(
+  saved: EnduranceMetrics | null,
+  { modality, metrics: told, minutes }: Pick<WorkoutReport, 'modality' | 'metrics' | 'minutes'>,
+): EnduranceMetrics | null {
+  if (!told && (!saved || minutes === null)) return saved;
+  const { avgPaceSecondsPerKm: savedPace, ...numbers } = { ...saved, ...told };
+  const movingSeconds = told?.movingSeconds ?? (minutes === null ? null : minutes * 60);
+  const done = { ...numbers, ...(movingSeconds === null ? {} : { movingSeconds }) };
+  const pace =
+    modality === 'RUNNING' ? (told?.avgPaceSecondsPerKm ?? paceOf(done) ?? savedPace) : undefined;
+  return { ...done, ...(pace === undefined ? {} : { avgPaceSecondsPerKm: pace }) };
+}
+
+export function isAnotherWorkout(
+  saved: EnduranceMetrics | null,
+  { printed, metrics }: Pick<WorkoutReport, 'printed' | 'metrics'>,
+): boolean {
+  const before = saved?.distanceMeters;
+  const now = metrics?.distanceMeters;
+  if (!printed || !before || !now) return false;
+  return Math.abs(before - now) > SAME_DISTANCE_MARGIN * Math.max(before, now);
+}
 
 export function isOpen(row: Pick<PlannedRow, 'execution'>): boolean {
   return !row.execution || !FINISHED.includes(row.execution.status);
@@ -77,10 +118,10 @@ export function trainedLoad(
 }
 
 export function forgottenStatus(
-  { setsDone, hasMetrics }: WorkEvidence,
+  { setsDone, metrics }: WorkEvidence,
   planned: Pick<PlannedSession, 'content'> | null,
 ): 'COMPLETED' | 'PARTIAL' {
-  if (hasMetrics || planned?.content.modality !== 'STRENGTH') return 'COMPLETED';
+  if (metrics || planned?.content.modality !== 'STRENGTH') return 'COMPLETED';
   const setsPlanned = planned.content.exercises.reduce((total, { sets }) => total + sets, 0);
   return setsDone < setsPlanned ? 'PARTIAL' : 'COMPLETED';
 }

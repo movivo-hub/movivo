@@ -18,6 +18,7 @@ import {
   coachingDecisions,
   coachingProposals,
   conversations,
+  executionMetrics,
   executionSets,
   foodLogs,
   goalMilestones,
@@ -350,9 +351,14 @@ export class StudentStateReader {
         painReports: sessionExecutions.painReports,
         loggedLate: sessionExecutions.loggedLate,
         feedback: sessionExecutions.feedback,
+        metrics: executionMetrics.metrics,
+        content: planSessions.content,
+        adjustment: scheduledSessions.adjustment,
       })
       .from(sessionExecutions)
       .leftJoin(planSessions, eq(planSessions.id, sessionExecutions.planSessionId))
+      .leftJoin(scheduledSessions, eq(scheduledSessions.id, sessionExecutions.scheduledSessionId))
+      .leftJoin(executionMetrics, eq(executionMetrics.executionId, sessionExecutions.id))
       .where(and(eq(sessionExecutions.userId, userId), gte(sessionExecutions.performedOn, since)))
       .orderBy(desc(sessionExecutions.performedOn));
     const recentSets = await tx

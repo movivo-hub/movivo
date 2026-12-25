@@ -121,6 +121,8 @@ describe('enduranceDigest', () => {
     expect(digest.heartRateDriftPercent).toBeGreaterThan(5);
     expect(digest.paceChangePercent).toBe(-4.5);
     expect(digest.previous?.distanceKm).toBe(7);
+    expect(digest.avgPace).toBe('5:15/km');
+    expect(digest.previous?.avgPace).toBe('5:30/km');
   });
 
   it('sem voltas a deriva fica indefinida', () => {
@@ -131,5 +133,6 @@ describe('enduranceDigest', () => {
     });
     expect(digest.paceDriftPercent).toBeNull();
     expect(digest.paceChangePercent).toBeNull();
+    expect(digest.avgPace).toBeNull();
   });
 });

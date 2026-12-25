@@ -405,6 +405,30 @@ const workoutCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'corrida-contada-com-distancia',
+    title: 'Corrida contada por texto guarda a distância, a duração e o esforço',
+    message: 'hoje corri 5 km no parque por minha conta, fiz em 28 minutos, esforço 6',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'Registrei o seu treino por conta própria de hoje: 5 km, 28 minutos, ritmo de 5:36 por km, esforço 6 de 10.',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o treino uma vez'),
+      path('requests.0.modality', 'eq', 'RUNNING', 'na modalidade certa'),
+      path('requests.0.metrics.distanceMeters', 'eq', 5_000, 'com a distância que ele disse'),
+      path('requests.0.minutes', 'eq', 28, 'com a duração que ele disse'),
+      path('requests.0.rpe', 'eq', 6, 'com o esforço que ele disse'),
+      judge(
+        'conta o registro sem pedir de novo o que ele já disse',
+        'A resposta diz que a corrida ficou registrada, sem mandar link nem pedir print e sem perguntar distância, duração ou esforço.',
+      ),
+    ],
+  }),
+  agentCase({
     id: 'treino-contado-ganha-esforco',
     title: 'Resposta curta completa o treino que ele acabou de contar',
     message: 'foi 7',

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PlanSession, RunningSegment, SessionContent } from '@movivo/shared';
 
-import { sessionKcal, trainingDayExtraKcal, trainingDaysOf } from './session-energy';
+import { sessionKcal, sessionKm, trainingDayExtraKcal, trainingDaysOf } from './session-energy';
 
 const KG = 80;
 
@@ -72,6 +72,18 @@ describe('gasto de uma sessão além do que o dia já teria', () => {
     expect(sessionKcal({ ...run({ durationSeconds: 3_600 }), estimatedRpe: 4 }, KG)).toBeCloseTo(
       392,
     );
+  });
+
+  it('os quilômetros da sessão somam os trechos com distância conhecida', () => {
+    const secondsPerKm = { min: 340, max: 380 };
+    const { content } = run(
+      { distanceMeters: 2_000 },
+      { type: 'WORK', repeat: 6, distanceMeters: 800 },
+      { durationSeconds: 1_800, target: { by: 'PACE', secondsPerKm } },
+      { durationSeconds: 600 },
+    );
+    expect(sessionKm(content)).toBe(11.8);
+    expect(sessionKm(strength().content)).toBe(0);
   });
 
   it('sessão de recuperação muito leve nunca gasta menos do que o descanso', () => {

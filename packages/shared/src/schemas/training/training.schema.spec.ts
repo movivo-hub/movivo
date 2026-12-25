@@ -6,6 +6,7 @@ import {
   enduranceTargetSchema,
   externalSportName,
   isUnnamedOtherSport,
+  pacePerKm,
   paceRangeLabel,
   paceReferenceLabel,
   paceReferenceParts,
@@ -193,6 +194,7 @@ describe('ritmo de referência', () => {
     const range = { min: 360, max: 405 };
     expect(paceRangeLabel(range)).toBe('6:00–6:45/km');
     expect(paceRangeLabel({ min: 300, max: 300 })).toBe('5:00/km');
+    expect(pacePerKm(337)).toBe('5:37/km');
     expect(treadmillSpeedKmh(360)).toBe(10);
     expect(treadmillSpeedKmh(405)).toBe(8.9);
     expect(treadmillSpeedLabel(range)).toBe('8,9–10,0 km/h');

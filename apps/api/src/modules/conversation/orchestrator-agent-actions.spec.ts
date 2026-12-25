@@ -63,6 +63,7 @@ const REPORT: WorkoutReport = {
   partial: false,
   minutes: 50,
   rpe: null,
+  metrics: null,
   said: 'treinei ontem',
 };
 const LOGGED: LoggedWorkout = {
@@ -71,6 +72,7 @@ const LOGGED: LoggedWorkout = {
   partial: false,
   minutes: 50,
   rpe: null,
+  metrics: null,
   known: false,
   moved: null,
   stillPlanned: null,

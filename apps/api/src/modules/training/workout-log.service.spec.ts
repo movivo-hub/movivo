@@ -50,6 +50,7 @@ const report = (extra: Partial<WorkoutReport> = {}): WorkoutReport => ({
   partial: false,
   minutes: null,
   rpe: null,
+  metrics: null,
   said: 'treinei hoje',
   ...extra,
 });
@@ -74,6 +75,7 @@ describe('treino do plano contado na conversa', () => {
       partial: false,
       minutes: null,
       rpe: null,
+      metrics: null,
       known: false,
       moved: null,
       stillPlanned: null,
@@ -184,6 +186,83 @@ describe('treino do plano contado na conversa', () => {
     const { service, tx } = setup([[scheduledSessions, [session()]]]);
     tx.insert = (() => ({ values: () => ({ returning: async () => [] }) })) as never;
     await expect(service.record(USER, report(), CLOCK)).rejects.toThrow('falha ao registrar');
+  });
+});
+
+describe('números da corrida', () => {
+  const metrics = { distanceMeters: 5_020, movingSeconds: 1_694, avgPaceSecondsPerKm: 337 };
+  const run = session({
+    id: 'corrida',
+    title: 'Corrida leve',
+    modality: 'RUNNING',
+    content: { modality: 'RUNNING', segments: [] },
+  });
+  const ran = report({ modality: 'RUNNING', metrics, minutes: 28 });
+
+  it('o print vira treino do plano com os números, e o treinador comenta', async () => {
+    const { service, written, events } = setup([[scheduledSessions, [run]]]);
+
+    const logged = await service.record(USER, { ...ran, said: '', printed: true }, CLOCK);
+
+    expect(logged).toMatchObject({ title: 'Corrida leve', minutes: 28, metrics });
+    expect(written(sessionExecutions)[0]?.values).toMatchObject({
+      source: 'WHATSAPP_SCREENSHOT',
+      feedback: null,
+    });
+    expect(written(executionMetrics)[0]?.values).toMatchObject({
+      userId: USER,
+      metrics,
+      confirmed: true,
+    });
+    expect(events.record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: expect.objectContaining({ quiet: false }) }),
+    );
+  });
+
+  it('a distância contada por texto fica guardada, sem outra mensagem', async () => {
+    const { service, written, events } = setup([[scheduledSessions, [run]]]);
+    await service.record(USER, { ...ran, metrics: { distanceMeters: 5_000 } }, CLOCK);
+    expect(written(executionMetrics)[0]?.values.metrics).toEqual({
+      distanceMeters: 5_000,
+      movingSeconds: 1_680,
+      avgPaceSecondsPerKm: 336,
+    });
+    expect(events.record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: expect.objectContaining({ quiet: true }) }),
+    );
+  });
+
+  it('a correção da distância muda o treino já registrado', async () => {
+    const done = { ...run, status: 'DONE', execution: execution({ status: 'COMPLETED' }) };
+    const { service, written } = setup([
+      [scheduledSessions, [done]],
+      [executionMetrics, [{ metrics }]],
+    ]);
+    const corrected = { ...ran, metrics: { distanceMeters: 7_000 }, minutes: null };
+    const logged = await service.record(USER, corrected, CLOCK);
+    expect(logged).toMatchObject({ known: true, metrics: { distanceMeters: 7_000 } });
+    expect(written(executionMetrics)).toHaveLength(1);
+  });
+
+  it('o print de uma segunda corrida no mesmo dia vira outro treino', async () => {
+    const done = { ...run, status: 'DONE', execution: execution({ status: 'COMPLETED' }) };
+    const second = { ...ran, metrics: { distanceMeters: 10_000 }, minutes: 55, printed: true };
+    const planned = setup([
+      [scheduledSessions, [done]],
+      [executionMetrics, [{ metrics }]],
+    ]);
+    expect(await planned.service.record(USER, second, CLOCK)).toBeNull();
+    expect(planned.writes).toHaveLength(0);
+
+    const own = setup([
+      [sessionExecutions, [execution({ modality: 'RUNNING', status: 'COMPLETED' })]],
+      [executionMetrics, [{ metrics }]],
+    ]);
+    const logged = await own.service.record(USER, { ...second, plannedOn: null }, CLOCK);
+    expect(logged).toMatchObject({ known: false, metrics: { distanceMeters: 10_000 } });
+    expect(own.written(sessionExecutions)[0]?.op).toBe('insert');
   });
 });
 

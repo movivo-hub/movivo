@@ -1,11 +1,14 @@
-import type {
-  PainReport,
-  SessionAdjustment,
-  SessionContent,
-  StrengthExercise,
+import {
+  pacePerKm,
+  type EnduranceMetrics,
+  type PainReport,
+  type SessionAdjustment,
+  type SessionContent,
+  type StrengthExercise,
 } from '@movivo/shared';
 
 import { weekdayOf } from '../../core/time/student-clock';
+import { sessionKm } from '../planning/calc/session-energy';
 import { adjustedSession } from '../training/session-adjustment';
 import { sessionDetails } from './session-details';
 
@@ -23,12 +26,34 @@ interface WorkoutRow {
   painReports: PainReport[];
   loggedLate: boolean;
   feedback: string | null;
+  metrics: EnduranceMetrics | null;
+  content: SessionContent | null;
+  adjustment: SessionAdjustment | null;
 }
 
-export function recentWorkout({ session, feedback, ...row }: WorkoutRow) {
+function measured(metrics: EnduranceMetrics) {
+  const { distanceMeters, avgPaceSecondsPerKm: pace, avgHeartRate, maxHeartRate } = metrics;
   return {
-    ...row,
+    ...(distanceMeters ? { distanceKm: Math.round(distanceMeters / 10) / 100 } : {}),
+    ...(pace ? { pace: pacePerKm(pace) } : {}),
+    ...(avgHeartRate ? { avgHeartRate } : {}),
+    ...(maxHeartRate ? { maxHeartRate } : {}),
+  };
+}
+
+function plannedKm({ status, content, adjustment }: WorkoutRow): number {
+  if (status !== 'COMPLETED' || !content) return 0;
+  return sessionKm(adjustedSession({ content, minutes: 0, load: 0 }, adjustment).content);
+}
+
+export function recentWorkout(row: WorkoutRow) {
+  const { session, feedback, metrics, content: _content, adjustment: _adjustment, ...kept } = row;
+  const planned = metrics?.distanceMeters ? 0 : plannedKm(row);
+  return {
+    ...kept,
     session: session ?? OWN_WORKOUT,
+    ...(metrics ? { numbers: measured(metrics) } : {}),
+    ...(planned > 0 ? { plannedKm: planned } : {}),
     ...(feedback ? { said: feedback.slice(0, SAID_CHARS) } : {}),
   };
 }

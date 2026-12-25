@@ -15,6 +15,9 @@ const WORKOUT = {
   painReports: [],
   loggedLate: false,
   feedback: null,
+  metrics: null,
+  content: null,
+  adjustment: null,
 };
 const slot = (scheduledOn: string, status: string, opened: string | null = null) => ({
   scheduledOn,
@@ -64,6 +67,37 @@ describe('treinos recentes para quem acompanha', () => {
       said: 'a'.repeat(160),
     });
     expect(recentWorkout(WORKOUT)).not.toHaveProperty('said');
+  });
+
+  it('a corrida leva os números medidos, com o ritmo por extenso', () => {
+    const metrics = {
+      distanceMeters: 5_020,
+      movingSeconds: 1_694,
+      avgPaceSecondsPerKm: 337,
+      avgHeartRate: 152,
+      maxHeartRate: 171,
+    };
+    const ran = recentWorkout({ ...WORKOUT, modality: 'RUNNING', metrics, content: RUN });
+    expect(ran).toMatchObject({
+      numbers: { distanceKm: 5.02, pace: '5:37/km', avgHeartRate: 152, maxHeartRate: 171 },
+    });
+    expect(ran).not.toHaveProperty('plannedKm');
+    expect(ran).not.toHaveProperty('metrics');
+    expect(ran).not.toHaveProperty('content');
+  });
+
+  it('corrida feita sem distância medida leva a distância prevista naquele dia', () => {
+    const row = { ...WORKOUT, modality: 'RUNNING', content: RUN };
+    expect(recentWorkout(row)).toMatchObject({ plannedKm: 4 });
+    expect(recentWorkout({ ...row, adjustment: { progress: { factor: 1.1 } } })).toMatchObject({
+      plannedKm: 4.4,
+    });
+    expect(recentWorkout({ ...row, metrics: { avgHeartRate: 150 } })).toMatchObject({
+      numbers: { avgHeartRate: 150 },
+      plannedKm: 4,
+    });
+    expect(recentWorkout({ ...row, status: 'PARTIAL' })).not.toHaveProperty('plannedKm');
+    expect(recentWorkout(WORKOUT)).not.toHaveProperty('plannedKm');
   });
 
   it('treino fora do plano aparece como feito por conta própria', () => {

@@ -132,8 +132,20 @@ describe('registrar_treino', () => {
       partial: false,
       minutes: 50,
       rpe: 8,
+      metrics: null,
       said,
     });
+  });
+
+  it.each([
+    ['corri 5 km em 28 minutos', 5, { distanceMeters: 5_000 }],
+    ['fiz 5,2 km', 5.2, { distanceMeters: 5_200 }],
+    ['corri 800 metros', 0.8, { distanceMeters: 800 }],
+    ['corri no parque', 5, null],
+  ])('a distância só entra se ele disse: %s', async (trecho, distancia_km, metrics) => {
+    const { ports, call } = setup(trecho);
+    await call('registrar_treino', { ...planned, modalidade: 'CORRIDA', trecho, distancia_km });
+    expect(ports.recordWorkout).toHaveBeenCalledWith(expect.objectContaining({ metrics }));
   });
 
   it('número que ele não disse fica em branco, sem recusar o registro', async () => {

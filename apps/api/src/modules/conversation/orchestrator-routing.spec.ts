@@ -276,7 +276,13 @@ describe('cumprimento e relato de treino', () => {
       expect.objectContaining({ status: 'COMPLETED', durationMinutes: 45 }),
       expect.any(Date),
     );
-    expect(result.reply).toBe(msg.workoutClosedMessage('Corpo inteiro A', 45));
+    expect(result.reply).toBe(
+      msg.workoutClosedMessage(
+        { id: 'e1', title: 'Corpo inteiro A', performedOn: '2026-11-25' },
+        '2026-11-25',
+        45,
+      ),
+    );
   });
 
   it('treino aberto sem duração: pergunta e fecha com a resposta', async () => {
@@ -285,7 +291,7 @@ describe('cumprimento e relato de treino', () => {
       executions: [{ id: 'e1', status: 'IN_PROGRESS', performedOn: '2026-11-25', title: null }],
     });
     expect((await handle('Opa, na verdade esqueci de finalizar o treino')).reply).toBe(
-      msg.workoutOpenMessage(null),
+      msg.workoutOpenMessage({ id: 'e1', title: null, performedOn: '2026-11-25' }, '2026-11-25'),
     );
     await handle('50 minutos');
     expect(finish).toHaveBeenCalledWith(
@@ -674,23 +680,19 @@ describe('laços da bateria 2 (2026-11-26)', () => {
   });
 
   it('treino aberto: a duração é perguntada uma vez; depois o treinador conversa', async () => {
+    const open = { id: 'e1', title: 'Membros Inferiores A', performedOn: '2026-11-24' };
     const { handle, situationOf } = build({
       classify: { intent: 'WORKOUT_REPORT' },
-      executions: [
-        {
-          id: 'e1',
-          status: 'IN_PROGRESS',
-          performedOn: '2026-11-25',
-          title: 'Membros Inferiores A',
-        },
-      ],
+      executions: [{ ...open, status: 'IN_PROGRESS' }],
     });
-    expect((await handle('To começando a fazer mobilidade')).reply).toBe(
-      msg.workoutOpenMessage('Membros Inferiores A'),
-    );
+    const question = msg.workoutOpenMessage(open, '2026-11-25');
+    expect((await handle('To começando a fazer mobilidade')).reply).toBe(question);
     const second = await handle('O treino foi muito bom mesmo com o cansaço, gostei deste dia');
-    expect(second.reply).not.toBe(msg.workoutOpenMessage('Membros Inferiores A'));
-    expect(situationOf('training.answer_question').at(-1)).toMatchObject({ kind: 'OPEN_WORKOUT' });
+    expect(second.reply).not.toBe(question);
+    expect(situationOf('training.answer_question').at(-1)).toMatchObject({
+      kind: 'OPEN_WORKOUT',
+      facts: { workout: 'de ontem (Membros Inferiores A)' },
+    });
   });
 
   it('treino aberto e "hoje não consegui realizar o treino": encerra como não feito', async () => {
@@ -705,7 +707,12 @@ describe('laços da bateria 2 (2026-11-26)', () => {
       expect.objectContaining({ status: 'ABANDONED', durationMinutes: null }),
       expect.any(Date),
     );
-    expect(result.reply).toBe(msg.workoutAbandonedMessage(null));
+    expect(result.reply).toBe(
+      msg.workoutAbandonedMessage(
+        { id: 'e1', title: null, performedOn: '2026-11-25' },
+        '2026-11-25',
+      ),
+    );
   });
 
   const strengthWeek = [

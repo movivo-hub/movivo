@@ -1,4 +1,4 @@
-import type { EnduranceMetrics } from '@movivo/shared';
+import { pacePerKm, type EnduranceMetrics } from '@movivo/shared';
 
 import { isStressed, type DayScales } from '../student-state/observations';
 
@@ -111,6 +111,14 @@ export function endurancePerformance(input: {
     durationMinutes: input.durationMinutes,
   };
 }
+
+export function performanceView(performance: SessionPerformance) {
+  if (performance.kind === 'STRENGTH') return performance;
+  const { paceSecPerKm, ...numbers } = performance;
+  return { ...numbers, pace: paceSecPerKm ? pacePerKm(paceSecPerKm) : null };
+}
+
+export type PerformanceView = ReturnType<typeof performanceView>;
 
 export function isMeasured(performance: SessionPerformance): boolean {
   if (performance.kind === 'STRENGTH') return performance.setsDone > 0;

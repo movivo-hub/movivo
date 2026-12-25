@@ -1,3 +1,5 @@
+import { daysBetween } from '../../core/time/student-clock';
+
 export const CYCLE_AUTHORIZE_PHRASE = 'AUTORIZO CICLO';
 export const CYCLE_REVOKE_PHRASE = 'REVOGAR CICLO';
 
@@ -55,10 +57,6 @@ function plain(text: string): string {
 
 export function addDaysIso(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-}
-
-export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 }
 
 function startDateOf(text: string, today: string): string | null {

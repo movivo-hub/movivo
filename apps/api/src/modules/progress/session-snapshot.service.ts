@@ -27,6 +27,8 @@ import {
   isMeasured,
   sessionKeyOf,
   strengthPerformance,
+  performanceView,
+  type PerformanceView,
   type SessionPerformance,
   type SnapshotComparison,
   type SnapshotReadiness,
@@ -39,9 +41,9 @@ export interface SessionSnapshotView {
   sessionKey: string;
   performedOn: string;
   readiness: SnapshotReadiness;
-  performance: SessionPerformance;
+  performance: PerformanceView;
   comparison: SnapshotComparison;
-  history: Array<{ date: string; performance: SessionPerformance; readiness: SnapshotReadiness }>;
+  history: Array<{ date: string; performance: PerformanceView; readiness: SnapshotReadiness }>;
 }
 
 @Injectable()
@@ -219,11 +221,11 @@ export class SessionSnapshotService {
         sessionKey: row.sessionKey,
         performedOn: row.performedOn,
         readiness: row.readiness as unknown as SnapshotReadiness,
-        performance: row.performance as unknown as SessionPerformance,
+        performance: performanceView(row.performance as unknown as SessionPerformance),
         comparison: row.comparison as unknown as SnapshotComparison,
         history: earlier.map((e) => ({
           date: e.performedOn,
-          performance: e.performance as unknown as SessionPerformance,
+          performance: performanceView(e.performance as unknown as SessionPerformance),
           readiness: e.readiness as unknown as SnapshotReadiness,
         })),
       };
@@ -243,7 +245,7 @@ export class SessionSnapshotService {
       date: r.performedOn,
       sessionKey: r.sessionKey,
       readiness: r.readiness as unknown as SnapshotReadiness,
-      performance: r.performance as unknown as SessionPerformance,
+      performance: performanceView(r.performance as unknown as SessionPerformance),
       pattern: (r.comparison as unknown as SnapshotComparison).pattern,
     }));
   }

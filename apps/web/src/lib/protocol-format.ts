@@ -3,6 +3,7 @@ import {
   HYROX_STATION_LABELS,
   MEAL_SLOT_LABELS,
   MESOCYCLE_LABELS,
+  paceRangeLabel,
   paceReferenceParts,
   runningSessionLabel,
   SESSION_MODALITY_LABELS,
@@ -63,12 +64,7 @@ export function distanceLabel(meters: number): string {
   return meters < 1000 ? `${meters} m` : `${decimal.format(meters / 1000)} km`;
 }
 
-export function paceLabel(secondsPerKm: number): string {
-  const total = Math.round(secondsPerKm);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-function range(min: number | string, max: number | string, unit = ''): string {
+function range(min: number, max: number, unit = ''): string {
   return min === max ? `${min}${unit}` : `${min}–${max}${unit}`;
 }
 
@@ -77,7 +73,7 @@ export function targetLabel(target: EnduranceTarget): string {
     case 'ZONE':
       return `Zona ${target.zone.slice(1)}`;
     case 'PACE':
-      return `${range(paceLabel(target.secondsPerKm.min), paceLabel(target.secondsPerKm.max))}/km`;
+      return paceRangeLabel(target.secondsPerKm);
     case 'HEART_RATE':
       return `${range(target.bpm.min, target.bpm.max)} bpm`;
     case 'RPE':

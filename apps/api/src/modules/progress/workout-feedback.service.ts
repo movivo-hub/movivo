@@ -22,6 +22,7 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { sleepHoursOf } from '../student-state/observations';
+import { sessionDetails } from '../student-state/session-details';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { adjustedSession } from '../training/session-adjustment';
 import { AgentMessenger } from './agent-messenger';
@@ -190,7 +191,11 @@ export class WorkoutFeedbackService {
     if (!execution) return null;
     if (!FINISHED.includes(execution.status)) return 'NOT_FINISHED';
     if (execution.painReports.length > 0) return 'PAIN_FLOW';
-    if (execution.modality !== 'STRENGTH' && execution.rpe === null) return null;
+    const [metrics] = await tx
+      .select({ metrics: executionMetrics.metrics })
+      .from(executionMetrics)
+      .where(eq(executionMetrics.executionId, executionId));
+    if (execution.modality !== 'STRENGTH' && execution.rpe === null && !metrics) return null;
 
     const [planned] = execution.scheduledSessionId
       ? await tx
@@ -243,6 +248,10 @@ export class WorkoutFeedbackService {
         minutes: scheduled?.minutes ?? null,
         load: scheduled?.load ?? null,
         kind: scheduled?.content.modality === 'RUNNING' ? scheduled.content.kind : null,
+        details:
+          scheduled && scheduled.content.modality !== 'STRENGTH'
+            ? sessionDetails(scheduled.content)
+            : null,
         shortenedByTeam: Boolean(planned?.adjustment?.shorten),
       },
       recent: {
@@ -318,10 +327,6 @@ export class WorkoutFeedbackService {
       };
     }
 
-    const [metrics] = await tx
-      .select({ metrics: executionMetrics.metrics })
-      .from(executionMetrics)
-      .where(eq(executionMetrics.executionId, executionId));
     const [before] = await tx
       .select({ date: sessionExecutions.performedOn, metrics: executionMetrics.metrics })
       .from(sessionExecutions)

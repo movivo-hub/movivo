@@ -18,7 +18,7 @@ type PendingFlow = keyof typeof PENDING_FLOW;
 interface PendingPayload {
   swap: { fromName: string; toName: string };
   availability: { availableWeekdays: Weekday[] };
-  openWorkout: { title: string | null };
+  openWorkout: { title: string | null; performedOn: string };
   scheduleClarify: { intent: string };
 }
 
@@ -27,8 +27,8 @@ const DESCRIBE: { [Flow in PendingFlow]: (payload: PendingPayload[Flow]) => stri
     `Troca oferecida, à espera da resposta dele: ${fromName} por ${toName}, só hoje ou no plano.`,
   availability: ({ availableWeekdays }) =>
     `À espera da confirmação dele: treinar nesta semana só em ${weekdayList(availableWeekdays)}.`,
-  openWorkout: ({ title }) =>
-    `Treino começado e não encerrado: ${title ?? 'treino de hoje'}. Perguntamos quanto durou.`,
+  openWorkout: ({ title, performedOn }) =>
+    `Treino do dia ${performedOn} começado e não encerrado${title ? `: ${title}` : ''}. Perguntamos quanto durou.`,
   scheduleClarify: () => 'Perguntamos um detalhe do pedido de agenda dele, à espera da resposta.',
 };
 const MEAL_QUESTION =

@@ -4,6 +4,8 @@ import { useId, useState } from 'react';
 
 import type { DailyCheckIn } from '@movivo/shared';
 
+import { maskClock } from './clock-input';
+
 export const CHOICE_CLASS =
   'min-h-12 rounded-xl border text-label font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 export const choiceState = (selected: boolean) =>
@@ -61,12 +63,6 @@ export function Scale({
 export const SLEEP_MIN_MINUTES = 60;
 export const SLEEP_MAX_MINUTES = 960;
 
-export function maskHours(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 4);
-  if (digits.length <= 2) return digits;
-  return `${digits.slice(0, -2)}:${digits.slice(-2)}`;
-}
-
 export function parseHours(text: string): number | null {
   const match = /^(\d{1,2})(?::(\d{2}))?$/.exec(text.trim());
   if (!match) return null;
@@ -109,7 +105,7 @@ function SleepHoursField({
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? `${id}-erro` : undefined}
           onChange={(event) => {
-            const masked = maskHours(event.target.value);
+            const masked = maskClock(event.target.value, 4);
             setText(masked);
             onChange(parseHours(masked));
           }}

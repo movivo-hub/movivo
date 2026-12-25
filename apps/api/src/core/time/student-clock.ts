@@ -52,6 +52,10 @@ export function shiftDate(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
 export function studentNow(at: Date, timezone: string | null | undefined): StudentNow {
   const fuso = validTimezone(timezone);
   const value = localParts(at, fuso);

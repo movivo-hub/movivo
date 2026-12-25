@@ -18,7 +18,9 @@ import type { PhotoInput } from '../nutrition/food-log.service';
 import { imageKindTask, type ImageKindOutput } from '../vision/vision-tasks';
 import { ConversationStore } from './conversation-store';
 import { FoodChatService } from './food-chat.service';
+import { UNREADABLE_PRINT_MESSAGE } from './messages';
 import { ConversationOrchestrator } from './orchestrator.service';
+import { WorkoutPrintService } from './workout-print.service';
 
 type MealIntent = NonNullable<ImageKindOutput['mealIntent']>;
 
@@ -27,8 +29,6 @@ const NO_CONTEXT = {
   state: async () => ({ slices: {}, version: 0 }),
 };
 
-export const WORKOUT_SCREEN_MESSAGE =
-  'Recebi o print do treino! Para ele entrar no seu acompanhamento, importe pelo seu link de treino (é rapidinho).';
 export const BODY_PHOTO_MESSAGE =
   'Recebi a foto, mas por aqui eu não faço a avaliação física: ela acontece na reavaliação do seu ciclo, pelo link que eu te mando. Se era uma refeição, me conta por texto o que comeu.';
 export const PHOTO_QUESTION_FALLBACK =
@@ -49,6 +49,7 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
     private readonly store: ConversationStore,
     private readonly queues: QueueManager,
     private readonly orchestrator: ConversationOrchestrator,
+    private readonly prints: WorkoutPrintService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(MediaRouterService.name);
@@ -95,8 +96,7 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
       case 'EXAM':
         return this.toExam(event);
       case 'WORKOUT_SCREEN':
-        await this.reply(event, 'workout-screen', WORKOUT_SCREEN_MESSAGE);
-        return true;
+        return this.workout(event, photo);
       case 'BODY':
         await this.reply(event, 'body-photo', BODY_PHOTO_MESSAGE);
         return true;
@@ -110,6 +110,18 @@ export class MediaRouterService implements OnModuleInit, OnModuleDestroy {
     return (
       (await this.events.request<InboundMediaEvent, boolean>(MEDIA_EXAM_EVENT, event)) === true
     );
+  }
+
+  private async workout(event: InboundMediaEvent, image: PhotoInput): Promise<boolean> {
+    const { userId, messageKey, caption = null } = event;
+    const reply = await this.prints
+      .record(userId, { image, caption, messageKey })
+      .catch((error: unknown) => {
+        this.logger.warn({ userId, err: error }, 'leitura do print do treino falhou');
+        return UNREADABLE_PRINT_MESSAGE;
+      });
+    await this.reply(event, 'workout-screen', reply);
+    return true;
   }
 
   private async meal(

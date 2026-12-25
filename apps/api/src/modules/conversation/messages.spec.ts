@@ -6,12 +6,16 @@ import {
   ESCALATED_MESSAGE,
   FALLBACK_MESSAGE,
   FORBIDDEN_TOPIC_MESSAGE,
+  oldPrintMessage,
   slotPreferenceMessage,
   startDateMessage,
   swapScopeQuestion,
   swapTodayMessage,
   TECHNICAL_HOLD_MESSAGE,
+  workoutAbandonedMessage,
+  workoutClosedMessage,
   workoutLoggedMessage,
+  workoutOpenMessage,
 } from './messages';
 import type { LoggedWorkout } from '../training/workout-log';
 
@@ -62,6 +66,7 @@ describe('treino contado que virou registro', () => {
     partial: false,
     minutes: 50,
     rpe: 8,
+    metrics: null,
     known: false,
     moved: null,
     stillPlanned: null,
@@ -81,6 +86,16 @@ describe('treino contado que virou registro', () => {
       'Registrei o seu treino por conta própria do dia 20/12: esforço 8 de 10. Quanto tempo durou?',
     ],
     [
+      'de corrida, com distância e ritmo',
+      {
+        title: 'Corrida leve',
+        minutes: 28,
+        rpe: null,
+        metrics: { distanceMeters: 5_020, movingSeconds: 1_694, avgPaceSecondsPerKm: 337 },
+      },
+      'Registrei o seu treino de hoje (Corrida leve): 5,02 km, 28 minutos, ritmo de 5:37 por km. De 0 a 10, quanto foi puxado?',
+    ],
+    [
       'que já estava registrado, sem o esforço',
       { known: true, rpe: null },
       'O seu treino de hoje (Força A) está registrado: 50 minutos. De 0 a 10, quanto foi puxado?',
@@ -97,5 +112,23 @@ describe('treino contado que virou registro', () => {
     ],
   ])('%s', (_case, extra, message) => {
     expect(workoutLoggedMessage(logged(extra), TODAY)).toBe(message);
+  });
+});
+
+describe('treino que ficou aberto no link', () => {
+  const open = { id: 'e1', title: 'Corrida leve', performedOn: '2026-12-22' };
+
+  it('diz de que dia é, porque pode ser o de ontem', () => {
+    expect(workoutOpenMessage(open, '2026-12-23')).toContain('Seu treino de ontem (Corrida leve)');
+    expect(workoutClosedMessage(open, '2026-12-22', 28)).toContain(
+      'seu treino de hoje (Corrida leve) com 28 minutos',
+    );
+    expect(workoutAbandonedMessage({ ...open, title: null }, '2026-12-23')).toContain(
+      'marquei o treino de ontem como não feito',
+    );
+  });
+
+  it('print de treino antigo não entra na semana', () => {
+    expect(oldPrintMessage('2026-11-12')).toContain('do dia 12/11');
   });
 });

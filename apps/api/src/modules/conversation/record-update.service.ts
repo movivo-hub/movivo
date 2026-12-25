@@ -33,7 +33,7 @@ import {
 } from '../student-state/contact-preferences';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { saveDailyCheckIn } from '../training/daily-check-in';
-import { TOLD_IN_CHAT } from '../training/workout-log';
+import { cameFromChat } from '../training/workout-log';
 import { WorkoutLogService } from '../training/workout-log.service';
 import { DomainCommands } from './domain-commands.service';
 import { KEEP_ORDER_AFTER_MISS } from '../student-state/onboarding-projection';
@@ -329,7 +329,7 @@ export class RecordUpdateService {
           modality: execution.modality,
           rpe: execution.rpe,
           durationMinutes: execution.durationMinutes,
-          toldInChat: execution.source === TOLD_IN_CHAT,
+          toldInChat: cameFromChat(execution.source),
           exercises: [...byExercise.entries()].slice(0, 24).map(([exerciseId, rows]) => ({
             exerciseId,
             name: nameOf(exerciseId),

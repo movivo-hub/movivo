@@ -1,7 +1,16 @@
 import type { SessionContent } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
-import { displacedBy, forgottenStatus, pickPlanned, trainedLoad } from './workout-log';
+import {
+  cameFromChat,
+  chatSource,
+  displacedBy,
+  forgottenStatus,
+  isAnotherWorkout,
+  pickPlanned,
+  trainedLoad,
+  trainedMetrics,
+} from './workout-log';
 
 const row = (
   id: string,
@@ -69,8 +78,91 @@ describe('carga de um treino contado', () => {
   });
 });
 
+describe('números da corrida que ele conta ou manda no print', () => {
+  const run = (extra: object = {}) => ({
+    modality: 'RUNNING' as const,
+    metrics: null,
+    minutes: null,
+    ...extra,
+  });
+
+  it('com a distância e a duração, o ritmo é calculado', () => {
+    expect(trainedMetrics(null, run({ metrics: { distanceMeters: 5_000 }, minutes: 28 }))).toEqual({
+      distanceMeters: 5_000,
+      movingSeconds: 1_680,
+      avgPaceSecondsPerKm: 336,
+    });
+  });
+
+  it('o ritmo que o relógio mostra vale mais que a conta', () => {
+    const metrics = { distanceMeters: 5_020, movingSeconds: 1_694, avgPaceSecondsPerKm: 338 };
+    expect(trainedMetrics(null, run({ metrics, minutes: 28 }))).toEqual(metrics);
+  });
+
+  it('a correção troca só o que ele corrigiu e refaz o ritmo', () => {
+    const saved = {
+      distanceMeters: 5_000,
+      movingSeconds: 1_680,
+      avgPaceSecondsPerKm: 336,
+      avgHeartRate: 150,
+    };
+    expect(trainedMetrics(saved, run({ metrics: { distanceMeters: 6_000 } }))).toEqual({
+      distanceMeters: 6_000,
+      movingSeconds: 1_680,
+      avgPaceSecondsPerKm: 280,
+      avgHeartRate: 150,
+    });
+    expect(trainedMetrics(saved, run({ minutes: 30 }))).toMatchObject({
+      movingSeconds: 1_800,
+      avgPaceSecondsPerKm: 360,
+    });
+  });
+
+  it('sem número novo, nada muda; só com a duração, não cria números', () => {
+    const saved = { avgHeartRate: 140 };
+    expect(trainedMetrics(saved, run())).toBe(saved);
+    expect(trainedMetrics(null, run({ minutes: 40 }))).toBeNull();
+  });
+
+  it('ritmo impossível ou de outro esporte não é guardado', () => {
+    const metrics = { distanceMeters: 30_000 };
+    expect(trainedMetrics(null, run({ metrics, minutes: 10 }))).toEqual({
+      distanceMeters: 30_000,
+      movingSeconds: 600,
+    });
+    expect(
+      trainedMetrics(null, { modality: 'EXTERNAL_SPORT', metrics, minutes: 60 }),
+    ).not.toHaveProperty('avgPaceSecondsPerKm');
+    expect(trainedMetrics({ avgPaceSecondsPerKm: 340 }, run({ metrics }))).toEqual({
+      distanceMeters: 30_000,
+      avgPaceSecondsPerKm: 340,
+    });
+  });
+
+  it('print com distância bem diferente é outro treino do mesmo dia', () => {
+    const saved = { distanceMeters: 5_000 };
+    const print = (distanceMeters?: number) => ({ printed: true, metrics: { distanceMeters } });
+    expect(isAnotherWorkout(saved, print(10_000))).toBe(true);
+    expect(isAnotherWorkout(saved, print(5_200))).toBe(false);
+    expect(isAnotherWorkout(saved, print())).toBe(false);
+    expect(isAnotherWorkout(null, print(5_000))).toBe(false);
+    expect(isAnotherWorkout(saved, { metrics: { distanceMeters: 10_000 } })).toBe(false);
+  });
+
+  it('o registro guarda se veio de texto ou de print', () => {
+    expect(chatSource({})).toBe('WHATSAPP_TEXT');
+    expect(chatSource({ printed: true })).toBe('WHATSAPP_SCREENSHOT');
+    expect([chatSource({}), chatSource({ printed: true })].every(cameFromChat)).toBe(true);
+    expect(cameFromChat('LINK')).toBe(false);
+  });
+});
+
 describe('treino aberto e esquecido', () => {
-  const work = (setsDone: number, hasMetrics = false) => ({ setsDone, hasMetrics, minutes: null });
+  const work = (setsDone: number, ran = false) => ({
+    setsDone,
+    metrics: ran ? { distanceMeters: 5_000 } : null,
+    minutes: null,
+  });
 
   it('com todas as séries feitas, vale inteiro; com menos, vale em parte', () => {
     expect(forgottenStatus(work(7), { content: STRENGTH })).toBe('COMPLETED');

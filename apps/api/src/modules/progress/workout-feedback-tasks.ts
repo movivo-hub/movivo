@@ -22,6 +22,7 @@ export const workoutReviewInputSchema = z.object({
     minutes: z.number().int().nullable(),
     load: z.number().int().nullable(),
     kind: z.string().max(40).nullable(),
+    details: z.array(z.string()).nullable().default(null),
     shortenedByTeam: z.boolean().default(false),
   }),
   strength: z.custom<StrengthDigest>().nullable(),
@@ -135,9 +136,9 @@ export const enduranceReviewTask = reasoningInV2(
     instructions: `Analise a sessão de corrida, HYROX ou esporte externo a partir do resumo técnico.
 
 ${REVIEW_RULES}
-10. Em "endurance": "paceDriftPercent" e "heartRateDriftPercent" comparam a segunda metade com a primeira (ritmo mais lento e FC subindo juntos sugerem fadiga ou ritmo inicial agressivo); "paceChangePercent" negativo = mais rápido que a última sessão parecida. Considere o tipo da sessão ("planned.kind"): rodagem leve pede ritmo controlado, não rápido.
+10. "planned.details" é a sessão pedida, trecho a trecho, com a zona e o ritmo de referência. Diga se o ritmo e a FC ficaram dentro do pedido: rodagem leve feita mais rápido que a referência não é mérito, é esforço que faz falta no treino forte. Em "endurance", "paceDriftPercent" e "heartRateDriftPercent" comparam a segunda metade com a primeira (ritmo mais lento e FC subindo juntos sugerem fadiga ou ritmo inicial agressivo); "paceChangePercent" negativo = mais rápido que a última sessão parecida.
 11. Esporte externo não é prescrito pela MOVIVO: comente carga, esforço e como isso se encaixa na semana, sem criticar o esporte.
-12. Sem dados de ritmo ou FC, use esforço, duração e carga em vez de inventar.`,
+12. Sem dados de ritmo ou FC, use esforço, duração e carga em vez de inventar. Sem o esforço ("rpe" nulo), não fale dele.`,
     tier: 'STANDARD',
     methodology: ['RUNNING', 'HYROX', 'RECOVERY'],
     state: ['goals', 'training', 'restrictions', 'memory'],

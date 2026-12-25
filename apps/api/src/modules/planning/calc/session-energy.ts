@@ -29,6 +29,12 @@ function kmOf(segment: RunningSegment): number | null {
   return pace && ((segment.durationSeconds ?? 0) * repeat * 2) / (pace.min + pace.max);
 }
 
+export function sessionKm(content: SessionContent): number {
+  if (content.modality !== 'RUNNING') return 0;
+  const km = content.segments.reduce((sum, segment) => sum + (kmOf(segment) ?? 0), 0);
+  return Math.round(km * 100) / 100;
+}
+
 export function sessionKcal(session: PlanSession, weightKg: number): number {
   const hourly = kcalPerHour(session, weightKg);
   if (session.content.modality !== 'RUNNING') return (hourly * session.estimatedMinutes) / 60;

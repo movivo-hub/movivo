@@ -9,6 +9,7 @@ import type {
   LogExternalRequest,
   SaveMetricsRequest,
   SaveSetsRequest,
+  SessionModality,
   TrainingDay,
 } from '@movivo/shared';
 import { sessionLoad } from '@movivo/shared';
@@ -40,7 +41,7 @@ import { saveDailyCheckIn } from './daily-check-in';
 import { FitParseError, parseFit } from './import/fit-parser';
 import { adjustedSession } from './session-adjustment';
 import { GpxParseError, parseGpx } from './import/gpx-parser';
-import { workoutScreenshotTask } from '../vision/vision-tasks';
+import { readPrintedWorkout, type PrintImage } from './import/screenshot';
 import { readWorkEvidence } from './work-evidence';
 
 const PAIN_HISTORY_DAYS = 21;
@@ -326,36 +327,19 @@ export class ExecutionService {
     });
   }
 
-  async importScreenshot(
-    userId: string,
-    executionId: string,
-    image: { mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string },
-  ) {
-    const modality = await this.db.runAsUser(userId, 'USER', async (tx) => {
-      const execution = await this.open(tx, userId, executionId);
-      return execution.modality;
-    });
-    const expected = ['RUNNING', 'HYROX', 'STRENGTH', 'EXTERNAL_SPORT'].includes(modality)
-      ? (modality as 'RUNNING' | 'HYROX' | 'STRENGTH' | 'EXTERNAL_SPORT')
-      : null;
-    const run = await this.runner.run(
-      workoutScreenshotTask,
-      { expectedModality: expected },
-      {
-        userId,
-        sources: {
-          methodology: async () => ({ text: '', versions: {} }),
-          state: async () => ({ slices: {}, version: 0 }),
-        },
-        images: [{ type: 'image', ...image }],
-      },
+  async importScreenshot(userId: string, executionId: string, image: PrintImage) {
+    const { modality } = await this.db.runAsUser(userId, 'USER', (tx) =>
+      this.open(tx, userId, executionId),
     );
-    const { kind, metrics, confidence } = run.output;
-    if (kind === 'NOT_A_WORKOUT' || Object.keys(metrics).length === 0) {
+    const printed = await readPrintedWorkout(this.runner, userId, image, {
+      expectedModality: modality as SessionModality,
+    });
+    if (!printed) {
       throw new BadRequestException(
         'Não encontramos os números de um treino nessa imagem. Tente outro print ou digite os números.',
       );
     }
+    const { metrics, confidence } = printed;
     return this.db.runAsUser(userId, 'USER', async (tx) => {
       const execution = await this.open(tx, userId, executionId);
       await this.upsertMetrics(tx, userId, execution.id, metrics, false);

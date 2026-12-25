@@ -12,7 +12,7 @@ import {
   openCommitmentSchema,
 } from '../student-state/commitments';
 import { loadMetricsViewSchema } from './analyst-tasks';
-import type { SessionPerformance } from './session-snapshot';
+import type { PerformanceView } from './session-snapshot';
 import { readingWithReasonsTold, toneViolations, WEEKS_GUIDE } from './tasks';
 
 export const trainingFollowUpInputSchema = z.object({
@@ -63,7 +63,7 @@ export const trainingFollowUpInputSchema = z.object({
           reportedBefore: z.boolean(),
           agentAdjusted: z.string().nullable(),
         }),
-        performance: z.custom<SessionPerformance>(),
+        performance: z.custom<PerformanceView>(),
       }),
     )
     .max(8),

@@ -25,7 +25,7 @@ export async function readWorkEvidence(
   const seconds = row?.metrics.movingSeconds;
   return {
     setsDone: sets.length,
-    hasMetrics: Boolean(row),
+    metrics: row?.metrics ?? null,
     minutes: seconds ? Math.round(seconds / 60) : null,
   };
 }

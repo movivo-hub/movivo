@@ -175,7 +175,7 @@ import {
   yesOrNo,
 } from './conversation-guards';
 import { ExecutionService } from '../training/execution.service';
-import { WorkoutLogService } from '../training/workout-log.service';
+import { WorkoutLogService, type StudentClock } from '../training/workout-log.service';
 import {
   FAILED,
   joinBubbles,
@@ -467,7 +467,7 @@ export class ConversationOrchestrator {
     const confirmedWeek = await this.availabilityAnswer(userId, text, view, today, now);
     if (confirmedWeek) return confirmedWeek;
 
-    const closed = await this.openWorkoutAnswer(userId, text, now);
+    const closed = await this.openWorkoutAnswer(userId, text, { now, today });
     if (closed) return closed;
 
     const clarified = await this.scheduleClarifyAnswer(userId, text, view, today, speaker);
@@ -839,7 +839,7 @@ export class ConversationOrchestrator {
       (intent.intent === 'RECORD_UPDATE' || intent.intent === 'WORKOUT_REPORT') &&
       mentionsUnfinishedWorkout(text)
     ) {
-      return this.workoutReport(userId, text, speaker, today, now, intent.intent);
+      return this.workoutReport(userId, text, speaker, { now, today }, intent.intent);
     }
 
     switch (intent.intent) {
@@ -928,7 +928,7 @@ export class ConversationOrchestrator {
         };
       }
       case 'WORKOUT_REPORT':
-        return this.workoutReport(userId, text, speaker, today, now, intent.intent);
+        return this.workoutReport(userId, text, speaker, { now, today }, intent.intent);
       case 'LINK_REQUEST':
         return {
           status: 'INFORMED',
@@ -1148,19 +1148,19 @@ export class ConversationOrchestrator {
     userId: string,
     text: string,
     speaker: Speaker,
-    today: string,
-    now: Date,
+    clock: StudentClock,
     intentLabel: string,
   ): Promise<HandleResult> {
+    const { today } = clock;
     const recent = await this.recentExecutions(userId, today);
     const open = recent.find((execution) => execution.status === 'IN_PROGRESS');
     if (open) {
-      const minutes = minutesOf(text);
-      if (minutes !== null) return this.closeOpenWorkout(userId, open, minutes, now);
-      if (saysWorkoutNotDone(text)) return this.abandonOpenWorkout(userId, open, now);
+      const closed = await this.settleOpenWorkout(userId, open, text, clock);
+      if (closed) return closed;
+      const { id, title, performedOn } = open;
       await this.redis.set(
         this.openWorkoutKey(userId),
-        JSON.stringify({ id: open.id, title: open.title }),
+        JSON.stringify({ id, title, performedOn } satisfies msg.OpenWorkout),
         'EX',
         OPEN_WORKOUT_TTL_SECONDS,
       );
@@ -1168,12 +1168,12 @@ export class ConversationOrchestrator {
         return this.answer(userId, text, 'TRAINING', speaker, intentLabel, {
           situation: {
             kind: 'OPEN_WORKOUT',
-            facts: { title: open.title ?? 'treino de hoje' },
+            facts: { workout: msg.openWorkoutName(open, today) },
             mustInclude: [],
           },
         });
       }
-      return { status: 'ASKED', reply: msg.workoutOpenMessage(open.title), intent: intentLabel };
+      return { status: 'ASKED', reply: msg.workoutOpenMessage(open, today), intent: intentLabel };
     }
     const doneToday = recent.some(
       (execution) =>
@@ -1201,21 +1201,28 @@ export class ConversationOrchestrator {
   private async openWorkoutAnswer(
     userId: string,
     text: string,
-    now: Date,
+    clock: StudentClock,
   ): Promise<HandleResult | null> {
     const raw = await this.redis.get(this.openWorkoutKey(userId));
     if (!raw || !isShortAnswer(text)) return null;
-    const open = JSON.parse(raw) as { id: string; title: string | null };
+    return this.settleOpenWorkout(userId, JSON.parse(raw) as msg.OpenWorkout, text, clock);
+  }
+
+  private async settleOpenWorkout(
+    userId: string,
+    open: msg.OpenWorkout,
+    text: string,
+    clock: StudentClock,
+  ): Promise<HandleResult | null> {
     const minutes = minutesOf(text);
-    if (minutes !== null) return this.closeOpenWorkout(userId, open, minutes, now);
-    if (saysWorkoutNotDone(text)) return this.abandonOpenWorkout(userId, open, now);
-    return null;
+    if (minutes !== null) return this.closeOpenWorkout(userId, open, minutes, clock);
+    return saysWorkoutNotDone(text) ? this.abandonOpenWorkout(userId, open, clock) : null;
   }
 
   private async abandonOpenWorkout(
     userId: string,
-    open: { id: string; title: string | null },
-    now: Date,
+    open: msg.OpenWorkout,
+    { now, today }: StudentClock,
   ): Promise<HandleResult> {
     await this.redis.del(this.openWorkoutKey(userId));
     try {
@@ -1233,7 +1240,7 @@ export class ConversationOrchestrator {
     }
     return {
       status: 'EXECUTED',
-      reply: msg.workoutAbandonedMessage(open.title),
+      reply: msg.workoutAbandonedMessage(open, today),
       intent: 'WORKOUT_REPORT',
     };
   }
@@ -1248,9 +1255,9 @@ export class ConversationOrchestrator {
 
   private async closeOpenWorkout(
     userId: string,
-    open: { id: string; title: string | null },
+    open: msg.OpenWorkout,
     minutes: number,
-    now: Date,
+    { now, today }: StudentClock,
   ): Promise<HandleResult> {
     await this.redis.del(this.openWorkoutKey(userId));
     try {
@@ -1276,7 +1283,7 @@ export class ConversationOrchestrator {
     }
     return {
       status: 'EXECUTED',
-      reply: msg.workoutClosedMessage(open.title, minutes),
+      reply: msg.workoutClosedMessage(open, today, minutes),
       intent: 'WORKOUT_REPORT',
     };
   }

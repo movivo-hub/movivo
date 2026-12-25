@@ -373,7 +373,9 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
     render(<TrainingDayView />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Finalizar treino' }));
-    await userEvent.type(await screen.findByLabelText('Tempo total'), '00:28:10');
+    await userEvent.type(await screen.findByLabelText('Tempo total'), '2810');
+    expect(screen.getByLabelText('Tempo total')).toHaveValue('28:10');
+    expect(screen.getByText('Lido como 28min10s.')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Distância (km)'), '5');
     expect(screen.getByText(/Pela distância e o tempo: 5:38 \/km/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('FC média (bpm)'), '150');
@@ -398,6 +400,26 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
     });
   });
 
+  it('corrida: só os minutos e o ritmo, no teclado sem dois pontos, bastam', async () => {
+    api.getTrainingDay.mockResolvedValue(dayWith(RUNNING, running()));
+    api.saveMetrics.mockResolvedValue(running({ metricsConfirmed: true }));
+    api.finishExecution.mockResolvedValue(execution({ status: 'COMPLETED' }));
+    render(<TrainingDayView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Finalizar treino' }));
+    await userEvent.type(await screen.findByLabelText('Tempo total'), '45');
+    await userEvent.type(screen.getByLabelText('Ritmo médio (min/km)'), '530');
+    expect(screen.getByLabelText('Ritmo médio (min/km)')).toHaveValue('5:30');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar e finalizar' }));
+
+    await waitFor(() => expect(api.finishExecution).toHaveBeenCalled());
+    expect(api.saveMetrics).toHaveBeenCalledWith(EXECUTION_ID, {
+      confirmed: true,
+      metrics: { movingSeconds: 2_700, avgPaceSecondsPerKm: 330 },
+    });
+    expect(api.finishExecution.mock.calls[0]?.[1]).toMatchObject({ durationMinutes: 45 });
+  });
+
   it('corrida: os números lidos do relógio chegam preenchidos para conferir', async () => {
     api.getTrainingDay.mockResolvedValue(
       dayWith(
@@ -414,6 +436,20 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
     expect(await screen.findByLabelText('Tempo total')).toHaveValue('00:28:10');
     expect(screen.getByLabelText('Distância (km)')).toHaveValue('5');
     expect(screen.getByLabelText('FC média (bpm)')).toHaveValue('152');
+  });
+
+  it.each([
+    ['Tempo total', '4575', /Confira o tempo total/],
+    ['Ritmo médio (min/km)', '45', /Confira o ritmo médio/],
+    ['Distância (km)', '900', /distância em km/],
+  ])('"%s" impossível avisa o que conferir', async (field, text, warning) => {
+    api.getTrainingDay.mockResolvedValue(dayWith(RUNNING, running()));
+    render(<TrainingDayView />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Finalizar treino' }));
+    await userEvent.type(await screen.findByLabelText(field), text);
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar e finalizar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(warning);
+    expect(api.finishExecution).not.toHaveBeenCalled();
   });
 
   it('número inválido aparece como aviso e nada é enviado', async () => {

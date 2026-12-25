@@ -5,6 +5,7 @@ import {
   endurancePerformance,
   isMeasured,
   lowReadiness,
+  performanceView,
   sessionKeyOf,
   strengthPerformance,
   type StrengthPerformance,
@@ -60,6 +61,9 @@ describe('snapshot de sessão', () => {
       durationMinutes: 29,
     });
     expect(perf).toMatchObject({ distanceKm: 5.2, paceSecPerKm: 330, avgHeartRate: 150 });
+    expect(performanceView(perf)).toMatchObject({ kind: 'ENDURANCE', pace: '5:30/km' });
+    expect(performanceView(perf)).not.toHaveProperty('paceSecPerKm');
+    expect(performanceView({ ...perf, paceSecPerKm: null })).toMatchObject({ pace: null });
   });
 
   it('disposição baixa: sono, energia ou corpo ruins, ou estresse alto', () => {

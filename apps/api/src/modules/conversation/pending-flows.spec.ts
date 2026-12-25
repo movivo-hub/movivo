@@ -18,7 +18,7 @@ describe('pendências da conversa', () => {
       {
         [PENDING_FLOW.swap]: { fromName: 'Supino reto', toName: 'Flexão' },
         [PENDING_FLOW.availability]: { availableWeekdays: ['MON', 'WED'] },
-        [PENDING_FLOW.openWorkout]: { title: 'Treino A' },
+        [PENDING_FLOW.openWorkout]: { title: 'Treino A', performedOn: '2026-12-22' },
         [PENDING_FLOW.scheduleClarify]: { intent: 'SESSION_MOVE' },
       },
       true,
@@ -26,12 +26,13 @@ describe('pendências da conversa', () => {
     expect(pending).toHaveLength(5);
     expect(pending[0]).toContain('Supino reto por Flexão');
     expect(pending[1]).toContain('segunda e quarta');
-    expect(pending[2]).toContain('Treino A');
+    expect(pending[2]).toContain('do dia 2026-12-22 começado e não encerrado: Treino A');
   });
 
   it('treino aberto sem título e nada mais em aberto', async () => {
-    expect(await setup({ [PENDING_FLOW.openWorkout]: { title: null } }).describe('u1')).toEqual([
-      expect.stringContaining('treino de hoje'),
+    const untitled = { title: null, performedOn: '2026-12-22' };
+    expect(await setup({ [PENDING_FLOW.openWorkout]: untitled }).describe('u1')).toEqual([
+      'Treino do dia 2026-12-22 começado e não encerrado. Perguntamos quanto durou.',
     ]);
     expect(await setup({}).describe('u1')).toEqual([]);
   });

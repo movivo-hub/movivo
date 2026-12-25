@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, exists, gte, inArray, lt, or, type SQL } from 'drizzle-orm';
 
+import type { EnduranceMetrics } from '@movivo/shared';
+
 import {
   executionMetrics,
   executionSets,
@@ -20,13 +22,16 @@ import { todayIn } from '../planning/plan-generation.service';
 import { adjustedSession } from './session-adjustment';
 import { readWorkEvidence } from './work-evidence';
 import {
+  CHAT_SOURCES,
+  chatSource,
   displacedBy,
   FINISHED,
-  TOLD_IN_CHAT,
   forgottenStatus,
+  isAnotherWorkout,
   isOpen,
   pickPlanned,
   trainedLoad,
+  trainedMetrics,
   type LoggedWorkout,
   type WorkoutReport,
 } from './workout-log';
@@ -36,6 +41,7 @@ const SAID_CHARS = 1_000;
 type ExecutionRow = typeof sessionExecutions.$inferSelect;
 type PlannedRow = Awaited<ReturnType<typeof sessionsWhere>>[number];
 type FinalStatus = 'COMPLETED' | 'PARTIAL';
+type TrainedRow = ExecutionRow & { metrics: EnduranceMetrics | null };
 
 export interface StudentClock {
   now: Date;
@@ -68,7 +74,7 @@ const sessionsOn = (tx: TenantTransaction, userId: string, day: string) =>
   sessionsWhere(tx, userId, eq(scheduledSessions.scheduledOn, day));
 
 const loggedOf = (
-  row: ExecutionRow,
+  row: TrainedRow,
   title: string | null,
   rest: Partial<LoggedWorkout> = {},
 ): LoggedWorkout => ({
@@ -77,6 +83,7 @@ const loggedOf = (
   partial: row.status === 'PARTIAL',
   minutes: row.durationMinutes,
   rpe: row.rpe,
+  metrics: row.metrics,
   known: false,
   moved: null,
   stillPlanned: null,
@@ -124,7 +131,7 @@ export class WorkoutLogService {
           and(
             eq(sessionExecutions.id, executionId),
             eq(sessionExecutions.userId, userId),
-            eq(sessionExecutions.source, TOLD_IN_CHAT),
+            inArray(sessionExecutions.source, [...CHAT_SOURCES]),
           ),
         )
         .returning({ scheduledSessionId: sessionExecutions.scheduledSessionId });
@@ -148,9 +155,8 @@ export class WorkoutLogService {
     const session = pickPlanned(await sessionsOn(tx, userId, plannedOn), report.modality);
     if (!session) return null;
     if (session.execution && !isOpen(session)) {
-      return loggedOf(await this.complete(tx, session.execution, session, report), session.title, {
-        known: true,
-      });
+      const known = await this.complete(tx, session.execution, session, report);
+      return known && loggedOf(known, session.title, { known: true });
     }
     const saved = await this.save(tx, userId, session.execution, session, report, clock);
     const moved = await this.settleAgenda(tx, userId, session, saved, clock.today);
@@ -163,7 +169,7 @@ export class WorkoutLogService {
     report: WorkoutReport,
     clock: StudentClock,
   ): Promise<LoggedWorkout> {
-    const [known] = await tx
+    const sameDay = await tx
       .select()
       .from(sessionExecutions)
       .where(
@@ -173,10 +179,10 @@ export class WorkoutLogService {
           eq(sessionExecutions.modality, report.modality),
           inArray(sessionExecutions.status, [...FINISHED]),
         ),
-      )
-      .limit(1);
-    if (known) {
-      return loggedOf(await this.complete(tx, known, null, report), null, { known: true });
+      );
+    for (const execution of sameDay) {
+      const known = await this.complete(tx, execution, null, report);
+      if (known) return loggedOf(known, null, { known: true });
     }
     const saved = await this.save(tx, userId, null, null, report, clock);
     const waiting = (await sessionsOn(tx, userId, report.performedOn)).find(
@@ -190,15 +196,21 @@ export class WorkoutLogService {
     before: ExecutionRow,
     session: PlannedRow | null,
     report: WorkoutReport,
-  ): Promise<ExecutionRow> {
-    if (report.rpe === null && report.minutes === null) return before;
+  ): Promise<TrainedRow | null> {
+    const { metrics: saved } = await readWorkEvidence(tx, before.id);
+    if (isAnotherWorkout(saved, report)) return null;
+    if (report.rpe === null && report.minutes === null && !report.metrics) {
+      return { ...before, metrics: saved };
+    }
+    const metrics = trainedMetrics(saved, report);
+    if (metrics !== saved) await this.saveMetrics(tx, before, metrics);
     const rpe = report.rpe ?? before.rpe;
     const minutes = report.minutes ?? before.durationMinutes;
     const planned = session && adjustedSession(session, session.adjustment);
     const load = trainedLoad({ rpe, minutes }, planned, before.status === 'PARTIAL');
     const changes = { rpe, durationMinutes: minutes, load: load ?? before.load };
     await tx.update(sessionExecutions).set(changes).where(eq(sessionExecutions.id, before.id));
-    return { ...before, ...changes };
+    return { ...before, ...changes, metrics };
   }
 
   private async save(
@@ -208,7 +220,7 @@ export class WorkoutLogService {
     session: PlannedRow | null,
     report: WorkoutReport,
     { now, today }: StudentClock,
-  ): Promise<ExecutionRow> {
+  ): Promise<TrainedRow> {
     const evidence = opened && (await readWorkEvidence(tx, opened.id));
     const effort = {
       rpe: report.rpe ?? opened?.rpe ?? null,
@@ -221,7 +233,7 @@ export class WorkoutLogService {
       rpe: effort.rpe,
       durationMinutes: effort.minutes,
       load: trainedLoad(effort, planned, report.partial),
-      feedback: report.said.slice(0, SAID_CHARS),
+      feedback: report.said.slice(0, SAID_CHARS) || null,
       finishedAt: now,
     };
     if (opened) {
@@ -237,15 +249,34 @@ export class WorkoutLogService {
             scheduledSessionId: session?.id ?? null,
             planSessionId: session?.planSessionId ?? null,
             modality: report.modality,
-            source: TOLD_IN_CHAT,
+            source: chatSource(report),
             startedAt: now,
             loggedLate: report.performedOn < today,
           })
           .returning();
     if (!row) throw new Error('falha ao registrar o treino contado na conversa');
-    const measured = Boolean(evidence && (evidence.setsDone > 0 || evidence.hasMetrics));
+    const metrics = trainedMetrics(evidence?.metrics ?? null, report);
+    await this.saveMetrics(tx, row, metrics);
+    const measured = Boolean(
+      report.printed || evidence?.metrics || (evidence && evidence.setsDone > 0),
+    );
     await this.announce(tx, row, !measured);
-    return row;
+    return { ...row, metrics };
+  }
+
+  private async saveMetrics(
+    tx: TenantTransaction,
+    { id: executionId, userId }: Pick<ExecutionRow, 'id' | 'userId'>,
+    metrics: EnduranceMetrics | null,
+  ): Promise<void> {
+    if (!metrics) return;
+    await tx
+      .insert(executionMetrics)
+      .values({ userId, executionId, metrics, confirmed: true })
+      .onConflictDoUpdate({
+        target: executionMetrics.executionId,
+        set: { metrics, confirmed: true },
+      });
   }
 
   private async settleAgenda(

@@ -20,14 +20,10 @@ import {
   users,
 } from '../../core/database/schema';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
+import { daysBetween } from '../../core/time/student-clock';
 import { runningRules } from '../planning/calc/params';
 import { sweatRateOf } from './fueling-adapt';
-import {
-  daysBetween,
-  type AthleteLevel,
-  type FeasibilityInput,
-  type FeasibilityRun,
-} from './feasibility';
+import type { AthleteLevel, FeasibilityInput, FeasibilityRun } from './feasibility';
 
 const RUN_HISTORY_DAYS = 84;
 const PAIN_RECORD_DAYS = 60;

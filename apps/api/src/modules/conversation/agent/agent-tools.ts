@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { mealSlotSchema, weekdaySchema } from '@movivo/shared';
+import { mealSlotSchema, weekdaySchema, type EnduranceMetrics } from '@movivo/shared';
 
 import {
   defineAgentTool,
@@ -136,6 +136,13 @@ function saidMinutes(excerpt: string, minutes: number | undefined): number | nul
   return minutesOf(excerpt) === minutes || numbersIn(excerpt).includes(minutes) ? minutes : null;
 }
 
+function saidDistance(excerpt: string, km: number | undefined): EnduranceMetrics | null {
+  if (km === undefined) return null;
+  const distanceMeters = Math.round(km * 1_000);
+  const said = numbersIn(excerpt);
+  return said.includes(km) || said.includes(distanceMeters) ? { distanceMeters } : null;
+}
+
 function countsIn(excerpt: string): number[] {
   const text = fold(excerpt);
   return COUNT_WORDS.flatMap(([word, count]) => (word.test(text) ? [count] : []));
@@ -226,12 +233,12 @@ const weight = (ports: AgentToolPorts) =>
 const workout = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'registrar_treino',
-    description: `Registra um treino que o aluno conta que fez, de hoje ou dos últimos ${WORKOUT_DAYS_BACK} dias: o que ele conta vale como treino feito, sem precisar de link. Serve também para completar a duração ou o esforço de um treino que ele já contou. Um treino por chamada.
+    description: `Registra um treino que o aluno conta que fez, de hoje ou dos últimos ${WORKOUT_DAYS_BACK} dias: o que ele conta vale como treino feito, sem precisar de link. Serve também para completar ou corrigir a duração, a distância ou o esforço de um treino que ele já contou. Um treino por chamada.
 - "dia": a data em que ele treinou, em AAAA-MM-DD. Sem dia na mensagem, é hoje.
 - "treino": DO_PLANO quando fez o treino que estava marcado, mesmo com alguma troca; POR_CONTA quando fez outro treino, ou treinou num dia sem treino marcado.
 - "marcado_para": só para DO_PLANO feito em outro dia: a data em que aquele treino está na agenda da ficha.
 - "parcial": true quando ele fez só uma parte.
-- "minutos" e "esforco" (0 a 10): só com os números que ele disser.`,
+- "minutos", "distancia_km" e "esforco" (0 a 10): só com os números que ele disser.`,
     input: z
       .object({
         trecho,
@@ -246,6 +253,7 @@ const workout = (ports: AgentToolPorts) =>
         ),
         parcial: z.boolean().optional(),
         minutos: z.number().int().min(5).max(600).optional(),
+        distancia_km: z.number().min(0.1).max(300).optional(),
         esforco: z.number().int().min(0).max(10).optional(),
       })
       .strict(),
@@ -266,6 +274,7 @@ const workout = (ports: AgentToolPorts) =>
         partial: parcial === true,
         minutes: saidMinutes(said, input.minutos),
         rpe: saidEffort(said, input.esforco),
+        metrics: saidDistance(said, input.distancia_km),
         said,
       });
       return logged
