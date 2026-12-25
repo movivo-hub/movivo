@@ -184,7 +184,7 @@ const correction = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'corrigir_registro',
     description:
-      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser). "alvo" CADASTRO: série, esforço ou duração de treino, treino contado aqui e anotado por engano, check-in, peso antigo, gostos e aversões, restrição alimentar, altura e rotina de cozinha.',
+      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser). "alvo" CADASTRO: série, esforço ou duração de treino, treino contado aqui e anotado por engano, check-in, peso antigo, gostos, aversões e o que ele costuma comer ou beber, restrição alimentar, altura e rotina de cozinha. Se ele está respondendo a uma pergunta sua sobre isso, o "trecho" é a resposta dele.',
     input: z
       .object({
         trecho,
@@ -398,7 +398,7 @@ const flow = (ports: AgentToolPorts) =>
 - RECEITA: quer a receita de um prato ou com o que tem em casa; "prato", "refeicao" e "disponivel" quando ele disser.
 - PROVA: quer se preparar para uma prova, mudar ou desistir dela, ou contou o resultado.
 - ABASTECIMENTO_DE_PROVA: contou como foi o teste de gel, cafeína ou hidratação no treino.
-- LINK: pediu o link do treino, do plano, do dia ou do check-in, mesmo em dia sem treino.
+- LINK: pediu o link do treino, do plano, do dia ou do check-in, mesmo em dia sem treino. "Me manda o treino de pernas" pede o conteúdo daquele treino, não o link: conte você.
 - REVISAO_HUMANA: pediu para falar com uma pessoa da equipe.`,
     input: z
       .object({
@@ -484,7 +484,7 @@ export function agentTools(ports: AgentToolPorts): AgentTool[] {
       ports,
       'mudar_rotina',
       'ROUTINE_CHANGE',
-      'Muda a rotina de treinos de vez: dias fixos, quantos dias, tempo por treino, período do dia ou modalidade.',
+      'Muda a rotina de treinos de vez: dias fixos, quantos dias, tempo por treino, período do dia ou modalidade. A hora em que ele vai fazer um treino ("amanhã vou à tarde, lá pelas 14h") não é rotina: só converse.',
     ),
     teamCase(ports),
     flow(ports),

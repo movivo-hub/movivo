@@ -9,6 +9,7 @@ import {
   estimateExpenditure,
   minIntakeForWeeklyLoss,
   weeklyLossPct,
+  weightOutlook,
 } from './energy';
 import { isHeavyLower, isIntense, loadedLowerGroups, srpe, weeklyLoad } from './load';
 import {
@@ -157,6 +158,61 @@ describe('energia', () => {
     const floor = minIntakeForWeeklyLoss(2_600, 80, 1);
     expect(floor).toBe(1_720);
     expect(weeklyLossPct(2_600, floor, 80)).toBeCloseTo(1);
+  });
+
+  describe('estimativa de peso em 12 semanas', () => {
+    const sessions = [{ weeklyFrequency: 4, estimatedRpe: 7, estimatedMinutes: 60 }];
+    const spent = estimateExpenditure(body, sessions, { estimationMethod: 'MIFFLIN_ST_JEOR' });
+    const eating = (balance: number) => ({
+      trainingDay: {
+        energyKcal: {
+          min: spent.trainingDayKcal + balance - 50,
+          max: spent.trainingDayKcal + balance + 50,
+        },
+      },
+      restDay: {
+        energyKcal: {
+          min: spent.restDayKcal + balance - 50,
+          max: spent.restDayKcal + balance + 50,
+        },
+      },
+    });
+
+    it('déficit vira perda em faixa: da metade ao total do que a conta dá', () => {
+      expect(weightOutlook(body, sessions, eating(-500))).toEqual({
+        weeks: 12,
+        direction: 'LOSS',
+        kg: { min: 2, max: 5 },
+      });
+    });
+
+    it('superávit vira ganho', () => {
+      expect(weightOutlook(body, sessions, eating(300))).toEqual({
+        weeks: 12,
+        direction: 'GAIN',
+        kg: { min: 1, max: 3 },
+      });
+    });
+
+    it('comer perto do gasto mantém o peso', () => {
+      expect(weightOutlook(body, sessions, eating(-50))).toEqual({
+        weeks: 12,
+        direction: 'STEADY',
+        kg: null,
+      });
+    });
+
+    it('mais sessões do que dias não passam de sete dias de treino', () => {
+      const twiceADay = [{ weeklyFrequency: 14, estimatedRpe: 5, estimatedMinutes: 30 }];
+      const { trainingDayKcal } = estimateExpenditure(body, twiceADay, {
+        estimationMethod: 'MIFFLIN_ST_JEOR',
+      });
+      const plan = {
+        trainingDay: { energyKcal: { min: trainingDayKcal - 500, max: trainingDayKcal - 500 } },
+        restDay: { energyKcal: { min: 0, max: 0 } },
+      };
+      expect(weightOutlook(body, twiceADay, plan).kg).toEqual({ min: 2, max: 5 });
+    });
   });
 });
 

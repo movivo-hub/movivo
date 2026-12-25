@@ -328,6 +328,18 @@ export function askMealMessage(labels: readonly string[]): string {
 export const MEAL_SUGGESTION_FAILED_MESSAGE =
   'Não consegui fechar as quantidades dessa refeição agora. Me diga o alimento que você quer usar e mais ou menos quanto (ex.: "uma concha de lentilha") que eu calculo com você.';
 
+interface MealOption {
+  items: readonly { name: string; grams: number }[];
+}
+
+export function mealFromPlanMessage(meal: string, options: readonly MealOption[]): string {
+  if (options.length === 0) return MEAL_SUGGESTION_FAILED_MESSAGE;
+  const lines = options.map(
+    ({ items }) => `- ${items.map(({ name, grams }) => `${grams} g de ${name}`).join(', ')}`,
+  );
+  return `Não consegui montar uma combinação nova agora, mas estas do seu plano já servem para ${meal.toLowerCase()}:\n${lines.join('\n')}\nSe faltar algum desses alimentos, me conta o que você tem aí que eu ajusto com você.`;
+}
+
 export const MEAL_SUGGESTION_UNCOUNTED_NOTE =
   'Essas quantidades são uma referência: não consegui fechar as calorias exatas dessa combinação agora. Se comer, me conta que eu registro certinho.';
 

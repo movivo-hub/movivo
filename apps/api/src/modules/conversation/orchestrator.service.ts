@@ -130,7 +130,7 @@ import { questionTopicOf, type QuestionTopic } from './question-domains';
 import { modelPolicyFor, withPolicy, type Difficulty } from './model-policy';
 import { PENDING_FLOW } from './pending-flows';
 import { withReplyTo } from './reply-context';
-import { isSlotOnlyChange, slotLabel } from './routine-change';
+import { alreadyInSlot, isSlotOnlyChange, slotLabel } from './routine-change';
 import {
   dayLabel,
   nearestFreeDay,
@@ -1912,6 +1912,9 @@ export class ConversationOrchestrator {
       if (!constraint) return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
       const action = { type: 'RECORD_CONSTRAINT' as const, constraint };
       if (routine.slot && isSlotOnlyChange(routine, view.availability)) {
+        if (alreadyInSlot(routine.slot, view.availability)) {
+          return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
+        }
         const slot = slotLabel(routine.slot);
         const kept = await this.executor.decideAndRun(
           userId,

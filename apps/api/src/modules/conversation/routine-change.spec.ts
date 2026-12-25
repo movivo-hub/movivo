@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isSlotOnlyChange, slotLabel } from './routine-change';
+import { alreadyInSlot, isSlotOnlyChange, slotLabel } from './routine-change';
 
 const current = {
   windows: [
@@ -49,6 +49,13 @@ describe('mudança de rotina só de período', () => {
   it('sem período novo ou sem rotina registrada não é troca de período', () => {
     expect(isSlotOnlyChange({ ...routine, slot: null }, current)).toBe(false);
     expect(isSlotOnlyChange(routine, null)).toBe(false);
+  });
+
+  it('reconhece o período que ele já tem em todos os dias', () => {
+    expect(alreadyInSlot('MORNING', current)).toBe(true);
+    expect(alreadyInSlot('EVENING', current)).toBe(false);
+    expect(alreadyInSlot('MORNING', { ...current, windows: [] })).toBe(false);
+    expect(alreadyInSlot('MORNING', null)).toBe(false);
   });
 
   it('o período vira texto para o aluno', () => {

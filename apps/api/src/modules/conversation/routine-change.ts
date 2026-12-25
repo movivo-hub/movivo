@@ -20,6 +20,11 @@ export function slotLabel(slot: DaySlot): string {
   return SLOT_LABEL[slot];
 }
 
+export function alreadyInSlot(slot: DaySlot, current: CurrentAvailability | null): boolean {
+  const windows = current?.windows ?? [];
+  return windows.length > 0 && windows.every((window) => window.slot === slot);
+}
+
 export function isSlotOnlyChange(routine: Routine, current: CurrentAvailability | null): boolean {
   if (!routine.slot || !current) return false;
   if (routine.addModality || routine.removeModalities.length > 0) return false;

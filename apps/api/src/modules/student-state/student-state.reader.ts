@@ -47,6 +47,7 @@ import {
   type TenantTransaction,
 } from '../../core/database/tenant-database.service';
 import { ageOn, shiftDate, studentNow } from '../../core/time/student-clock';
+import { weightOutlook } from '../planning/calc/energy';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
 import { trainingDatesOf } from '../training/training-day';
 import { readConversationWindow } from './conversation-window';
@@ -510,7 +511,36 @@ export class StudentStateReader {
           })
         : null,
       raceFueling: plan ? await this.raceFueling(tx, userId, plan.structure, today, raceDay) : null,
+      outlook: plan ? await this.outlook(tx, userId, plan.structure, today) : null,
     };
+  }
+
+  private async outlook(
+    tx: TenantTransaction,
+    userId: string,
+    plan: { trainingDay: DailyTargets; restDay: DailyTargets },
+    today: string,
+  ) {
+    const { biologicalSex: sex, ageYears, heightCm } = await this.identity(tx, userId, today);
+    const weightKg = (await this.body(tx, userId))['WEIGHT']?.latest;
+    if (!sex || !ageYears || !heightCm || !weightKg) return null;
+    const sessions = await tx
+      .select({
+        weeklyFrequency: planSessions.weeklyFrequency,
+        estimatedMinutes: planSessions.estimatedMinutes,
+        estimatedLoad: planSessions.estimatedLoad,
+      })
+      .from(planSessions)
+      .innerJoin(trainingPlans, eq(trainingPlans.id, planSessions.planId))
+      .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
+    return weightOutlook(
+      { sex, ageYears, heightCm, weightKg },
+      sessions.map(({ estimatedLoad, ...session }) => ({
+        ...session,
+        estimatedRpe: estimatedLoad / Math.max(1, session.estimatedMinutes),
+      })),
+      plan,
+    );
   }
 
   private async raceFueling(

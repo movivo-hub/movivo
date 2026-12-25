@@ -1,5 +1,6 @@
 import type { DailyTargets, FreeMeals } from '@movivo/shared';
 
+import type { WeightOutlook } from '../../planning/calc/energy';
 import { nutritionToday, type TodayFoodLog } from '../nutrition-today';
 import { REALISTIC_LOCAL_TODAY } from './realistic-conversation';
 
@@ -232,4 +233,5 @@ export const REALISTIC_NUTRITION = {
     logs: TODAY_LOGS,
   }),
   raceFueling: RACE_FUELING,
+  outlook: { weeks: 12, direction: 'LOSS', kg: { min: 1, max: 3 } } satisfies WeightOutlook,
 };

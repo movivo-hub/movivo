@@ -113,7 +113,7 @@ export class MealCoachService {
     const task = mealAdaptTaskFor((await this.flags.current()).conversationQuality);
     let fallback: MealCoachReply = {
       status: 'INFORMED',
-      reply: msg.MEAL_SUGGESTION_FAILED_MESSAGE,
+      reply: msg.mealFromPlanMessage(input.meal.label, input.meal.options),
     };
     for (let attempt = 0; attempt < ADAPT_ATTEMPTS; attempt += 1) {
       let output: MealAdaptOutput;

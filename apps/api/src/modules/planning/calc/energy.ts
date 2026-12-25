@@ -4,6 +4,9 @@ import type { NutritionRules, ProteinGoalKey, Range } from './params';
 
 const NON_TRAINING_ACTIVITY = 1.3;
 const KCAL_PER_KG = 7_700;
+const OUTLOOK_WEEKS = 12;
+const REAL_LIFE_SHARE = 0.5;
+const STEADY_KG = 1;
 
 export interface BodyInputs {
   sex: 'MALE' | 'FEMALE';
@@ -29,7 +32,12 @@ export function metOfRpe(rpe: number): number {
   return 3 + 0.8 * rpe;
 }
 
-export function averageSessionKcal(sessions: readonly PlanSession[], weightKg: number): number {
+export type SessionEffort = Pick<
+  PlanSession,
+  'weeklyFrequency' | 'estimatedRpe' | 'estimatedMinutes'
+>;
+
+export function averageSessionKcal(sessions: readonly SessionEffort[], weightKg: number): number {
   const total = sessions.reduce((sum, s) => sum + s.weeklyFrequency, 0);
   if (total === 0) return 0;
   const kcal = sessions.reduce(
@@ -48,8 +56,8 @@ export interface EnergyEstimate {
 
 export function estimateExpenditure(
   body: BodyInputs,
-  sessions: readonly PlanSession[],
-  rules: NutritionRules,
+  sessions: readonly SessionEffort[],
+  rules: Pick<NutritionRules, 'estimationMethod'>,
 ): EnergyEstimate {
   const bmr = basalMetabolicRate(body, rules.estimationMethod);
   const restDayKcal = Math.round(bmr * NON_TRAINING_ACTIVITY);
@@ -151,6 +159,37 @@ export function minIntakeForWeeklyLoss(
   maxWeeklyLossPct: number,
 ): number {
   return expenditureKcal - ((maxWeeklyLossPct / 100) * weightKg * KCAL_PER_KG) / 7;
+}
+
+export interface WeightOutlook {
+  weeks: number;
+  direction: 'LOSS' | 'GAIN' | 'STEADY';
+  kg: Range | null;
+}
+
+const middleOf = ({ min, max }: Range) => (min + max) / 2;
+
+export function weightOutlook(
+  body: BodyInputs,
+  sessions: readonly SessionEffort[],
+  plan: Record<'trainingDay' | 'restDay', Pick<DailyTargets, 'energyKcal'>>,
+): WeightOutlook {
+  const spent = estimateExpenditure(body, sessions, { estimationMethod: 'MIFFLIN_ST_JEOR' });
+  const trainingDays = Math.min(
+    7,
+    sessions.reduce((sum, session) => sum + session.weeklyFrequency, 0),
+  );
+  const weeklyKcal =
+    trainingDays * (middleOf(plan.trainingDay.energyKcal) - spent.trainingDayKcal) +
+    (7 - trainingDays) * (middleOf(plan.restDay.energyKcal) - spent.restDayKcal);
+  const kg = (weeklyKcal * OUTLOOK_WEEKS) / KCAL_PER_KG;
+  const full = Math.round(Math.abs(kg));
+  if (full <= STEADY_KG) return { weeks: OUTLOOK_WEEKS, direction: 'STEADY', kg: null };
+  return {
+    weeks: OUTLOOK_WEEKS,
+    direction: kg < 0 ? 'LOSS' : 'GAIN',
+    kg: { min: Math.max(1, Math.floor(full * REAL_LIFE_SHARE)), max: full },
+  };
 }
 
 export function macroKcal(targets: Pick<DailyTargets, 'proteinG' | 'carbsG' | 'fatG'>): number {

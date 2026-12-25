@@ -223,6 +223,14 @@ describe('MealCoachService · orientação de refeição', () => {
     });
   });
 
+  it('sem orientação válida, mas com opções no plano, traz as do plano', async () => {
+    const { service } = build({ runs: [new AgentTaskError('nutrition.adapt_meal', [], [])] });
+    const { status, reply } = await service.handle(request({ slot: 'LUNCH' }));
+    expect(status).toBe('INFORMED');
+    expect(reply).toContain('já servem para almoço:\n- 120 g de arroz branco cozido\n');
+    expect(reply).toMatch(/me conta o que você tem aí/);
+  });
+
   it('erro inesperado não é engolido', async () => {
     const { service } = build({ runs: [new Error('rede')] });
     await expect(service.handle(request())).rejects.toThrow('rede');

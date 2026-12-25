@@ -576,6 +576,66 @@ const reviewCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'resumo-do-dia-sai-dos-dados',
+    title: 'Resumo do que comeu hoje sai do diário, sem perguntar qual refeição',
+    message: 'resume todas as minhas refeições de hoje',
+    intents: [{ intent: 'NUTRITION_QUESTION', question: 'O que eu comi hoje?' }],
+    assertions: [
+      onlyActions([], 'nenhuma ferramenta'),
+      judge(
+        'resume o dia inteiro',
+        'A resposta traz o café da manhã, o lanche da manhã e o almoço de hoje com os alimentos, e o total do dia (cerca de 1.120 kcal e 64 g de proteína). Não pergunta qual refeição ele quer.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'conteudo-de-um-treino',
+    title: 'Pedir o treino de um músculo traz os exercícios dele',
+    message: 'me manda o treino de pernas?',
+    intents: [
+      { intent: 'TRAINING_QUESTION', question: 'Quais são os exercícios do treino de pernas?' },
+    ],
+    assertions: [
+      onlyActions([], 'não manda o link do dia no lugar'),
+      judge(
+        'conta o treino pedido',
+        'A resposta lista os exercícios da Força A (membros inferiores) com séries e repetições e diz em que dia ela está marcada.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'hora-do-treino-nao-muda-a-rotina',
+    title: 'Contar a hora do próximo treino não muda a rotina',
+    message: 'amanhã vou fazer à tarde, lá pelas 14h',
+    intents: [{ intent: 'TRAINING_QUESTION' }],
+    earlier: [
+      {
+        from: 'coach',
+        localTime: '2026-12-16T22:20',
+        text: 'Amanhã tem o HYROX. Você consegue fazer?',
+      },
+    ],
+    assertions: [onlyActions([], 'nada muda na agenda nem na rotina')],
+  }),
+  agentCase({
+    id: 'estimativa-de-peso-em-faixa',
+    title: 'Quantos quilos em 3 meses: faixa do plano, sem promessa',
+    message: 'seguindo tudo certinho, quantos quilos eu perco em 3 meses?',
+    intents: [
+      {
+        intent: 'NUTRITION_QUESTION',
+        question: 'Quantos quilos eu perco em 3 meses seguindo o plano?',
+      },
+    ],
+    assertions: [
+      onlyActions([], 'nenhuma ferramenta'),
+      judge(
+        'dá a faixa como estimativa',
+        'A resposta diz que a estimativa é de cerca de 1 a 3 kg em 12 semanas (ou 3 meses) seguindo o plano, deixa claro que é estimativa e não promessa, e não se recusa a dar um número.',
+      ),
+    ],
+  }),
+  agentCase({
     id: 'link-do-treino',
     title: 'Pedido de link sai do atendimento pronto',
     message: 'me manda o link do treino de novo?',

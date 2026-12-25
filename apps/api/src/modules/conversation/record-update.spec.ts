@@ -52,8 +52,18 @@ const output = (
   rest: Partial<RecordUpdateOutput> = {},
 ): RecordUpdateOutput => ({ operations, clarification: null, unsupported: null, ...rest });
 
-const violationsOf = async (given: RecordUpdateInput, out: RecordUpdateOutput) =>
-  (await Promise.all(recordUpdateValidators.map((v) => v(given, out, {} as never)))).flat();
+const violationsOf = async (
+  given: RecordUpdateInput,
+  out: RecordUpdateOutput,
+  state: Record<string, unknown> = {},
+) =>
+  (
+    await Promise.all(recordUpdateValidators.map((v) => v(given, out, { state, methodology: {} })))
+  ).flat();
+
+const talk = (...turns: [from: 'student' | 'coach', agoMinutes: number, text: string][]) => ({
+  conversation: { turns: turns.map(([from, agoMinutes, text]) => ({ from, agoMinutes, text })) },
+});
 
 const setOp = (over: object = {}) =>
   ({
@@ -74,7 +84,27 @@ describe('conversation.plan_record_update · validadores', () => {
 
   it('recusa valor que não está na mensagem: o agente não deduz carga', async () => {
     const found = await violationsOf(input(message), output([setOp({ loadKg: 42.5 })]));
-    expect(found.some((v) => v.message.includes('não está escrito na mensagem'))).toBe(true);
+    expect(found.some((v) => v.message.includes('não está escrito no que o aluno'))).toBe(true);
+  });
+
+  it('a resposta à nossa pergunta usa o número que o aluno disse logo antes', async () => {
+    const correct = output([setOp()]);
+    const before = 'errei a carga do supino, foram 40 kg';
+    const given = input('na última');
+    expect(await violationsOf(given, correct, talk(['student', 3, before]))).toEqual([]);
+    expect(await violationsOf(given, correct, talk(['coach', 3, before]))).toHaveLength(1);
+    expect(await violationsOf(given, correct, talk(['student', 45, before]))).toHaveLength(1);
+  });
+
+  it('não repete a pergunta que o aluno acabou de responder', async () => {
+    const ask = output([], { clarification: 'Você quer que eu registre alguma preferência?' });
+    const asked = 'Entendi! Você quer que eu registre alguma preferência ?';
+    const given = input('preferência');
+    expect((await violationsOf(given, ask, talk(['coach', 1, asked]))).map((v) => v.path)).toEqual([
+      'clarification',
+    ]);
+    expect(await violationsOf(given, ask, talk(['student', 1, asked]))).toEqual([]);
+    expect(await violationsOf(given, ask)).toEqual([]);
   });
 
   it('lê decimal com vírgula ou ponto', () => {
