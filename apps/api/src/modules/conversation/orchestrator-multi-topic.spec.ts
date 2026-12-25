@@ -23,6 +23,7 @@ function fakeRedis() {
     }),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
     del: vi.fn(async (key: string) => store.delete(key)),
+    exists: vi.fn(async (...keys: string[]) => keys.filter((key) => store.has(key)).length),
   };
 }
 

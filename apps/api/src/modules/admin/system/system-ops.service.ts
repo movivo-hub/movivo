@@ -19,19 +19,13 @@ import type { AuthenticatedUser } from '../../auth/jwt.strategy';
 import { QueueManager } from '../../jobs/queue-manager.service';
 import { AuditService } from '../audit.service';
 import { ControlCenterService } from '../control-center.service';
+import { AI_VENDORS, VENDOR_CALLS_24H } from './vendor-calls';
 
 const TIMEZONE = 'America/Sao_Paulo' as const;
 const CHECK_TIMEOUT_MS = 4000;
 const FAILED_JOBS_PER_QUEUE = 10;
 const FAILED_JOBS_TOTAL = 40;
 const STARTED_AT = new Date();
-
-const AI_VENDORS = [
-  { vendor: 'DEEPSEEK', name: 'DeepSeek' },
-  { vendor: 'ANTHROPIC', name: 'Anthropic (Claude)' },
-  { vendor: 'OPENAI', name: 'OpenAI' },
-  { vendor: 'GROQ', name: 'Groq (transcrição)' },
-] as const;
 
 export function sanitizeReason(reason: string | null | undefined): string {
   if (!reason) return 'Sem motivo registrado.';
@@ -441,13 +435,13 @@ export class SystemOpsService {
     };
     const rows = (await this.db.runAsSystem((tx) =>
       tx.execute(sql`
+        with calls as (${VENDOR_CALLS_24H})
         select vendor,
                count(*)::int as calls,
-               count(*) filter (where status <> 'COMPLETED')::int as failed,
-               max(created_at) filter (where status = 'COMPLETED') as last_success,
-               max(created_at) filter (where status <> 'COMPLETED') as last_error
-        from model_runs
-        where created_at >= now() - interval '24 hours' and vendor is not null
+               count(error)::int as failed,
+               max(created_at) filter (where error is null) as last_success,
+               max(created_at) filter (where error is not null) as last_error
+        from calls
         group by vendor
       `),
     )) as unknown as Array<{
@@ -459,11 +453,18 @@ export class SystemOpsService {
     }>;
     const errors = (await this.db.runAsSystem((tx) =>
       tx.execute(sql`
-        select coalesce(vendor, 'TODAS_AS_ROTAS') as vendor, coalesce(model, '-') as model,
-               coalesce(error_code, 'DESCONHECIDO') as error_code,
+        with calls as (${VENDOR_CALLS_24H}),
+        failures as (
+          select vendor, model, error, created_at from calls where error is not null
+          union all
+          select 'TODAS_AS_ROTAS', '-', coalesce(error_code, 'DESCONHECIDO'), created_at
+          from model_runs
+          where created_at >= now() - interval '24 hours'
+            and status <> 'COMPLETED' and vendor is null
+        )
+        select vendor, model, error as error_code,
                count(*)::int as count, max(created_at) as last_at
-        from model_runs
-        where created_at >= now() - interval '24 hours' and status <> 'COMPLETED'
+        from failures
         group by 1, 2, 3
         order by 4 desc
         limit 20

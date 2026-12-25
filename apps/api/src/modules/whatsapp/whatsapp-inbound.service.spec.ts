@@ -282,6 +282,16 @@ describe('WhatsappInboundService.ingest', () => {
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it('queda no meio não queima a mensagem: a repetição da Evolution é aceita', async () => {
+    const created = makeService();
+    created.hasActiveForUser.mockRejectedValueOnce(new Error('banco fora'));
+    const repeated = { ...delivery(payload({ messageId: 'm-caiu' })), correlationId: 'c4' };
+    await expect(created.service.ingest(repeated)).rejects.toThrow('banco fora');
+    expect(created.enqueue).not.toHaveBeenCalled();
+    await created.service.ingest(repeated);
+    expect(created.enqueue).toHaveBeenCalledTimes(1);
+  });
+
   it('nonce da Evolution usa namespace estável', async () => {
     const created = makeService();
     await created.service.ingest({

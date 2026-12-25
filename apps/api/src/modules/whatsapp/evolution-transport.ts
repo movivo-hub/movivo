@@ -49,6 +49,7 @@ const HUMAN_DELAY_MIN_MS = 15_000;
 const HUMAN_DELAY_MAX_MS = 20_000;
 
 const TYPING_PING_MS = 3_000;
+const REQUEST_TIMEOUT_MS = 90_000;
 
 function toConnectionState(raw: string | undefined): EvolutionConnectionState {
   if (raw === 'open') return 'CONNECTED';
@@ -472,6 +473,7 @@ export class EvolutionHttpTransport implements EvolutionTransport, WhatsappTrans
     const res = await fetch(`${this.baseUrl}${path}`, {
       ...init,
       headers: { 'content-type': 'application/json', apikey: this.apiKey },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');

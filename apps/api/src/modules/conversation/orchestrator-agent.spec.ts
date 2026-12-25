@@ -89,6 +89,7 @@ function build(options: {
       set: vi.fn(async () => 'OK'),
       get: vi.fn(async () => null),
       del: vi.fn(async () => 1),
+      exists: vi.fn(async () => 0),
     },
     keys: { forUser: (...parts: string[]) => parts.join(':') },
     runner,

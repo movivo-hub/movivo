@@ -83,6 +83,7 @@ describe('SystemScriptsService.list', () => {
       'weekly-check-in-scan',
       'weekly-review-scan',
       'subscription-period-scan',
+      'system-watch',
       'outbox-relay-scan',
     ]);
     expect(byKind('ROUTINE')).toHaveLength(3);

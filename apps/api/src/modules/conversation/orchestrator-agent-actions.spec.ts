@@ -100,6 +100,7 @@ function build(options: {
     }),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
     del: vi.fn(async (key: string) => Number(store.delete(key))),
+    exists: vi.fn(async (...keys: string[]) => keys.filter((key) => store.has(key)).length),
   };
   const taskIds: string[] = [];
   const runner = {

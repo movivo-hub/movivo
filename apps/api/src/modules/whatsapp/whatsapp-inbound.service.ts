@@ -150,15 +150,31 @@ export class WhatsappInboundService {
     provider: InboundProvider,
     correlationId: string,
   ): Promise<void> {
-    const startedAt = Date.now();
-    const { messageId, from } = message;
-
-    const nonceKey = this.keys.global('wa-nonce', provider.toLowerCase(), this.hash(messageId));
+    const nonceKey = this.keys.global(
+      'wa-nonce',
+      provider.toLowerCase(),
+      this.hash(message.messageId),
+    );
     const fresh = await this.redis.set(nonceKey, '1', 'EX', NONCE_TTL_SECONDS, 'NX');
     if (fresh !== 'OK') {
       this.reject('replay', correlationId, provider);
       return;
     }
+    try {
+      await this.receive(message, provider, correlationId);
+    } catch (error) {
+      await this.redis.del(nonceKey);
+      throw error;
+    }
+  }
+
+  private async receive(
+    message: NormalizedInbound,
+    provider: InboundProvider,
+    correlationId: string,
+  ): Promise<void> {
+    const startedAt = Date.now();
+    const { messageId, from } = message;
 
     const userId = await this.resolveUser(from);
     if (!userId) {

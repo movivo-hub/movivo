@@ -25,6 +25,7 @@ export const QUEUE = {
   raceFueling: 'race-fueling',
   knowledgeProcessing: 'knowledge-processing',
   knowledgeResearch: 'knowledge-research',
+  systemWatch: 'system-watch',
   sanity: 'sanity',
   deadLetter: 'dead-letter',
 } as const;
@@ -41,14 +42,14 @@ export interface QueueSpec {
 
 export const QUEUE_REGISTRY: Readonly<Record<QueueName, QueueSpec>> = {
   [QUEUE.aiResponse]: {
-    attempts: 2,
-    backoffMs: [3_000, 9_000],
+    attempts: 5,
+    backoffMs: [3_000, 60_000, 300_000, 1_200_000],
     concurrency: 20,
     lockMs: 45_000,
     rateLimit: { max: 80, durationMs: 1_000 },
   },
   [QUEUE.whatsappOutbound]: {
-    attempts: 5,
+    attempts: 60,
     backoffMs: [3_000, 9_000, 27_000, 81_000, 243_000],
     concurrency: 10,
     lockMs: 30_000,
@@ -117,6 +118,7 @@ export const QUEUE_REGISTRY: Readonly<Record<QueueName, QueueSpec>> = {
     backoffMs: [5_000, 15_000, 45_000],
     concurrency: 5,
   },
+  [QUEUE.systemWatch]: { attempts: 2, backoffMs: [60_000], concurrency: 1 },
   [QUEUE.sanity]: { attempts: 3, backoffMs: [50, 100, 200], concurrency: 2 },
   [QUEUE.medicalExam]: { attempts: 2, backoffMs: [30_000], concurrency: 2, lockMs: 300_000 },
   [QUEUE.wearableSync]: { attempts: 3, backoffMs: [10_000, 60_000, 300_000], concurrency: 3 },

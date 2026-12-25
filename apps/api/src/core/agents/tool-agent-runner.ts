@@ -15,6 +15,7 @@ import { isBlocking, type AgentTask, type Violation } from './agent-task';
 import type { AgentTool, ToolContext } from './agent-tool';
 import { turnsSlices } from './conversation-turns';
 import { promptContextOf } from './prompt-context';
+import { readTaskInput } from './task-input';
 import { readTaskOutput } from './task-output';
 import { ToolGate } from './tool-gate';
 import { RedisToolLedger } from './tool-ledger';
@@ -99,7 +100,7 @@ export class ToolAgentRunner {
 
   async run<I, O>(request: ToolAgentRequest<I, O>): Promise<ToolAgentResult<O>> {
     const { task, turn } = request;
-    const input = task.input.parse(request.input);
+    const input = readTaskInput(task, request.input, this.logger);
     const prompt = await promptContextOf(
       { ...request, slices: turnsSlices(task.state) },
       this.profiles,

@@ -196,6 +196,8 @@ import {
 } from './route-task';
 
 const PROCESSED_TTL_SECONDS = 86_400;
+const LEFT_WITHOUT_ANSWER_SUMMARY =
+  'Mensagem do aluno ficou sem resposta: foram várias tentativas em cerca de 25 minutos, todas com falha. Leia a conversa e responda pelo painel.';
 const ALERT_REPEAT_WINDOW_SECONDS = 30 * 60;
 const GREETING_INTRO_TTL_SECONDS = 365 * 86_400;
 const WORKOUT_LINK_TTL_SECONDS = 3 * 3600;
@@ -374,6 +376,29 @@ export class ConversationOrchestrator {
   }
 
   async handle(input: HandleInput): Promise<HandleResult> {
+    const processed = input.messageIds.map((id) =>
+      this.keys.forUser(input.userId, 'conversation', 'processed', id),
+    );
+    if (processed.length > 0 && (await this.redis.exists(...processed)) === processed.length) {
+      return { status: 'DUPLICATE', reply: null };
+    }
+    const result = await this.respond(input);
+    for (const key of processed) await this.redis.set(key, '1', 'EX', PROCESSED_TTL_SECONDS);
+    return result;
+  }
+
+  async leftWithoutAnswer(userId: string): Promise<void> {
+    await this.openCase(
+      userId,
+      'NO_APPLICABLE_POLICY',
+      'GENERAL',
+      LEFT_WITHOUT_ANSWER_SUMMARY,
+      'HIGH',
+      { source: 'WHATSAPP', cause: 'LEFT_WITHOUT_ANSWER' },
+    );
+  }
+
+  private async respond(input: HandleInput): Promise<HandleResult> {
     const result = await this.route(input);
     if (!result.situation) return result;
     const { situation, ...rest } = result;
@@ -422,15 +447,6 @@ export class ConversationOrchestrator {
   private async route(input: HandleInput): Promise<HandleResult> {
     const { userId, text } = input;
     const now = input.now ?? new Date();
-
-    const fresh: string[] = [];
-    for (const id of input.messageIds) {
-      const key = this.keys.forUser(userId, 'conversation', 'processed', id);
-      if ((await this.redis.set(key, '1', 'EX', PROCESSED_TTL_SECONDS, 'NX')) !== null)
-        fresh.push(id);
-    }
-    if (input.messageIds.length > 0 && fresh.length === 0)
-      return { status: 'DUPLICATE', reply: null };
     const proposal = await this.takeScheduleProposal(userId, input.receivedAt);
 
     const sources = withReplyTo(this.sources(userId, now), input.replyTo);

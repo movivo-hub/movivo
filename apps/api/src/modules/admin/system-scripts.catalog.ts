@@ -220,6 +220,20 @@ export const CRON_SCRIPTS: readonly CronScript[] = [
     resultLabels: { expired: 'encerradas' },
   },
   {
+    id: 'system-watch',
+    kind: 'CRON',
+    name: 'Vigia do sistema',
+    description:
+      'Procura o que quebrou sem ninguém ver: fornecedor de IA recusando chamadas, tarefa que falhou de vez e WhatsApp desconectado. Avisa a equipe uma vez quando o problema começa e de novo a cada 24 horas enquanto durar. O aviso vai por WhatsApp; se o problema é o próprio WhatsApp, vai por e-mail aos administradores.',
+    queue: QUEUE.systemWatch,
+    schedulerId: 'system-watch',
+    cron: '*/15 7-22 * * * (America/Sao_Paulo)',
+    schedule: 'A cada 15 minutos, das 07:00 às 22:45 (Brasília)',
+    runEffect:
+      'Confere tudo agora. Só avisa o que é novo ou o que já dura mais de 24 horas desde o último aviso. Fora de produção não faz nada.',
+    resultLabels: { problems: 'problemas encontrados', alerts: 'avisos enviados' },
+  },
+  {
     id: 'outbox-relay-scan',
     kind: 'CRON',
     name: 'Publicação de eventos de domínio',

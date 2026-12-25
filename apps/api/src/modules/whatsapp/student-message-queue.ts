@@ -8,7 +8,7 @@ import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 
 const DEBOUNCE_MS = 15_000;
-const BATCH_TTL_SECONDS = 120;
+const BATCH_TTL_SECONDS = 86_400;
 
 export interface AiResponseJob {
   readonly userId: string;

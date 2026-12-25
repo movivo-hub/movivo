@@ -19,6 +19,7 @@ function fakeRedis() {
     }),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
     del: vi.fn(async (key: string) => store.delete(key)),
+    exists: vi.fn(async (...keys: string[]) => keys.filter((key) => store.has(key)).length),
   };
 }
 
@@ -127,7 +128,7 @@ function build(options: {
       }),
     },
   });
-  const handle = (text: string) =>
+  const handle = (text: string, messageIds = [`m-${Math.random()}`]) =>
     (
       o as unknown as {
         handle: (input: unknown) => Promise<{ status: string; reply: string | null }>;
@@ -135,7 +136,7 @@ function build(options: {
     ).handle.call(o, {
       userId: 'u1',
       text,
-      messageIds: [`m-${Math.random()}`],
+      messageIds,
       correlationId: 'c1',
       now: new Date('2026-11-25T23:00:00Z'),
     });
@@ -147,8 +148,11 @@ function build(options: {
         answerFoodPhoto: (u: string, q: string, f: string[], n: Date) => Promise<string>;
       }
     ).answerFoodPhoto.call(o, 'u1', question, foods, new Date('2026-11-25T23:00:00Z'));
+  const leaveWithoutAnswer = () =>
+    ConversationOrchestrator.prototype.leftWithoutAnswer.call(o as never, 'u1');
   return {
     handle,
+    leaveWithoutAnswer,
     answerFoodPhoto,
     calls,
     openCase,
@@ -161,6 +165,37 @@ function build(options: {
     inputs,
   };
 }
+
+describe('mensagem entregue de novo', () => {
+  it('já respondida, não é respondida outra vez', async () => {
+    const { handle, calls } = build({ classify: { intent: 'LINK_REQUEST' } });
+    expect((await handle('me manda o link', ['m1'])).reply).toContain('https://movivo/hoje/x');
+    const asked = calls.length;
+    expect(await handle('me manda o link', ['m1'])).toEqual({ status: 'DUPLICATE', reply: null });
+    expect(calls).toHaveLength(asked);
+    expect((await handle('o link e a dieta', ['m1', 'm2'])).status).not.toBe('DUPLICATE');
+  });
+
+  it('se a primeira vez caiu no meio, a segunda responde', async () => {
+    const { handle, redis } = build({ classify: { intent: 'LINK_REQUEST' } });
+    redis.get.mockRejectedValueOnce(new Error('redis fora'));
+    await expect(handle('me manda o link', ['m1'])).rejects.toThrow('redis fora');
+    expect((await handle('me manda o link', ['m1'])).reply).toContain('https://movivo/hoje/x');
+  });
+
+  it('sem resposta depois de todas as tentativas, a equipe recebe um caso', async () => {
+    const { leaveWithoutAnswer, openCase } = build({ classify: { intent: 'LINK_REQUEST' } });
+    await leaveWithoutAnswer();
+    expect(openCase).toHaveBeenCalledWith(
+      'u1',
+      'NO_APPLICABLE_POLICY',
+      'GENERAL',
+      expect.stringContaining('sem resposta'),
+      'HIGH',
+      { source: 'WHATSAPP', cause: 'LEFT_WITHOUT_ANSWER' },
+    );
+  });
+});
 
 describe('segurança no chat', () => {
   it('reação alérgica: o especialista de saúde escreve, com SAMU 192 obrigatório', async () => {
