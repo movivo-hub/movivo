@@ -3,6 +3,7 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 
 import { nutritionPlans, trainingPlans, users } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
+import { localDate, weekdayOf } from '../../core/time/student-clock';
 import { QUEUE } from '../jobs/jobs.config';
 import { PlanDocumentRegistry, type PlanDocumentKind } from '../jobs/plan-document.registry';
 import { QueueManager } from '../jobs/queue-manager.service';
@@ -40,13 +41,17 @@ export const PROTOCOLS_READY_DOCUMENTS: readonly WhatsappDocument[] = [
 export function protocolUpdatedBubbles(
   domain: 'TRAINING' | 'NUTRITION',
   firstName: string | null,
+  startsOn: string | null = null,
 ): string[] {
   const what = domain === 'TRAINING' ? 'protocolo de treino' : 'protocolo alimentar';
+  const from = startsOn
+    ? `vale a partir de ${weekdayOf(startsOn)}, ${startsOn.slice(8)}/${startsOn.slice(5, 7)}`
+    : 'a partir de agora, siga só este';
   return [
     firstName
       ? `${firstName}, ajustamos seu ${what} com base no seu acompanhamento.`
       : `Ajustamos seu ${what} com base no seu acompanhamento.`,
-    'O PDF abaixo substitui o anterior: a partir de agora, siga só este. Se algo não encaixar na sua rotina, é só responder aqui.',
+    `O PDF abaixo substitui o anterior: ${from}. Se algo não encaixar na sua rotina, é só responder aqui.`,
   ];
 }
 
@@ -135,9 +140,11 @@ export class PlanDelivery implements OnModuleInit {
       userId,
       type: 'CONVERSATION_MESSAGE',
       dedupeId,
-      text: protocolUpdatedBubbles(domain, await this.firstName(userId)).join(
-        WHATSAPP_BUBBLE_SEPARATOR,
-      ),
+      text: protocolUpdatedBubbles(
+        domain,
+        await this.firstName(userId),
+        domain === 'TRAINING' ? await this.startsLater(userId) : null,
+      ).join(WHATSAPP_BUBBLE_SEPARATOR),
       documents: [protocolUpdatedDocument(domain)],
     };
     await this.enqueueWithGuidance(userId, 'plan-updated', job);
@@ -182,6 +189,18 @@ export class PlanDelivery implements OnModuleInit {
         .limit(2),
     );
     return rows.length >= 2;
+  }
+
+  private async startsLater(userId: string): Promise<string | null> {
+    const [plan] = await this.db.runAsSystem((tx) =>
+      tx
+        .select({ startsOn: trainingPlans.startsOn, timezone: users.timezone })
+        .from(trainingPlans)
+        .innerJoin(users, eq(users.id, trainingPlans.userId))
+        .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')))
+        .limit(1),
+    );
+    return plan && plan.startsOn > localDate(new Date(), plan.timezone) ? plan.startsOn : null;
   }
 
   private async firstName(userId: string): Promise<string | null> {

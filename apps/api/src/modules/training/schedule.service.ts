@@ -15,6 +15,7 @@ import { windowsByWeekday } from '../planning/calc/plan-check';
 import { isHeavyLower, isIntense, loadedLowerGroups } from '../planning/calc/load';
 import { addDays, mondayOf, planWeek, type WeekOccurrence } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
+import { trainedAround } from '../planning/plan-start';
 import { parseStateView } from '../planning/state-view';
 import { StudentStateReader } from '../student-state/student-state.reader';
 
@@ -96,8 +97,8 @@ export class ScheduleService {
     const hybrid = await this.methodology.publishedOf('HYBRID');
     const running = await this.methodology.publishedOf('RUNNING');
 
-    const remaining = await this.db.runAsUser(userId, 'USER', (tx) =>
-      tx
+    const { remaining, trained } = await this.db.runAsUser(userId, 'USER', async (tx) => ({
+      remaining: await tx
         .select({
           scheduled: scheduledSessions,
           plan: planSessions,
@@ -116,7 +117,8 @@ export class ScheduleService {
           ),
         )
         .orderBy(asc(scheduledSessions.scheduledOn)),
-    );
+      trained: await trainedAround(tx, userId, { weekStart, today, from: today }),
+    }));
     if (remaining.length === 0) return null;
 
     const occurrences: WeekOccurrence[] = remaining.map((row) => {
@@ -147,7 +149,7 @@ export class ScheduleService {
       weekStart,
       notBefore: today,
       windows: windowsByWeekday(windows),
-      occurrences,
+      occurrences: [...trained, ...occurrences],
       rules: hybridRules(hybrid?.parameters),
       minEasyDaysBetweenIntense: Math.max(
         0,

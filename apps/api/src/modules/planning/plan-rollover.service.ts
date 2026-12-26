@@ -11,6 +11,7 @@ import { horizonWeeks, weekAdjustment, weekIndexOf } from './calc/rollover';
 import { scheduleContextOf } from './inputs';
 import { PLAN_STATE_SLICES, todayIn } from './plan-generation.service';
 import { scheduleWeek } from './plan-publisher.service';
+import { trainedAround } from './plan-start';
 import { parseStateView } from './state-view';
 
 @Injectable()
@@ -58,7 +59,8 @@ export class PlanRolloverService {
 
       let scheduled = 0;
       let weeks = 0;
-      for (const [index, weekStart] of horizonWeeks(today).entries()) {
+      const from = plan.startsOn > today ? plan.startsOn : today;
+      for (const [index, weekStart] of horizonWeeks(from).entries()) {
         const existing = await tx
           .select({ id: scheduledSessions.id })
           .from(scheduledSessions)
@@ -75,7 +77,8 @@ export class PlanRolloverService {
           plan.structure,
           schedule,
           weekStart,
-          index === 0 ? today : weekStart,
+          index === 0 ? from : weekStart,
+          index === 0 ? await trainedAround(tx, userId, { weekStart, today, from }) : [],
         );
         const weekIndex = weekIndexOf(plan.startsOn, weekStart);
         const rows = week.assignments.flatMap((assignment) => {

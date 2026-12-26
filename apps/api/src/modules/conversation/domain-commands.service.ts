@@ -444,7 +444,13 @@ export class DomainCommands {
         ? { ...meal, options: meal.options.map((option) => rescaleOption(option, factor)) }
         : meal,
     );
-    const structure: NutritionPlanStructure = { ...current.structure, ...shifted, meals };
+    const learned = current.structure.energyAdjustmentKcal;
+    const structure: NutritionPlanStructure = {
+      ...current.structure,
+      ...shifted,
+      ...(learned === undefined ? {} : { energyAdjustmentKcal: learned + action.deltaKcal }),
+      meals,
+    };
     if (Math.min(structure.trainingDay.energyKcal.min, structure.restDay.energyKcal.min) < 1_200) {
       return {
         command: 'nutrition.adjust_energy',

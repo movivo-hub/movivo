@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PlanSession, TrainingPlanStructure } from '@movivo/shared';
 
+import { studentNow } from '../../core/time/student-clock';
 import { EXERCISE_CATALOG } from '../catalog/exercises/exercise-catalog';
 import { CARDIO_PROFILE } from './calc/cardio';
 import * as inputs from './inputs';
@@ -94,7 +95,8 @@ function serviceWith(structure: unknown, publishedOf = vi.fn().mockResolvedValue
     startsOn: null,
     structure,
   });
-  internals.readState = vi.fn().mockResolvedValue({ view, today: '2026-12-14', slices: {} });
+  const clock = studentNow(new Date('2026-12-14T12:00:00Z'), null);
+  internals.readState = vi.fn().mockResolvedValue({ view, today: clock.data, slices: {}, clock });
   return service;
 }
 

@@ -64,6 +64,7 @@ export const nutritionInputSchema = z.object({
   foods: z.array(foodCandidateSchema).max(220).default([]),
   dailyBudgetBrl: z.number().min(0).nullable().default(null),
   cheapestMenu: z.boolean().default(false),
+  energyAdjustmentKcal: z.number().int().default(0),
   professionalInstruction: professionalInstructionSchema,
 });
 export type NutritionInput = z.infer<typeof nutritionInputSchema>;
@@ -80,7 +81,12 @@ export function budgetBelowRealistic(
 }
 
 export const nutritionOutputSchema = nutritionPlanBaseSchema
-  .omit({ meals: true, estimatedDailyCostBrl: true, restDayNote: true })
+  .omit({
+    meals: true,
+    estimatedDailyCostBrl: true,
+    restDayNote: true,
+    energyAdjustmentKcal: true,
+  })
   .extend({ meals: z.array(draftMealSchema).min(2).max(8) })
   .superRefine((plan, ctx) => {
     if (mealEnergyIssue(plan)) {
@@ -507,6 +513,7 @@ export function finalizeNutrition(
   return {
     ...draft,
     ...(menu.restDayNote ? { restDayNote: menu.restDayNote } : {}),
+    energyAdjustmentKcal: input.energyAdjustmentKcal,
     meals,
     estimatedDailyCostBrl: Math.round(dailyCost(meals) * 100) / 100,
   };
@@ -563,7 +570,7 @@ export const nutritionTask = defineAgentTask<NutritionInput, NutritionOutput>({
 
 Regras:
 0. Leia a avaliação física visual ("bodyComposition": faixa de gordura por foto, comparação e observações) junto das medidas e da anamnese: ela calibra ONDE dentro dos limites você coloca a energia (déficit mais para o fim da faixa permitida quando a gordura estimada é alta; superávit contido quando é baixa) e o tom do "summary". É estimativa com margem de erro: não escreva o percentual no texto do plano (o aluno recebe a estimativa, em faixa, quando perguntar pela conversa). Sem "bodyComposition", calibre pelo peso, pela altura e pelas medidas; sem dados para estimar o físico, pelo objetivo e pelas modalidades que o aluno pratica e vai praticar. Nunca escreva no plano que falta avaliação, foto ou dado.
-1. A "strategy" do plano é exatamente a recebida. Escolha as metas de cada tipo de dia (treino e descanso) DENTRO dos limites em "bounds": energia (faixa), proteína, gordura mínima, fibra mínima e água mínima. Dia de treino costuma ter mais carboidrato. O cardápio é montado para o dia de treino, e o servidor acrescenta ao plano a frase que diz o que diminuir nos dias sem treino: não escreva em "summary", "guidance" nem "guidelines" mudança de porção ou de refeição conforme o tipo de dia. As contas ficam com o servidor: ele traz energia, proteína, gordura, fibra e água para dentro dos limites e recalcula o carboidrato para os macronutrientes fecharem com a energia.
+1. A "strategy" do plano é exatamente a recebida. Escolha as metas de cada tipo de dia (treino e descanso) DENTRO dos limites em "bounds": energia (faixa), proteína, gordura mínima, fibra mínima e água mínima. Dia de treino costuma ter mais carboidrato. O cardápio é montado para o dia de treino, e o servidor acrescenta ao plano a frase que diz o que diminuir nos dias sem treino: não escreva em "summary", "guidance" nem "guidelines" mudança de porção ou de refeição conforme o tipo de dia. As contas ficam com o servidor: ele traz energia, proteína, gordura, fibra e água para dentro dos limites e recalcula o carboidrato para os macronutrientes fecharem com a energia. "energyAdjustmentKcal" é o que o acompanhamento do peso já ensinou sobre o gasto real do aluno e JÁ está dentro de "bounds": não some de novo nem cite.
 2. Refeições: use as que o aluno já faz ("usualMeals"; pré e pós-treino são extras opcionais). A distribuição de energia soma 100%. Indique como a proteína se divide entre as refeições: o servidor ajusta os gramas para fechar a meta do dia, com o mínimo por refeição principal da metodologia.
 3. Cardápio: cada refeição tem OPÇÕES de cardápio ("options"): 3 para café da manhã, almoço e jantar e 2 para as demais. Cada opção é uma refeição completa (ex.: ovos mexidos + pão + banana), com os alimentos ("items") escolhidos SÓ da lista "foods" (use o "id" exato) e a quantidade aproximada em "grams". Priorize os alimentos que o aluno gosta (primeiros da lista) e monte opções diferentes entre si, práticas e compatíveis com a capacidade de cozinhar e com as refeições fora de casa. NUNCA contrariar restrição alimentar nem alergia/intolerância registrada.
    - O servidor calcula as quantidades finais: ele ajusta a fonte de proteína (carnes, ovos, peixe, laticínios magros) e a fonte de energia (arroz, massa, pão, batata, feijão, fruta) para a opção bater a energia e a proteína da refeição, e mantém a sua quantidade de legumes, verduras, óleo, azeite, castanhas e queijo. Você escolhe os alimentos e uma quantidade de partida que caiba no prato (ex.: 120 g de arroz, 100 g de frango, 80 g de legumes, 5 g de azeite, 30 g de queijo); toda opção precisa ter uma fonte de proteína quando a refeição pede proteína.

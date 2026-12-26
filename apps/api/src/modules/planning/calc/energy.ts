@@ -14,6 +14,7 @@ const EXCESS_WEIGHT_SHARE = 0.25;
 const OUTLOOK_WEEKS = 12;
 const REAL_LIFE_SHARE = 0.5;
 const STEADY_KG = 1;
+const LEARNED_ENERGY_SHARE = 0.15;
 
 export interface BodyInputs {
   sex: 'MALE' | 'FEMALE';
@@ -58,6 +59,11 @@ export function estimateExpenditure(
     restDayKcal,
     trainingDayKcal: restDayKcal + trainingDayExtraKcal(week, body.weightKg),
   };
+}
+
+export function learnedEnergyWithin(learnedKcal: number, restDayKcal: number): number {
+  const limit = Math.round(restDayKcal * LEARNED_ENERGY_SHARE);
+  return Math.max(-limit, Math.min(limit, learnedKcal));
 }
 
 export function energyRangeFor(
@@ -164,13 +170,16 @@ const middleOf = ({ min, max }: Range) => (min + max) / 2;
 export function weightOutlook(
   body: BodyInputs,
   week: TrainingWeek,
-  plan: Record<'trainingDay' | 'restDay', Pick<DailyTargets, 'energyKcal'>>,
+  plan: Record<'trainingDay' | 'restDay', Pick<DailyTargets, 'energyKcal'>> & {
+    energyAdjustmentKcal?: number | undefined;
+  },
 ): WeightOutlook {
   const spent = estimateExpenditure(body, week, { estimationMethod: 'MIFFLIN_ST_JEOR' });
+  const learned = plan.energyAdjustmentKcal ?? 0;
   const trainingDays = trainingDaysOf(week);
   const weeklyKcal =
-    trainingDays * (middleOf(plan.trainingDay.energyKcal) - spent.trainingDayKcal) +
-    (7 - trainingDays) * (middleOf(plan.restDay.energyKcal) - spent.restDayKcal);
+    trainingDays * (middleOf(plan.trainingDay.energyKcal) - spent.trainingDayKcal - learned) +
+    (7 - trainingDays) * (middleOf(plan.restDay.energyKcal) - spent.restDayKcal - learned);
   const kg = (weeklyKcal * OUTLOOK_WEEKS) / KCAL_PER_KG;
   const full = Math.round(Math.abs(kg));
   if (full <= STEADY_KG) return { weeks: OUTLOOK_WEEKS, direction: 'STEADY', kg: null };

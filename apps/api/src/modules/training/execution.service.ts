@@ -115,7 +115,9 @@ export class ExecutionService {
         : [];
       const structureOf = (planId: string, key: string) =>
         plans.find((p) => p.id === planId)?.structure.sessions.find((x) => x.key === key);
-      const current = plans.find((p) => p.status === 'ACTIVE') ?? plans[0];
+      const current = plans
+        .filter((p) => p.startsOn <= date)
+        .sort((a, b) => b.startsOn.localeCompare(a.startsOn) || b.version - a.version)[0];
 
       const ids = rows.map((r) => r.scheduled.id);
       const executions = ids.length

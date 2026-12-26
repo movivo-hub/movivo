@@ -308,6 +308,63 @@ describe('geração do plano', () => {
     run.mockRestore();
   });
 
+  it('plano trocado começa amanhã, mantém o treino de hoje e guarda o ajuste de calorias', async () => {
+    const userId = await createStudent(db, created);
+    await service.generate(userId, { now: TODAY });
+    await releaseOptionalProtocols(app, userId, TODAY);
+    const active = () =>
+      db.runAsSystem(async (tx) => {
+        const [training] = await tx
+          .select()
+          .from(trainingPlans)
+          .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
+        const [nutrition] = await tx
+          .select()
+          .from(nutritionPlans)
+          .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
+        if (!training || !nutrition) throw new Error('faltou plano ativo');
+        return { training, nutrition: nutrition.structure };
+      });
+    const scheduled = (planId: string) =>
+      db.runAsSystem((tx) =>
+        tx
+          .select({ on: scheduledSessions.scheduledOn, status: scheduledSessions.status })
+          .from(scheduledSessions)
+          .where(eq(scheduledSessions.planId, planId)),
+      );
+    const first = await active();
+    expect(first.training.startsOn).toBe('2026-11-04');
+    expect(first.nutrition.energyAdjustmentKcal).toBe(0);
+    expect((await scheduled(first.training.id)).map((s) => s.on)).toContain('2026-11-04');
+
+    await db.runAsSystem((tx) =>
+      app.get(DomainCommands).adjustEnergyTarget(tx, userId, {
+        type: 'ADJUST_ENERGY_TARGET',
+        deltaKcal: -100,
+      }),
+    );
+    expect((await active()).nutrition.energyAdjustmentKcal).toBe(-100);
+
+    await service.generate(userId, {
+      now: TODAY,
+      renewal: { nutritionInstruction: 'Mantenha a base do plano atual.', notes: [] },
+    });
+    await releaseOptionalProtocols(app, userId, TODAY);
+    const second = await active();
+    expect(second.training.startsOn).toBe('2026-11-05');
+    expect(await scheduled(first.training.id)).toEqual([{ on: '2026-11-04', status: 'PLANNED' }]);
+    const next = await scheduled(second.training.id);
+    expect(next.every((s) => s.on >= '2026-11-05')).toBe(true);
+    const frequency = second.training.structure.sessions.reduce((n, s) => n + s.weeklyFrequency, 0);
+    expect(next.filter((s) => s.on <= '2026-11-08').length).toBeLessThan(frequency);
+    expect(next.filter((s) => s.on > '2026-11-08')).toHaveLength(frequency);
+
+    expect(second.nutrition.energyAdjustmentKcal).toBe(-100);
+    expect(second.nutrition.restDay.energyKcal.max).toBeLessThan(
+      first.nutrition.restDay.energyKcal.max,
+    );
+  });
+
   it('é idempotente: um segundo disparo para o mesmo objetivo não duplica o plano', async () => {
     const userId = await createStudent(db, created);
     await service.generate(userId, { now: TODAY });

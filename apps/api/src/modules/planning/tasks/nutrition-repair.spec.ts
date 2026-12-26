@@ -51,6 +51,7 @@ const input = (over: Partial<NutritionInput> = {}): NutritionInput => ({
   foods: FOODS,
   dailyBudgetBrl: null,
   cheapestMenu: false,
+  energyAdjustmentKcal: 0,
   ...over,
 });
 

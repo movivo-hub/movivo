@@ -571,6 +571,7 @@ const nutritionInput = (
       strategy,
       week: { sessions },
       enduranceFocus: false,
+      learnedKcal: 0,
     }),
     `nutrição de ${p.id}`,
   );

@@ -7,6 +7,7 @@ import {
   dayBounds,
   energyRangeFor,
   estimateExpenditure,
+  learnedEnergyWithin,
   minIntakeForWeeklyLoss,
   proteinGoalKey,
   referenceWeightKg,
@@ -185,6 +186,12 @@ describe('energia', () => {
     expect(weeklyLossPct(2_600, floor, 80)).toBeCloseTo(1);
   });
 
+  it('o ajuste aprendido fica em até 15% do gasto do dia sem treino', () => {
+    expect(learnedEnergyWithin(-150, 2_000)).toBe(-150);
+    expect(learnedEnergyWithin(-900, 2_000)).toBe(-300);
+    expect(learnedEnergyWithin(900, 2_000)).toBe(300);
+  });
+
   describe('estimativa de peso em 12 semanas', () => {
     const week = {
       sessions: [session({ content: STRENGTH_LOWER, weeklyFrequency: 4, estimatedRpe: 7 })],
@@ -227,6 +234,14 @@ describe('energia', () => {
         direction: 'STEADY',
         kg: null,
       });
+    });
+
+    it('o ajuste aprendido com o peso corrige o gasto e não aumenta a promessa', () => {
+      const first = weightOutlook(body, week, eating(-500));
+      expect(weightOutlook(body, week, { ...eating(-650), energyAdjustmentKcal: -150 })).toEqual(
+        first,
+      );
+      expect(weightOutlook(body, week, eating(-650))).not.toEqual(first);
     });
 
     it('mais sessões do que dias não passam de sete dias de treino', () => {

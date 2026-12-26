@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 import {
   healthRecordPayloadSchema,
   type DailyTargets,
+  type NutritionPlanStructure,
   type StudentConstraint,
 } from '@movivo/shared';
 
@@ -538,7 +539,7 @@ export class StudentStateReader {
   private async outlook(
     tx: TenantTransaction,
     userId: string,
-    plan: { trainingDay: DailyTargets; restDay: DailyTargets },
+    plan: Pick<NutritionPlanStructure, 'trainingDay' | 'restDay' | 'energyAdjustmentKcal'>,
     today: string,
   ) {
     const { biologicalSex: sex, ageYears, heightCm } = await this.identity(tx, userId, today);

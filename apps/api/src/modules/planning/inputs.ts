@@ -43,7 +43,13 @@ import {
   painTriggered,
   restrictedTagsOf,
 } from './calc/pain-caution';
-import { dayBounds, estimateExpenditure, type BodyInputs, type ProteinFocus } from './calc/energy';
+import {
+  dayBounds,
+  estimateExpenditure,
+  learnedEnergyWithin,
+  type BodyInputs,
+  type ProteinFocus,
+} from './calc/energy';
 import type { TrainingWeek } from './calc/session-energy';
 import type { PlanCheckContext } from './calc/plan-check';
 import {
@@ -1033,6 +1039,7 @@ export function nutritionInputOf(
     strategy: NutritionInput['strategy'];
     week: TrainingWeek;
     enduranceFocus: boolean;
+    learnedKcal: number;
   },
 ): NutritionInput | null {
   const rules = nutritionRules(params);
@@ -1047,6 +1054,7 @@ export function nutritionInputOf(
     bodyFatPercent: view.body['BODY_FAT_PERCENT']?.latest ?? null,
   };
   const expenditure = estimateExpenditure(body, options.week, rules);
+  const learnedKcal = learnedEnergyWithin(options.learnedKcal, expenditure.restDayKcal);
   const focus = proteinFocusOf(view, options.enduranceFocus);
   const bound = (kcal: number) => {
     const b = dayBounds(options.strategy, kcal, body, rules, focus);
@@ -1066,8 +1074,8 @@ export function nutritionInputOf(
   const mealsPerDay = preferenceOf(view, 'FOOD', 'meals_per_day');
   const life = identity.lifeContext;
   const bounds = {
-    trainingDay: bound(expenditure.trainingDayKcal),
-    restDay: bound(expenditure.restDayKcal),
+    trainingDay: bound(expenditure.trainingDayKcal + learnedKcal),
+    restDay: bound(expenditure.restDayKcal + learnedKcal),
   };
   const dailyBudgetBrl =
     life?.foodBudgetMonthlyBrl != null
@@ -1089,5 +1097,6 @@ export function nutritionInputOf(
     foods: [],
     dailyBudgetBrl,
     cheapestMenu: budgetBelowRealistic(dailyBudgetBrl, bounds),
+    energyAdjustmentKcal: learnedKcal,
   };
 }

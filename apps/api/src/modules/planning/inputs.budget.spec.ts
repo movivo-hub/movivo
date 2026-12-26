@@ -25,6 +25,7 @@ const inputFor = (budget: number | null) =>
     strategy: 'MAINTENANCE',
     week: { sessions: [] },
     enduranceFocus: false,
+    learnedKcal: 0,
   });
 
 describe('orçamento de alimentação fora da realidade', () => {

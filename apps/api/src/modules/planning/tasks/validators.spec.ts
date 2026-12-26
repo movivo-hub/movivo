@@ -1705,6 +1705,7 @@ const nutritionInput = (over: Partial<NutritionInput> = {}): NutritionInput => (
   foods: FOODS,
   dailyBudgetBrl: 40,
   cheapestMenu: false,
+  energyAdjustmentKcal: 0,
   ...over,
 });
 
@@ -1987,6 +1988,15 @@ describe('nutrition.build_plan', () => {
     );
     const { min, max } = plan.trainingDay.energyKcal;
     expect(Math.abs(menuKcal(plan.meals) / ((min + max) / 2) - 1)).toBeLessThan(0.08);
+  });
+
+  it('a dieta guarda o ajuste de calorias aprendido no acompanhamento', () => {
+    const plan = finalizeNutrition(
+      nutritionOutput(),
+      nutritionInput({ energyAdjustmentKcal: -150 }),
+    );
+    expect(plan.energyAdjustmentKcal).toBe(-150);
+    expect(finalizeNutrition(nutritionOutput(), nutritionInput()).energyAdjustmentKcal).toBe(0);
   });
 
   it('dias parecidos ficam com um cardápio só, na média, sem orientação extra', () => {

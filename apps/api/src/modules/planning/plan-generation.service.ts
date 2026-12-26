@@ -78,6 +78,7 @@ import { FOOD_CHANGE_DOMAIN, FOOD_CHANGE_WINDOW_MS, foodChangeInstruction } from
 import {
   goalStrategyOf,
   latestTrainingWeek,
+  learnedEnergyOf,
   PlanPublisher,
   type ScheduleContext,
 } from './plan-publisher.service';
@@ -507,6 +508,7 @@ export class PlanGenerationService {
       strategy: strategy?.energyStrategy ?? 'MAINTENANCE',
       week: await this.latestTrainingWeek(userId),
       enduranceFocus: (strategy?.modalityFocus[0] ?? 'STRENGTH') !== 'STRENGTH',
+      learnedKcal: await this.learnedEnergy(userId),
     });
     if (!input) return null;
     const fullInput = {
@@ -592,6 +594,7 @@ export class PlanGenerationService {
           userId,
           goalId: view.goal.goalId,
           today,
+          now: options.now ?? new Date(),
           triggerEventId,
           stateVersion: state.version,
           dedupeByTrigger: true,
@@ -971,6 +974,7 @@ export class PlanGenerationService {
       userId,
       goalId,
       today,
+      now,
       triggerEventId,
       stateVersion: state.version,
       notes,
@@ -1228,11 +1232,14 @@ export class PlanGenerationService {
   private async buildNutrition(
     view: StateView,
     userId: string,
-    options: Parameters<typeof nutritionInputOf>[2],
+    options: Omit<Parameters<typeof nutritionInputOf>[2], 'learnedKcal'>,
     instruction?: string,
   ): Promise<BuiltNutrition> {
     const doc = await this.requireDomain('NUTRITION', 'NUTRITION');
-    const input = nutritionInputOf(view, doc.parameters, options);
+    const input = nutritionInputOf(view, doc.parameters, {
+      ...options,
+      learnedKcal: await this.learnedEnergy(userId),
+    });
     if (!input) {
       throw new PlanningBlocked(
         'NUTRITION',
@@ -1287,7 +1294,7 @@ export class PlanGenerationService {
       userId: ctx.userId,
       planId,
       structure: built.structure,
-      startsOn: ctx.today,
+      now: ctx.now,
       schedule: built.schedule,
       decisionId: decision.decisionId,
     });
@@ -1325,6 +1332,7 @@ export class PlanGenerationService {
         { type: 'PUBLISH_NUTRITION_PLAN', planId },
         [
           built.run.output.summary,
+          ...learnedEnergyNotes(built.structure.energyAdjustmentKcal),
           ...deviationNotes(built.run.advisories ?? []),
           ...(ctx.notes ?? []),
         ],
@@ -1553,12 +1561,24 @@ export class PlanGenerationService {
   private latestTrainingWeek(userId: string): Promise<TrainingWeek> {
     return this.db.runAsSystem((tx) => latestTrainingWeek(tx, userId));
   }
+
+  private learnedEnergy(userId: string): Promise<number> {
+    return this.db.runAsSystem((tx) => learnedEnergyOf(tx, userId));
+  }
+}
+
+function learnedEnergyNotes(kcal: number | undefined): string[] {
+  if (!kcal) return [];
+  return [
+    `As calorias já trazem o ajuste de ${kcal > 0 ? '+' : ''}${kcal} kcal por dia aprendido no acompanhamento do peso.`,
+  ];
 }
 
 interface DraftContext {
   userId: string;
   goalId: string;
   today: string;
+  now: Date;
   triggerEventId: string | null;
   stateVersion: number;
   notes?: readonly string[];

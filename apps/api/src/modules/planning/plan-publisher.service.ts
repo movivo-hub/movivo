@@ -20,16 +20,25 @@ import {
   scheduledSessions,
   studentGoals,
   trainingPlans,
+  users,
 } from '../../core/database/schema';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
+import { studentNow } from '../../core/time/student-clock';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { occurrencesOf, windowsByWeekday } from './calc/plan-check';
 import { nextDeliveredVersion, nextPlanVersion } from './plan-versions';
 import { sessionLoad } from './calc/load';
 import { recoveryDose, type HybridRules } from './calc/params';
 import { weekAdjustment, weekIndexOf } from './calc/rollover';
-import { addDays, mondayOf, planWeek, type WeekPlan } from './calc/week-planner';
+import {
+  addDays,
+  mondayOf,
+  planWeek,
+  type WeekOccurrence,
+  type WeekPlan,
+} from './calc/week-planner';
 import type { TrainingWeek } from './calc/session-energy';
+import { planStartOn, trainedAround } from './plan-start';
 import type { StrategyOutput } from './tasks/strategy';
 
 const WEEKS_TO_SCHEDULE = 2;
@@ -46,16 +55,21 @@ export function scheduleWeek(
   schedule: ScheduleContext,
   weekStart: string,
   notBefore: string,
+  trained: readonly WeekOccurrence[] = [],
 ): WeekPlan {
   return planWeek({
     weekStart,
     notBefore,
     windows: windowsByWeekday(schedule.windows),
-    occurrences: occurrencesOf(plan.sessions, schedule.externalFixedDays, weekStart),
+    occurrences: [
+      ...trained,
+      ...occurrencesOf(plan.sessions, schedule.externalFixedDays, weekStart),
+    ],
     rules: schedule.rules,
     minEasyDaysBetweenIntense: schedule.minEasyDaysBetweenIntense,
     modalities: plan.sessions.map((s) => s.content.modality),
     combinations: plan.combinations,
+    proportional: true,
   });
 }
 
@@ -140,6 +154,14 @@ export async function latestTrainingWeek(
     .orderBy(desc(trainingPlans.version))
     .limit(1);
   return plan?.structure ?? { sessions: [] };
+}
+
+export async function learnedEnergyOf(tx: TenantTransaction, userId: string): Promise<number> {
+  const [plan] = await tx
+    .select({ structure: nutritionPlans.structure })
+    .from(nutritionPlans)
+    .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
+  return plan?.structure.energyAdjustmentKcal ?? 0;
 }
 
 @Injectable()
@@ -239,12 +261,12 @@ export class PlanPublisher {
       userId: string;
       planId: string;
       structure: TrainingPlanStructure;
-      startsOn: string;
+      now: Date;
       schedule: ScheduleContext;
       decisionId: string | null;
     },
   ): Promise<{ scheduled: number; dropped: number }> {
-    const { userId, planId, startsOn } = input;
+    const { userId, planId } = input;
     const superseded = await tx
       .update(trainingPlans)
       .set({ status: 'SUPERSEDED' })
@@ -256,6 +278,12 @@ export class PlanPublisher {
         ),
       )
       .returning({ id: trainingPlans.id });
+    const [student] = await tx
+      .select({ timezone: users.timezone })
+      .from(users)
+      .where(eq(users.id, userId));
+    const clock = studentNow(input.now, student?.timezone);
+    const startsOn = planStartOn(clock, superseded.length > 0);
     for (const old of superseded) {
       await tx
         .delete(scheduledSessions)
@@ -270,7 +298,7 @@ export class PlanPublisher {
     const deliveredVersion = await nextDeliveredVersion(tx, userId, 'training');
     const [plan] = await tx
       .update(trainingPlans)
-      .set({ status: 'ACTIVE', publishedAt: new Date(), deliveredVersion })
+      .set({ status: 'ACTIVE', startsOn, publishedAt: new Date(), deliveredVersion })
       .where(and(eq(trainingPlans.id, planId), eq(trainingPlans.userId, userId)))
       .returning({ version: trainingPlans.version });
     if (!plan) throw new Error('plano de treino não encontrado');
@@ -284,6 +312,11 @@ export class PlanPublisher {
     let scheduled = 0;
     let dropped = 0;
     const firstMonday = mondayOf(startsOn);
+    const trained = await trainedAround(tx, userId, {
+      weekStart: firstMonday,
+      today: clock.data,
+      from: startsOn,
+    });
     for (let week = 0; week < WEEKS_TO_SCHEDULE; week += 1) {
       const weekStart = addDays(firstMonday, week * 7);
       const planWeek = weekIndexOf(startsOn, weekStart);
@@ -292,6 +325,7 @@ export class PlanPublisher {
         input.schedule,
         weekStart,
         week === 0 ? startsOn : weekStart,
+        week === 0 ? trained : [],
       );
       dropped += result.dropped.length;
       if (result.assignments.length > 0) {
