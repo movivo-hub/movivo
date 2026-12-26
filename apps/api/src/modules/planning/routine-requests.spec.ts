@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { coachingProposals, domainEvents } from '../../core/database/schema';
 import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
 import {
+  nutritionInstructionFor,
   openRoutineRequests,
   routineChangeDelay,
   routineInstruction,
@@ -24,12 +25,26 @@ describe('pedidos de mudança no treino', () => {
         request('a', { instruction: 'Trocar a musculação por corrida.', modalityAdded: 'RUNNING' }),
         request('b', { instruction: 'Só corrida.', modalitiesRemoved: 'STRENGTH,HYROX' }),
         request('c', { instruction: 'Volume menor.', requestedBy: 'PROFESSIONAL' }),
+        request('d', { instruction: 'Quer emagrecer.', goalChangedTo: 'FAT_LOSS' }),
       ]),
     ).toEqual([
       'Aluno: Trocar a musculação por corrida. (modalidade incluída: Corrida)',
       'Aluno: Só corrida. (modalidade que saiu: Musculação, HYROX)',
       'Profissional: Volume menor.',
+      'Aluno: Quer emagrecer. (objetivo novo: Emagrecimento)',
     ]);
+  });
+
+  it('com objetivo novo a dieta segue o último pedido; sem ele, mantém a base atual', () => {
+    const days = request('a', { instruction: 'Quatro dias.', goalChangedTo: null });
+    expect(nutritionInstructionFor([days])).toContain('Mantenha a base do plano alimentar atual');
+    const changed = nutritionInstructionFor([
+      request('b', { instruction: 'Ganhar massa.', goalChangedTo: 'HYPERTROPHY' }),
+      request('c', { instruction: 'Emagrecer.', goalChangedTo: 'FAT_LOSS' }),
+      days,
+    ]);
+    expect(changed).toContain('O objetivo do aluno agora é "Emagrecimento"');
+    expect(changed).not.toContain('Hipertrofia');
   });
 
   it('pedido repetido entra uma vez só, na posição do mais novo; vazio não entra', () => {

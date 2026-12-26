@@ -31,7 +31,8 @@ export function alreadyInSlot(slot: DaySlot, current: CurrentAvailability | null
 
 export function isSlotOnlyChange(routine: Routine, current: CurrentAvailability | null): boolean {
   if (!routine.slot || !current) return false;
-  if (routine.addModality || routine.removeModalities.length > 0 || routine.training) return false;
+  if (routine.addModality || routine.removeModalities.length > 0) return false;
+  if (routine.goal || routine.training) return false;
   const days = new Set(current.windows.map((window) => window.weekday));
   const sameDays =
     routine.weekdays.length === 0 ||

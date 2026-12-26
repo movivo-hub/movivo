@@ -3,7 +3,9 @@ import { z } from 'zod';
 import {
   coachedModalitySchema,
   daySlotSchema,
+  declaredGoalKindSchema,
   experienceLevelSchema,
+  GOAL_MODALITY,
   weekdaySchema,
 } from '@movivo/shared';
 
@@ -62,6 +64,7 @@ export const scheduleRequestInputSchema = z.object({
     })
     .nullable(),
   modalities: z.array(z.object({ modality: z.string().max(16), level: z.string().max(16) })),
+  currentGoal: declaredGoalKindSchema.nullable(),
 });
 export type ScheduleRequestInput = z.infer<typeof scheduleRequestInputSchema>;
 
@@ -86,6 +89,7 @@ export const scheduleRequestOutputSchema = z.object({
         .object({ modality: coachedModalitySchema, level: experienceLevelSchema })
         .nullable(),
       removeModalities: z.array(coachedModalitySchema).max(2).default([]),
+      goal: declaredGoalKindSchema.nullable().default(null),
       training: z.string().trim().min(5).max(300).nullable().default(null),
       instruction: z.string().trim().min(10).max(400),
     })
@@ -180,12 +184,13 @@ export const scheduleRequestValidators: Validator<ScheduleRequestInput, Schedule
           routine.slot !== null ||
           routine.addModality !== null ||
           (routine.removeModalities ?? []).length > 0 ||
+          Boolean(routine.goal) ||
           Boolean(routine.training);
         if (!changes) {
           violations.push({
             path: 'routine',
             message:
-              'diga o que muda: dias, tempo, quantidade, período, modalidade ou o treino em si',
+              'diga o que muda: dias, tempo, quantidade, período, modalidade, objetivo ou o treino em si',
           });
         }
         if (
@@ -203,6 +208,23 @@ export const scheduleRequestValidators: Validator<ScheduleRequestInput, Schedule
           violations.push({
             path: 'routine.removeModalities',
             message: 'só sai do plano uma modalidade que está em "modalities"',
+          });
+        }
+        if (routine.goal && routine.goal === input.currentGoal) {
+          violations.push({
+            path: 'routine.goal',
+            message: 'esse já é o objetivo dele: goal = null',
+          });
+        }
+        const needed = routine.goal ? GOAL_MODALITY[routine.goal] : undefined;
+        if (
+          needed &&
+          (removing.includes(needed) ||
+            (!current.includes(needed) && routine.addModality?.modality !== needed))
+        ) {
+          violations.push({
+            path: 'routine.addModality',
+            message: `esse objetivo pede ${needed} no plano: ponha em "addModality" se ainda não está em "modalities" e não tire em "removeModalities"`,
           });
         }
         const remaining = current.filter((m) => !removing.includes(m)).length;
@@ -239,7 +261,7 @@ Decisões:
 - MOVE_THIS_WEEK: ele quer fazer um treino previsto desta semana em outro dia ("hoje quero fazer o de peito", "joga o de quarta pra sexta", "me dá descanso amanhã em vez de sexta"). "move" = a key e a data atual do treino ("week", status PLANNED) e o dia novo. Dia novo com treino: os dois trocam de lugar. Descanso trocado ("descanso amanhã em vez de sexta"): mova o treino de amanhã para sexta. Não mova um treino intenso para colar em outro intenso da mesma modalidade se houver opção melhor.
 - ADD_THIS_WEEK: ele quer treinar a mais NESTA semana e uma sessão do plano ("planSessions") cabe num dia de "freeDays". Escolha a sessão que menos atrapalha a recuperação: prefira a de menor intensidade ou a que trabalha o que NÃO foi treinado no dia anterior nem será no seguinte ("week"); nunca uma sessão intensa ("intense") colada em outra intensa da mesma modalidade; respeite o tempo da janela daquele dia ("availability"). "add" = a key da sessão e a data.
 - FREE_ACTIVITY: o que ele quer fazer só desta vez não existe no plano (ex.: corrida para quem só tem musculação) ou nenhum dia livre serve. Oriente como fazer com segurança (duração, intensidade conversável, onde encaixar sem atrapalhar o próximo treino) e pergunte se ele quer que isso passe a fazer parte da rotina dele.
-- CHANGE_ROUTINE: ele quer mudar a rotina ou o treino de vez (mais ou menos dias, um dia novo, tempo máximo por treino, período do dia, incluir uma modalidade nova, ou o treino em si: divisão, grupo em foco, periodização, volume, método). "routine.weekdays" = TODOS os dias de treino depois da mudança (os de "availability" mais o novo, ou menos o que sai); vazio se os dias não mudam. "sessionMinutes" quando ele der um limite de tempo; "daysPerWeek" quando disser quantos dias. "addModality" quando pedir uma modalidade que não está em "modalities" (RUNNING, STRENGTH ou HYROX), com o nível pelo que ele conta (sem informação: BEGINNER). "removeModalities" quando ele quiser deixar de fazer uma modalidade que está em "modalities" (trocar musculação por corrida: addModality RUNNING e removeModalities ["STRENGTH"]); vazio se nada sai. "training" quando ele quiser o treino em si diferente: tudo o que ele pediu, inclusive o que já explicou em "conversation", nas palavras dele, numa frase que ele reconheça ("blocos de 3 semanas, cada um com uma ênfase: força, estabilidade, amplitude e resistência"; "divisão ABC com mais volume de glúteo"); nulo quando só a agenda muda. Mudança só no treino em si deixa "weekdays" vazio, "sessionMinutes" e "daysPerWeek" nulos. Mudar só o período do dia (manhã, tarde, noite) não refaz o protocolo: nesse caso deixe "weekdays" vazio, "sessionMinutes", "daysPerWeek" e "training" nulos e preencha só "slot". "instruction" é a orientação curta para quem monta o protocolo novo, nas palavras do pedido ("Sexta: corrida leve de cerca de 5 km e core; no máximo 60 min no total").
+- CHANGE_ROUTINE: ele quer mudar a rotina, o objetivo ou o treino de vez (mais ou menos dias, um dia novo, tempo máximo por treino, período do dia, incluir uma modalidade nova, outro objetivo, ou o treino em si: divisão, grupo em foco, periodização, volume, método). "routine.weekdays" = TODOS os dias de treino depois da mudança (os de "availability" mais o novo, ou menos o que sai); vazio se os dias não mudam. "sessionMinutes" quando ele der um limite de tempo; "daysPerWeek" quando disser quantos dias. "addModality" quando pedir uma modalidade que não está em "modalities" (RUNNING, STRENGTH ou HYROX), com o nível pelo que ele conta (sem informação: BEGINNER). "removeModalities" quando ele quiser deixar de fazer uma modalidade que está em "modalities" (trocar musculação por corrida: addModality RUNNING e removeModalities ["STRENGTH"]); vazio se nada sai. "goal" quando o OBJETIVO principal dele mudou ("agora quero emagrecer", "meu foco virou correr melhor"): FAT_LOSS (emagrecer), HYPERTROPHY (ganhar massa), BODY_DEFINITION (definir), STRENGTH (força), CONDITIONING (condicionamento), HEALTH (saúde), RUNNING_PERFORMANCE (correr melhor), HYROX_PREPARATION ou SPORT_PERFORMANCE (render no esporte dele); nulo quando continua o de "currentGoal". Correr melhor pede RUNNING e HYROX pede a modalidade HYROX: se não estiver em "modalities", vai em "addModality". Só o objetivo mudando, deixe "weekdays" vazio e os outros campos nulos. "training" quando ele quiser o treino em si diferente: tudo o que ele pediu, inclusive o que já explicou em "conversation", nas palavras dele, numa frase que ele reconheça ("blocos de 3 semanas, cada um com uma ênfase: força, estabilidade, amplitude e resistência"; "divisão ABC com mais volume de glúteo"); nulo quando só a agenda muda. Mudança só no treino em si deixa "weekdays" vazio, "sessionMinutes" e "daysPerWeek" nulos. Mudar só o período do dia (manhã, tarde, noite) não refaz o protocolo: nesse caso deixe "weekdays" vazio, "sessionMinutes", "daysPerWeek" e "training" nulos e preencha só "slot". "instruction" é a orientação curta para quem monta o protocolo novo, nas palavras do pedido ("Sexta: corrida leve de cerca de 5 km e core; no máximo 60 min no total").
 - CLARIFY: falta uma informação essencial (qual treino, qual dia, se é só desta semana ou para sempre). Faça UMA pergunta, nunca a mesma que já está em "conversation". Com "clarificationsAsked" 2 ou mais, NÃO use CLARIFY.
 - DECLINE: o pedido atrapalharia (dor ou lesão ativa em "safety" ligada ao treino pedido, sete dias seguidos sem descanso, já há treino a mais nesta semana em "extraSessionsThisWeek"). Explique com cuidado e ofereça uma alternativa (descanso ativo, caminhada, mobilidade).
 
@@ -247,7 +269,7 @@ Regras:
 1. "request" é o que a recepção entendeu; se a mensagem e a conversa mostrarem o contrário, siga a mensagem. Leia "conversation": uma resposta curta ("1", "peito", "sábado", "isso") responde à SUA última pergunta; use-a e decida.
 5. Se o aluno conta que segue uma divisão própria, diferente do plano (ex.: "segunda costas, terça peito…"), não fique perguntando qual treino mover: diga com clareza o que o plano dele tem nesta semana, mova o que fizer sentido para hoje (MOVE_THIS_WEEK) e pergunte UMA vez se ele quer que o protocolo passe a seguir a divisão dele (isso é mudança de rotina).
 6. O treino que ele pede pode já ter sido feito ou não existir nesta semana: diga isso com naturalidade e ofereça o que existe.
-2. A resposta só é enviada se a mudança for aplicada: escreva como feito. MOVE_THIS_WEEK: diga qual treino foi para qual dia (e o que foi para o lugar dele, se houve troca) e que o link do dia já abre o treino certo. ADD_THIS_WEEK: diga qual treino entrou e em que dia, e que ele já aparece no link do dia. CHANGE_ROUTINE: diga o que muda e que o protocolo está sendo refeito com isso; a nova versão costuma chegar aqui em cerca de um dia, e até lá vale o plano atual. Só fale do treino de hoje se "week" tiver treino hoje.
+2. A resposta só é enviada se a mudança for aplicada: escreva como feito. MOVE_THIS_WEEK: diga qual treino foi para qual dia (e o que foi para o lugar dele, se houve troca) e que o link do dia já abre o treino certo. ADD_THIS_WEEK: diga qual treino entrou e em que dia, e que ele já aparece no link do dia. CHANGE_ROUTINE: diga o que muda e que o protocolo está sendo refeito com isso (com objetivo novo, o treino e a alimentação); a nova versão costuma chegar aqui em cerca de um dia, e até lá vale o plano atual. Só fale do treino de hoje se "week" tiver treino hoje.
 3. Você decide: nunca diga que vai levar o pedido a um profissional, nem que alguém vai avaliar ou aprovar.
 4. Mensagem curta de WhatsApp, na sua voz, sem jargão. Se ele já disse a distância, o tempo ou a modalidade, use isso; não pergunte de novo.`,
   tier: 'STANDARD',
@@ -360,6 +382,7 @@ const STRENGTH_ONLY: ScheduleRequestInput = {
     maxSessionsPerWeek: 4,
   },
   modalities: [{ modality: 'STRENGTH', level: 'INTERMEDIATE' }],
+  currentGoal: 'HYPERTROPHY',
 };
 
 const baseCase = {
@@ -410,6 +433,27 @@ export const scheduleRequestCases: EvalCase[] = [
         description: 'confirma o que ele pediu',
         rubric:
           'A resposta diz que o treino está sendo refeito em blocos de 3 semanas com as ênfases que ele pediu e que até a nova versão chegar vale o plano atual. Não diz que um profissional vai avaliar nem fala em mudança de dias.',
+      },
+    ],
+  },
+  {
+    ...baseCase,
+    id: 'objetivo-mudou-para-emagrecer',
+    title: 'Diz que agora quer emagrecer: o objetivo muda e a agenda fica como está',
+    input: {
+      ...STRENGTH_ONLY,
+      message: 'mudei de ideia, agora meu objetivo é emagrecer, não quero mais ganhar massa',
+    },
+    assertions: [
+      path('decision', 'eq', 'CHANGE_ROUTINE', 'o plano é refeito'),
+      path('routine.goal', 'eq', 'FAT_LOSS', 'leva o objetivo novo'),
+      path('routine.weekdays', 'lengthLte', 0, 'os dias não mudam'),
+      path('routine.addModality', 'eq', null, 'nenhuma modalidade entra'),
+      {
+        kind: 'judge',
+        description: 'confirma o objetivo novo, no treino e na alimentação',
+        rubric:
+          'A resposta confirma que o objetivo passa a ser emagrecer e que o treino e a alimentação estão sendo refeitos para isso. Não promete resultado, não culpa e não diz que alguém vai avaliar.',
       },
     ],
   },

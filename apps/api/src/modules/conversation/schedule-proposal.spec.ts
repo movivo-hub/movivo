@@ -24,6 +24,7 @@ const routine = {
   slot: null,
   addModality: null,
   removeModalities: [],
+  goal: null,
   training: null,
   instruction: 'instrução interna',
 } satisfies NonNullable<ScheduleRequestOutput['routine']>;
@@ -66,6 +67,13 @@ describe('pergunta antes de mudar a agenda', () => {
         routine: { ...routine, training: 'blocos de 3 semanas, um por ênfase. ' },
       }),
       'fica assim: blocos de 3 semanas, um por ênfase. Posso fazer?',
+    ],
+    [
+      decided({
+        decision: 'CHANGE_ROUTINE',
+        routine: { ...routine, goal: 'FAT_LOSS', daysPerWeek: 4 },
+      }),
+      'seu plano fica assim: o objetivo principal passa a ser *Emagrecimento*; 4 treinos por semana.',
     ],
   ])('conta o que muda, sem texto interno', (decision, expected) => {
     const question = proposalQuestion(decision, input);

@@ -18,6 +18,7 @@ const routine = {
   slot: 'EVENING' as const,
   addModality: null,
   removeModalities: [],
+  goal: null,
   training: null,
   instruction: 'Treinos no período da noite.',
 };
@@ -33,7 +34,7 @@ describe('mudança de rotina só de período', () => {
     ).toBe(true);
   });
 
-  it('mudar dias, tempo, quantidade ou modalidade continua refazendo o protocolo', () => {
+  it('mudar dias, tempo, quantidade, modalidade ou objetivo continua refazendo o protocolo', () => {
     expect(isSlotOnlyChange({ ...routine, weekdays: ['MON', 'WED'] }, current)).toBe(false);
     expect(isSlotOnlyChange({ ...routine, weekdays: ['MON', 'WED', 'SAT'] }, current)).toBe(false);
     expect(isSlotOnlyChange({ ...routine, sessionMinutes: 45 }, current)).toBe(false);
@@ -46,6 +47,7 @@ describe('mudança de rotina só de período', () => {
     ).toBe(false);
     expect(isSlotOnlyChange({ ...routine, removeModalities: ['STRENGTH'] }, current)).toBe(false);
     expect(isSlotOnlyChange({ ...routine, training: 'divisão ABC' }, current)).toBe(false);
+    expect(isSlotOnlyChange({ ...routine, goal: 'FAT_LOSS' }, current)).toBe(false);
   });
 
   it('sem período novo ou sem rotina registrada não é troca de período', () => {

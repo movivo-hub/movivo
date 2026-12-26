@@ -1801,6 +1801,7 @@ export class ConversationOrchestrator {
           }
         : null,
       modalities: view.training.modalities.map((m) => ({ modality: m.modality, level: m.level })),
+      currentGoal: view.goal?.declared.primary ?? null,
     };
     return { week, sessions, extra, input };
   }
@@ -1976,6 +1977,7 @@ export class ConversationOrchestrator {
             {
               addModality,
               removeModalities: routine.removeModalities ?? [],
+              goal: routine.goal ?? null,
               instruction: planInstruction(routine),
             },
             today,

@@ -105,7 +105,12 @@ import {
 } from './tasks/nutrition';
 import { repairNutrition } from './tasks/nutrition-repair';
 import { manualTrainingSkeleton } from './manual-protocol';
-import { openRoutineRequests, routineInstruction, routineRequestLines } from './routine-requests';
+import {
+  nutritionInstructionFor,
+  openRoutineRequests,
+  routineInstruction,
+  routineRequestLines,
+} from './routine-requests';
 import { runningTask } from './tasks/running';
 import { strategyTask, type StrategyInput } from './tasks/strategy';
 import { strengthTask } from './tasks/strength';
@@ -353,8 +358,7 @@ export class PlanGenerationService {
       triggerEventId,
       now: options.now,
       renewal: {
-        nutritionInstruction:
-          'Mantenha a base do plano alimentar atual; ajuste só o que o novo volume de treino pedir.',
+        nutritionInstruction: nutritionInstructionFor(requests),
         notes: [`Pedido que originou esta versão: ${routineRequestLines(requests).join(' | ')}`],
       },
     });

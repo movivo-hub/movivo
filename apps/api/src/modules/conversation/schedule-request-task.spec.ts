@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { DeclaredGoalKind } from '@movivo/shared';
+
 import type { ValidationContext } from '../../core/agents/agent-task';
 import {
   scheduleRequestCases,
@@ -7,6 +9,8 @@ import {
   type ScheduleRequestInput,
   type ScheduleRequestOutput,
 } from './schedule-request-task';
+
+type Routine = NonNullable<ScheduleRequestOutput['routine']>;
 
 const ctx: ValidationContext = { state: {}, methodology: {} };
 const input = scheduleRequestCases[0]?.input as ScheduleRequestInput;
@@ -101,6 +105,7 @@ describe('scheduleRequestValidators', () => {
           slot: null,
           addModality: { modality: 'STRENGTH', level: 'INTERMEDIATE' },
           removeModalities: [],
+          goal: null,
           training: null,
           instruction: 'Incluir mais musculação na semana.',
         },
@@ -122,6 +127,7 @@ describe('scheduleRequestValidators', () => {
           slot: null,
           addModality: null,
           removeModalities: [],
+          goal: null,
           training,
           instruction: 'Periodizar em blocos de 3 semanas.',
         },
@@ -129,6 +135,46 @@ describe('scheduleRequestValidators', () => {
       });
     expect(await violations(change('blocos de 3 semanas, um por ênfase'))).toEqual([]);
     expect((await violations(change(null))).map((v) => v.path)).toEqual(['routine']);
+  });
+
+  it('objetivo novo já é uma mudança; o mesmo objetivo não é', async () => {
+    const change = (goal: DeclaredGoalKind, over: Partial<Routine> = {}) =>
+      violations(
+        output({
+          decision: 'CHANGE_ROUTINE',
+          add: null,
+          routine: {
+            weekdays: [],
+            sessionMinutes: null,
+            daysPerWeek: null,
+            slot: null,
+            addModality: null,
+            removeModalities: [],
+            goal,
+            training: null,
+            instruction: 'Refazer para o objetivo novo.',
+            ...over,
+          },
+          reply: 'Fechado: o treino e a alimentação estão sendo refeitos para o objetivo novo.',
+        }),
+      );
+    expect(input.currentGoal).toBe('HYPERTROPHY');
+    expect(await change('FAT_LOSS')).toEqual([]);
+    expect((await change('HYPERTROPHY')).map((v) => v.path)).toEqual(['routine.goal']);
+
+    const running = { modality: 'RUNNING' as const, level: 'BEGINNER' as const };
+    expect((await change('RUNNING_PERFORMANCE')).map((v) => v.path)).toEqual([
+      'routine.addModality',
+    ]);
+    expect(await change('RUNNING_PERFORMANCE', { addModality: running })).toEqual([]);
+    expect(
+      (
+        await change('RUNNING_PERFORMANCE', {
+          addModality: running,
+          removeModalities: ['RUNNING'],
+        })
+      ).map((v) => v.path),
+    ).toContain('routine.addModality');
   });
 
   it('troca de modalidade: sai a que existe, entra a nova; nunca fica sem nenhuma', async () => {
@@ -140,6 +186,7 @@ describe('scheduleRequestValidators', () => {
       slot: null,
       addModality: null,
       removeModalities: [],
+      goal: null,
       training: null,
       instruction: 'Trocar a modalidade do plano.',
       ...patch,

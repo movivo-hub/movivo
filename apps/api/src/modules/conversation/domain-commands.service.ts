@@ -3,9 +3,11 @@ import { and, asc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 
 import {
   EVENT_TEXT_MAX_CHARS,
+  GOAL_MODALITY,
   type AvailabilityWindow,
   type CoachedModality,
   type CoachingAction,
+  type DeclaredGoalKind,
   type ModalityExperience,
   type NutritionPlanStructure,
   type StudentPreference,
@@ -28,6 +30,7 @@ import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { sessionLoad } from '../planning/calc/load';
 import { nextDeliveredVersion, nextPlanVersion } from '../planning/plan-versions';
 import { menuDayKcal, rescaleOption } from '../planning/calc/menu';
+import { changePrimaryGoal } from '../student-state/declared-goal';
 import { ScheduleService } from '../training/schedule.service';
 import { shortenedTo } from '../training/session-adjustment';
 
@@ -114,6 +117,7 @@ export class DomainCommands {
     change: {
       addModality: ModalityExperience | null;
       removeModalities?: readonly CoachedModality[];
+      goal?: DeclaredGoalKind | null;
       instruction: string;
     },
     today: string,
@@ -133,22 +137,8 @@ export class DomainCommands {
           .where(eq(studentProfiles.userId, userId));
       }
     }
-    if (change.addModality) {
-      const [row] = await tx
-        .select({ profile: studentProfiles.profile, version: studentProfiles.version })
-        .from(studentProfiles)
-        .where(eq(studentProfiles.userId, userId));
-      const current = row?.profile.modalities ?? [];
-      if (row && !current.some((m) => m.modality === change.addModality?.modality)) {
-        await tx
-          .update(studentProfiles)
-          .set({
-            profile: { ...row.profile, modalities: [...current, change.addModality] },
-            version: row.version + 1,
-          })
-          .where(eq(studentProfiles.userId, userId));
-      }
-    }
+    if (change.addModality) await this.addModality(tx, userId, change.addModality);
+    const goalChanged = change.goal ? await this.changeGoal(tx, userId, change.goal, today) : false;
     await this.events.record(tx, {
       userId,
       type: 'RoutineChangeRequested',
@@ -156,12 +146,47 @@ export class DomainCommands {
         instruction: change.instruction.slice(0, EVENT_TEXT_MAX_CHARS),
         modalityAdded: change.addModality?.modality ?? null,
         modalitiesRemoved: removed.join(',') || null,
+        goalChangedTo: goalChanged ? (change.goal ?? null) : null,
       },
     });
     return {
       command: 'training.change_routine',
       result: { ...recorded.result, modalityAdded: change.addModality?.modality ?? null },
     };
+  }
+
+  async changeGoal(
+    tx: TenantTransaction,
+    userId: string,
+    goal: DeclaredGoalKind,
+    today: string,
+  ): Promise<boolean> {
+    const changed = await changePrimaryGoal(tx, userId, goal, today);
+    const modality = GOAL_MODALITY[goal];
+    if (changed && modality) {
+      await this.addModality(tx, userId, { modality, level: 'BEGINNER', wantsToStart: true });
+    }
+    return changed;
+  }
+
+  private async addModality(
+    tx: TenantTransaction,
+    userId: string,
+    added: ModalityExperience,
+  ): Promise<void> {
+    const [row] = await tx
+      .select({ profile: studentProfiles.profile, version: studentProfiles.version })
+      .from(studentProfiles)
+      .where(eq(studentProfiles.userId, userId));
+    const current = row?.profile.modalities ?? [];
+    if (!row || current.some((m) => m.modality === added.modality)) return;
+    await tx
+      .update(studentProfiles)
+      .set({
+        profile: { ...row.profile, modalities: [...current, added] },
+        version: row.version + 1,
+      })
+      .where(eq(studentProfiles.userId, userId));
   }
 
   async setModalities(
