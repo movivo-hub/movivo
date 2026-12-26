@@ -20,7 +20,7 @@ import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { ExerciseCatalogProvider } from '../catalog/exercises/exercise-catalog-provider.service';
 import { DecisionExecutor } from '../coaching/decision/decision-executor.service';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
-import { FOOD_CHANGE_DOMAIN, planMentionsFood } from '../planning/food-change';
+import { FOOD_CHANGE_DOMAIN, planMentionsFood, planOffersAllergen } from '../planning/food-change';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
@@ -31,6 +31,7 @@ import {
   MESSAGE_VOLUME,
   NUTRITION_FOLLOW_UP,
 } from '../student-state/contact-preferences';
+import { FoodAllergyService } from '../student-state/food-allergy.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { saveDailyCheckIn } from '../training/daily-check-in';
 import { cameFromChat } from '../training/workout-log';
@@ -104,7 +105,14 @@ export const FOOD_PLAN_UNCHANGED_MESSAGE =
 export const FOOD_CONTEXT_MESSAGE =
   'Isso já vale para as próximas sugestões e para o seu próximo plano alimentar. Se quiser trocar algo do cardápio atual, é só me pedir.';
 
-export type FoodChange = { kind: 'RESTRICTION'; label: string } | { kind: 'DISLIKE'; food: string };
+const enumerate = new Intl.ListFormat('pt-BR');
+export const leaveOutMessage = (foods: readonly string[]) =>
+  `Até ele chegar, não coma nada com ${enumerate.format(foods)}, mesmo que apareça no plano de agora.`;
+
+export type FoodChange =
+  | { kind: 'RESTRICTION'; label: string }
+  | { kind: 'ALLERGY'; food: string }
+  | { kind: 'DISLIKE'; food: string };
 
 export function foodChangeOf(operation: RecordOperation): FoodChange | null {
   if (operation.type === 'DIETARY_RESTRICTION') {
@@ -113,6 +121,7 @@ export function foodChangeOf(operation: RecordOperation): FoodChange | null {
       label: operation.description ?? RESTRICTION_LABELS[operation.restriction],
     };
   }
+  if (operation.type === 'FOOD_ALLERGY') return { kind: 'ALLERGY', food: operation.allergen };
   if (operation.type === 'FOOD_PREFERENCE' && operation.value === 'DISLIKES') {
     return { kind: 'DISLIKE', food: operation.food };
   }
@@ -126,6 +135,11 @@ export function foodChangesToApply(
   if (planStructure === null || planStructure === undefined) return [];
   return changes.flatMap((change) => {
     if (change.kind === 'RESTRICTION') return [`passou a seguir ${change.label}`];
+    if (change.kind === 'ALLERGY') {
+      return planOffersAllergen(planStructure, change.food)
+        ? [`não pode comer ${change.food}`]
+        : [];
+    }
     return planMentionsFood(planStructure, change.food) ? [`não come ${change.food}`] : [];
   });
 }
@@ -166,6 +180,7 @@ export class RecordUpdateService {
     private readonly events: DomainEventRecorder,
     private readonly workouts: WorkoutLogService,
     private readonly commitments: CommitmentService,
+    private readonly allergies: FoodAllergyService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(RecordUpdateService.name);
@@ -201,11 +216,9 @@ export class RecordUpdateService {
       const line = await this.apply(userId, operation, snapshot);
       if (!line) continue;
       lines.push(line);
-      if (operation.type === 'FOOD_PREFERENCE' || operation.type === 'DIETARY_RESTRICTION') {
-        contextChanged = true;
-      }
       const change = foodChangeOf(operation);
       if (change) foodChanges.push(change);
+      if (change || operation.type === 'FOOD_PREFERENCE') contextChanged = true;
     }
     const foodPlan =
       foodChanges.length > 0 ? await this.requestFoodRebuild(userId, foodChanges) : null;
@@ -222,8 +235,15 @@ export class RecordUpdateService {
     const blocks: string[] = [];
     if (lines.length > 0) {
       blocks.push(`Pronto, atualizei:\n${lines.map((line) => `- ${line}`).join('\n')}`);
-      if (foodPlan === 'REBUILD') blocks.push(FOOD_PLAN_REBUILD_MESSAGE);
-      else if (foodPlan === 'UNCHANGED') blocks.push(FOOD_PLAN_UNCHANGED_MESSAGE);
+      if (foodPlan === 'REBUILD') {
+        const forbidden = foodChanges.flatMap((c) => (c.kind === 'ALLERGY' ? [c.food] : []));
+        blocks.push(
+          [
+            FOOD_PLAN_REBUILD_MESSAGE,
+            ...(forbidden.length > 0 ? [leaveOutMessage(forbidden)] : []),
+          ].join(' '),
+        );
+      } else if (foodPlan === 'UNCHANGED') blocks.push(FOOD_PLAN_UNCHANGED_MESSAGE);
       else if (contextChanged) blocks.push(FOOD_CONTEXT_MESSAGE);
     }
     if (output.clarification) blocks.push(output.clarification);
@@ -614,6 +634,21 @@ export class RecordUpdateService {
         if (outcome.verdict !== 'EXECUTE') return null;
         const label = RESTRICTION_LABELS[operation.restriction] ?? 'restrição alimentar';
         return `Registrei a sua restrição: ${operation.description ?? label}`;
+      }
+      case 'FOOD_ALLERGY': {
+        const { allergen, severity } = operation;
+        if (await this.allergies.add(userId, { allergen, severity })) {
+          return `${severity === 'INTOLERANCE' ? 'Intolerância' : 'Alergia'} a ${allergen}: anotada`;
+        }
+        const recorded = await this.recordPreference(userId, {
+          domain: 'FOOD',
+          key: foodPreferenceKey(allergen),
+          value: 'DISLIKES',
+          strength: 'STRONG',
+          origin: 'DECLARED',
+          confidence: 95,
+        });
+        return recorded ? `Anotei que você não come ${allergen}` : null;
       }
       case 'SCHEDULE_PREFERENCE': {
         const recorded = await this.recordPreference(userId, {

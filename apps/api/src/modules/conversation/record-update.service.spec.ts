@@ -8,6 +8,7 @@ import {
   FOOD_CONTEXT_MESSAGE,
   FOOD_PLAN_REBUILD_MESSAGE,
   FOOD_PLAN_UNCHANGED_MESSAGE,
+  leaveOutMessage,
   RecordUpdateService,
 } from './record-update.service';
 
@@ -35,6 +36,7 @@ function serviceWith(plans: unknown[], operations: RecordOperation[]) {
     {} as never,
     {} as never,
     { record } as never,
+    {} as never,
     {} as never,
     {} as never,
     logger as never,
@@ -100,6 +102,26 @@ describe('RecordUpdateService · mudança na alimentação pelo chat', () => {
     expect(record).not.toHaveBeenCalled();
   });
 
+  it('alergia nova refaz a dieta que tem o alimento e avisa para não comer até lá', async () => {
+    const nuts = { type: 'FOOD_ALLERGY', allergen: 'castanhas', severity: 'ALLERGY' } as const;
+    const shrimp = { ...nuts, allergen: 'camarão' };
+    const plan = { meals: [{ items: [{ name: 'Castanha-de-caju, torrada' }] }] };
+    const { service, record } = serviceWith([{ structure: plan }], [nuts, shrimp]);
+
+    const result = await service.handle(USER, 'tenho alergia a castanhas e camarão');
+
+    expect(result.reply).toContain(
+      `${FOOD_PLAN_REBUILD_MESSAGE} ${leaveOutMessage(['castanhas', 'camarão'])}`,
+    );
+    expect(leaveOutMessage(['castanhas', 'camarão'])).toContain('nada com castanhas e camarão');
+    expect(record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        payload: { domain: 'FOOD', change: 'não pode comer castanhas' },
+      }),
+    );
+  });
+
   it('gosto por um alimento não mexe no plano atual', async () => {
     const { service } = serviceWith(
       [{ structure: PLAN }],
@@ -135,6 +157,8 @@ describe('RecordUpdateService · peso de hoje', () => {
   });
 });
 
+const internalsOf = (service: RecordUpdateService) => service as unknown as Record<string, unknown>;
+
 describe('RecordUpdateService · treino contado e check-in', () => {
   const NOW = new Date('2026-12-22T15:00:00Z');
   const told = {
@@ -147,13 +171,19 @@ describe('RecordUpdateService · treino contado e check-in', () => {
     title: null,
   };
 
-  function setup(operations: RecordOperation[], removed = true, verdict = 'EXECUTE') {
+  function setup(
+    operations: RecordOperation[],
+    removed = true,
+    verdict = 'EXECUTE',
+    consented = true,
+  ) {
     const { db } = fakeTransaction([
       [sessionExecutions, [told, { ...told, id: 'do-link', source: 'LINK' }]],
     ]);
     const inputs: RecordUpdateInput[] = [];
     const remove = vi.fn(async () => removed);
     const drop = vi.fn(async () => undefined);
+    const addAllergy = vi.fn(async () => consented);
     const recordPreference = vi.fn(async () => undefined);
     const decideAndRun = vi.fn(
       async (...[, , , run]: Parameters<DecisionExecutor['decideAndRun']>) => {
@@ -177,10 +207,39 @@ describe('RecordUpdateService · treino contado e check-in', () => {
       {} as never,
       { remove } as never,
       { drop } as never,
+      { add: addAllergy } as never,
       { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() } as never,
     );
-    return { service, inputs, remove, drop, recordPreference };
+    return { service, inputs, remove, drop, recordPreference, addAllergy };
   }
+
+  it.each([
+    ['ALLERGY', 'Alergia a camarão: anotada'],
+    ['INTOLERANCE', 'Intolerância a camarão: anotada'],
+  ] as const)('alergia contada na conversa entra na ficha (%s)', async (severity, line) => {
+    const { service, addAllergy, recordPreference } = setup([
+      { type: 'FOOD_ALLERGY', allergen: 'camarão', severity },
+    ]);
+    internalsOf(service).requestFoodRebuild = vi.fn(async () => null);
+    expect((await service.handle(USER, 'tenho alergia a camarão', NOW)).reply).toContain(line);
+    expect(addAllergy).toHaveBeenCalledWith(USER, { allergen: 'camarão', severity });
+    expect(recordPreference).not.toHaveBeenCalled();
+  });
+
+  it('sem autorização de saúde, o alimento sai como o que ele não come', async () => {
+    const allergy = { type: 'FOOD_ALLERGY', allergen: 'camarão', severity: 'ALLERGY' } as const;
+    const { service, recordPreference } = setup([allergy], true, 'EXECUTE', false);
+    internalsOf(service).requestFoodRebuild = vi.fn(async () => null);
+    expect((await service.handle(USER, 'tenho alergia a camarão', NOW)).reply).toContain(
+      'Anotei que você não come camarão',
+    );
+    expect((recordPreference.mock.calls as unknown[][])[0]?.[2]).toMatchObject({
+      key: 'food:camarao',
+      value: 'DISLIKES',
+    });
+    const refused = setup([allergy], true, 'REVIEW', false);
+    expect((await refused.service.handle(USER, 'tenho alergia', NOW)).status).toBe('ASKED');
+  });
 
   it('apaga o treino que ele contou por engano e sabe qual veio da conversa', async () => {
     const { service, inputs, remove } = setup([{ type: 'WORKOUT_REMOVE', workoutRef: 'T1' }]);

@@ -194,7 +194,7 @@ const correction = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'corrigir_registro',
     description:
-      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser); nome ou quantidade soltos logo depois de um registro parecido ("era integral", "150 g") corrigem esse registro, sem criar outro. "alvo" CADASTRO: série, esforço ou duração de treino, treino contado aqui e anotado por engano, check-in, peso antigo, gostos, aversões e o que ele costuma comer ou beber, restrição alimentar, altura, rotina de cozinha e o contato com ele (menos mensagens, parar ou voltar a acompanhar a alimentação). Se ele está respondendo a uma pergunta sua sobre isso, o "trecho" é a resposta dele.',
+      'Corrige ou apaga o que já está registrado. "alvo" COMIDA: refeição do diário de hoje ou de ontem ("refeicao" e "ontem" quando ele disser); nome ou quantidade soltos logo depois de um registro parecido ("era integral", "150 g") corrigem esse registro, sem criar outro. "alvo" CADASTRO: série, esforço ou duração de treino, treino contado aqui e anotado por engano, check-in, peso antigo, gostos, aversões e o que ele costuma comer ou beber, restrição, alergia ou intolerância alimentar, altura, rotina de cozinha e o contato com ele (menos mensagens, parar ou voltar a acompanhar a alimentação). Se ele está respondendo a uma pergunta sua sobre isso, o "trecho" é a resposta dele.',
     input: z
       .object({
         trecho,

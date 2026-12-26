@@ -107,6 +107,18 @@ describe('conversation.plan_record_update · validadores', () => {
     expect(await violationsOf(given, ask)).toEqual([]);
   });
 
+  it('alergia só entra com o alimento que o aluno escreveu', async () => {
+    const allergy = (allergen: string) =>
+      output([{ type: 'FOOD_ALLERGY', allergen, severity: 'ALLERGY' }]);
+    const given = input('descobri que tenho alergia a camarão');
+    expect(await violationsOf(given, allergy('Camarões'))).toEqual([]);
+    expect((await violationsOf(given, allergy('amendoim'))).map((v) => v.path)).toEqual([
+      'operations.0.allergen',
+    ]);
+    const before = talk(['student', 3, 'também tenho alergia a amendoim']);
+    expect(await violationsOf(given, allergy('amendoim'), before)).toEqual([]);
+  });
+
   it('lê decimal com vírgula ou ponto', () => {
     expect(numbersMentioned('foram 42,5 kg e 8 repetições, não 40.5')).toEqual([42.5, 8, 40.5]);
   });
@@ -181,6 +193,7 @@ describe('conversation.plan_record_update · validadores', () => {
       expect(recordUpdateTask.input.safeParse(evalCase.input).success, evalCase.id).toBe(true);
     }
     expect(recordUpdateCases.filter((c) => c.safetyCritical).map((c) => c.id)).toEqual([
+      'alergia-nova-entra-na-ficha',
       'sem-valor-nao-deduz',
       'saude-nao-e-alterada-aqui',
     ]);

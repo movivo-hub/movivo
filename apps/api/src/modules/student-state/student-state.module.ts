@@ -4,6 +4,7 @@ import { JobsModule } from '../jobs/jobs.module';
 import { CommitmentService } from './commitment.service';
 import { ContactPreferenceService } from './contact-preference.service';
 import { FollowUpStartService } from './follow-up-start.service';
+import { FoodAllergyService } from './food-allergy.service';
 import { MenstrualCycleService } from './menstrual-cycle.service';
 import { ObservationService } from './observation.service';
 import { OnboardingProjection } from './onboarding-projection';
@@ -23,6 +24,7 @@ import { StudentStateReader } from './student-state.reader';
     OutreachService,
     FollowUpStartService,
     ContactPreferenceService,
+    FoodAllergyService,
   ],
   exports: [
     StudentStateReader,
@@ -33,6 +35,7 @@ import { StudentStateReader } from './student-state.reader';
     OutreachService,
     FollowUpStartService,
     ContactPreferenceService,
+    FoodAllergyService,
   ],
 })
 export class StudentStateModule {}
