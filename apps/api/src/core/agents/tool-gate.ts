@@ -12,6 +12,7 @@ import {
   type ToolRefusal,
   type ToolResult,
 } from './agent-tool';
+import { saidByStudent } from './student-quote';
 
 export interface ToolLedger {
   claim(key: string, ttlSeconds: number): Promise<boolean>;
@@ -28,16 +29,15 @@ const DAY_SECONDS = 86_400;
 
 export const TOOL_LIMITS = {
   callsPerMessage: 8,
-  writesPerMessage: 3,
+  writesPerMessage: 6,
   askingPerMessage: 1,
-  refusalsPerMessage: 3,
+  refusedStepsPerMessage: 3,
   writesPerHour: 20,
   callsPerDay: 200,
   resultChars: 1_500,
   claimTtlSeconds: DAY_SECONDS,
 } as const;
 
-const COUNTED_REFUSALS: ReadonlySet<ToolRefusal> = new Set(['NEGADO', 'INVALIDO']);
 const OUTCOMES: ReadonlySet<ToolResult['status']> = new Set([
   'DONE',
   'INFO',
@@ -53,20 +53,10 @@ const ASKING_OUTCOMES: ReadonlySet<ToolResult['status']> = new Set([
 const COMPLETED_OUTCOMES: ReadonlySet<ToolResult['status']> = new Set(['DONE', 'ALREADY_DONE']);
 const ANSWERING_OUTCOMES: ReadonlySet<ToolResult['status']> = new Set(['INFO', 'DONE']);
 const DELIMITER = /<\s*(\/?)\s*(dados|ferramenta)/gi;
-const EXCERPT_MIN_CHARS = 4;
 const NUMBER = /(\d+(?:[.,]\d+)?)(\s*(?:kg|quilos?|litros?|l)?\s+e\s+mei[oa]\b)?/gi;
 
 export function neutralizeDelimiters(text: string): string {
   return text.replace(DELIMITER, '‹$1$2');
-}
-
-function plain(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
 }
 
 export function numbersIn(text: string): number[] {
@@ -103,7 +93,7 @@ export class ToolGate {
   private calls = 0;
   private writes = 0;
   private asking = 0;
-  private refusals = 0;
+  private readonly refusedSteps = new Set<number>();
   private taintedAt = Number.POSITIVE_INFINITY;
   private quotaHit = false;
   private readonly seen = new Map<string, { step: number; result?: ToolResult }>();
@@ -133,7 +123,7 @@ export class ToolGate {
 
   get stopped(): boolean {
     return (
-      this.refusals >= TOOL_LIMITS.refusalsPerMessage ||
+      this.refusedSteps.size >= TOOL_LIMITS.refusedStepsPerMessage ||
       this.calls >= TOOL_LIMITS.callsPerMessage ||
       this.quotaHit
     );
@@ -219,13 +209,15 @@ export class ToolGate {
   ): Promise<ToolResult> {
     this.calls += 1;
     if (this.calls > TOOL_LIMITS.callsPerMessage) return refused('LIMITE', 'deixe para depois');
-    if (!tool) return this.refuse('NEGADO', 'ferramenta fora da lista');
+    if (!tool) return this.refuse(step, 'NEGADO', 'ferramenta fora da lista');
     if (step > this.taintedAt && tool.effect !== 'READ') {
-      return this.refuse('NEGADO', 'depois da evidência, só leitura');
+      return this.refuse(step, 'NEGADO', 'depois da evidência, só leitura');
     }
     const parsed = tool.input.safeParse(parsedArguments(call.arguments));
-    if (!parsed.success) return this.refuse('INVALIDO', 'argumentos inválidos');
-    if (!this.quoted(tool, parsed.data)) return this.refuse('INVALIDO', 'trecho fora da mensagem');
+    if (!parsed.success) return this.refuse(step, 'INVALIDO', 'argumentos inválidos');
+    if (!this.quoted(tool, parsed.data)) {
+      return this.refuse(step, 'INVALIDO', 'trecho fora da mensagem');
+    }
     const signature = createHash('sha256')
       .update(`${tool.name}:${JSON.stringify(parsed.data)}`)
       .digest('hex');
@@ -281,22 +273,18 @@ export class ToolGate {
     return result;
   }
 
-  private refuse(status: ToolRefusal, reason: string): ToolResult {
-    if (COUNTED_REFUSALS.has(status)) this.refusals += 1;
+  private refuse(step: number, status: ToolRefusal, reason: string): ToolResult {
+    this.refusedSteps.add(step);
     return refused(status, reason);
   }
 
   private quoted(tool: AgentTool, input: unknown): boolean {
     const excerpt = excerptOf(input);
     if (excerpt === undefined) return true;
-    const quote = plain(excerpt);
-    const sources = [this.context.currentMessage, this.context.pendingText ?? ''].map(plain);
-    const cited = sources.some(
-      (source) =>
-        source === quote ||
-        (quote.length >= EXCERPT_MIN_CHARS && ` ${source} `.includes(` ${quote} `)),
-    );
-    if (!quote || !cited) return false;
+    const { currentMessage, pendingText = '' } = this.context;
+    if (![currentMessage, pendingText].some((message) => saidByStudent(excerpt, message))) {
+      return false;
+    }
     const said = numbersIn(excerpt);
     return (tool.quotedNumbers?.(input) ?? []).every((value) => said.includes(value));
   }

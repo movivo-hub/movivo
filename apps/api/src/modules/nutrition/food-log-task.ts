@@ -10,7 +10,7 @@ import { shareDishWeight } from './dish-weight';
 const portionSchema = z.object({ label: z.string().max(80), grams: z.number() });
 
 export const foodLogInputSchema = z.object({
-  text: z.string().trim().min(2).max(500),
+  text: z.string().trim().min(2).max(1_000),
   mealHint: mealSlotSchema.nullable(),
   plan: z
     .array(
@@ -128,7 +128,7 @@ Regras:
 0. Um relato pode trazer MAIS DE UMA refeição ("de tarde comi dois pães com frango; o almoço foi arroz e asinha", "no café comi ovo e no almoço arroz"): uma entrada para cada refeição, com os alimentos dela. Nunca junte refeições diferentes numa entrada só e nunca deixe uma delas de fora. Uma refeição só = uma entrada só.
 1. Um item por alimento, com nome em português no padrão de tabela de composição ("arroz branco cozido", "feijão carioca cozido", "bife de patinho grelhado", "ovo de galinha mexido", "pão francês", "manteiga").
 2. Porção em gramas. Medida declarada ("200 g") → DECLARED. Medida caseira → HOUSEHOLD_MEASURE e converta (referências: colher de sopa de arroz cozido ≈ 25 g; concha de feijão ≈ 90 g; fatia de pão de forma ≈ 25 g; pão francês ≈ 50 g; ovo ≈ 50 g; copo de leite ≈ 200 g; banana média ≈ 100 g; filé de frango médio ≈ 120 g; bife médio ≈ 100 g; colher de chá de azeite ≈ 4 g; bisnaguinha ≈ 20 g; pão de queijo pequeno ≈ 20 g; fatia de queijo ≈ 30 g; fatia de bolo ≈ 100 g). Sem medida nenhuma → ESTIMATED com uma porção típica de adulto. Peso declarado de um prato com mais de um alimento ("230 g de macarrão com carne", "300 g de arroz com feijão", "180 g de frango com batata e molho") é o peso do prato TODO: reparta entre os itens sem passar do total declarado.
-3. "meal" de cada entrada: use "mealHint" se vier (ele vale para relato de uma refeição só); senão, SÓ a refeição que o aluno disser com palavras: o nome dela ("almocei", "no café", "jantei", "lanche da tarde", "ceia") ou o momento ligado ao treino ou ao sono ("antes do treino" = pré-treino, "depois do treino" = pós-treino, "antes de dormir" = ceia). NUNCA deduza a refeição pela hora ("às 17h", "agora") nem pelo tipo de comida (pão com ovo não é café da manhã por si só; muita gente almoça às 17h): se ele não disser qual refeição foi, "meal": null, e o sistema pergunta a ele. Período do dia sem o nome da refeição ("de tarde", "à noite", "de manhã") também é null: o sistema pergunta. O aluno pode registrar QUALQUER coisa que comeu ou bebeu, a qualquer hora, mesmo fora das refeições do plano (uma fruta, um doce, um café com leite, um beliscado): registre do mesmo jeito, sem exigir que esteja no cardápio. Sobremesa faz parte de uma refeição: "sobremesa do almoço" vai no almoço; "Sobremesa:" logo depois de uma refeição que o relato nomeia ("Almoço: arroz e frango. Sobremesa: bolo") entra na MESMA entrada dessa refeição, nunca numa entrada à parte. Sobremesa sem nenhuma refeição nomeada no relato → null. Comparar com outra refeição ("igual ao do almoço", "o mesmo de ontem", "sobrou do jantar") diz O QUE ele comeu, e não em qual refeição: copie os alimentos daquele registro em "recent" (com as gramas de lá, se ele não disser outras) e tire "meal" só das outras palavras dele.
+3. "meal" de cada entrada: use "mealHint" se vier (ele vale para relato de uma refeição só); senão, SÓ a refeição que o aluno disser com palavras: o nome dela ("almocei", "no café", "jantei", "lanche da tarde", "ceia") ou o momento ligado ao treino ou ao sono ("antes do treino" = pré-treino, "depois do treino" = pós-treino, "antes de dormir" = ceia). NUNCA deduza a refeição pela hora ("às 17h", "agora") nem pelo tipo de comida (pão com ovo não é café da manhã por si só; muita gente almoça às 17h): se ele não disser qual refeição foi, "meal": null, e o sistema pergunta a ele. Nome da refeição com erro de digitação vale ("cadê da manhã" é café da manhã). Período do dia sem o nome da refeição ("de tarde", "à noite", "de manhã") também é null: o sistema pergunta. O aluno pode registrar QUALQUER coisa que comeu ou bebeu, a qualquer hora, mesmo fora das refeições do plano (uma fruta, um doce, um café com leite, um beliscado): registre do mesmo jeito, sem exigir que esteja no cardápio. Sobremesa faz parte de uma refeição: "sobremesa do almoço" vai no almoço; "Sobremesa:" logo depois de uma refeição que o relato nomeia ("Almoço: arroz e frango. Sobremesa: bolo") entra na MESMA entrada dessa refeição, nunca numa entrada à parte. Sobremesa sem nenhuma refeição nomeada no relato → null. Comparar com outra refeição ("igual ao do almoço", "o mesmo de ontem", "sobrou do jantar") diz O QUE ele comeu, e não em qual refeição: copie os alimentos daquele registro em "recent" (com as gramas de lá, se ele não disser outras) e tire "meal" só das outras palavras dele.
 4. Se o relato for vago demais para qualquer item ("comi bem"), "entries" vazio e uma pergunta curta em "needsClarification". Não invente alimentos.
 5. Não comente se a refeição é boa ou ruim, não diga calorias (o sistema mostra os números). Em "needsClarification" nunca diga que não informa calorias: pergunte só o que falta para registrar.
 6. "Comi o que estava no plano" / "segui o cardápio" / "a opção B": use "plan" na refeição que ele disser (passo 3) e copie os itens e gramas daquela opção (a primeira, se ele não disser qual opção). Se ele não disser de qual refeição do plano, "entries" vazio e pergunte em "needsClarification" qual refeição do plano foi. Se disser que trocou algo ("sem o ovo", "com pão integral"), aplique a troca. Mesmo que o aluno só descreva em medidas caseiras, converta como no passo 2.
@@ -307,6 +307,19 @@ export const foodLogCases: EvalCase[] = [
     assertions: [
       path('entries.0.meal', 'eq', null, 'deixa a refeição para o aluno dizer'),
       path('entries.0.items', 'lengthGte', 3, 'arroz, feijão e frango'),
+    ],
+  },
+  {
+    ...baseCase,
+    id: 'dia-inteiro-com-erro-de-digitacao',
+    title: 'Dia inteiro numa mensagem, com o nome da refeição digitado errado',
+    input: {
+      text: 'Cadê da manhã\n200g bolo de cenoura\nAlmoço\n150g de arroz branco\n90g de frango grelhado\nLanche da tarde\n1 iogurte natural',
+      mealHint: null,
+    },
+    assertions: [
+      path('entries', 'lengthGte', 3, 'uma entrada por refeição'),
+      path('entries.*.meal', 'contains', 'BREAKFAST', 'o erro de digitação não muda a refeição'),
     ],
   },
   {

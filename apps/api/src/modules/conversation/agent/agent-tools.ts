@@ -179,7 +179,7 @@ const meal = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'registrar_refeicao',
     description:
-      'Registra no diário o que o aluno conta que comeu ou bebeu, hoje ou ontem. Não serve para pergunta sobre comida nem para o que ele ainda vai comer. No "trecho", inclua os alimentos, as quantidades, a refeição e o dia que ele disse.',
+      'Registra no diário o que o aluno conta que comeu ou bebeu, hoje ou ontem. Não serve para pergunta sobre comida nem para o que ele ainda vai comer. Várias refeições do mesmo dia vão numa chamada só: o "trecho" é a parte inteira em que ele conta, com o dia, as refeições, os alimentos e as quantidades. Chame de novo só para outro dia.',
     input: onlyExcerpt,
     effect: 'WRITE',
     asks: true,

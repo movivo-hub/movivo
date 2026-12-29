@@ -10,6 +10,7 @@ import {
 
 import type { StateContext } from '../../core/agents/agent-context';
 import type { StateSlice } from '../../core/agents/agent-task';
+import { hasToolMarkup } from '../../core/ai/tool-wire';
 import { HealthCipherService } from '../../core/database/health-cipher.service';
 import { HealthConsentService } from '../../core/database/health-consent.service';
 import {
@@ -798,6 +799,7 @@ export class StudentStateReader {
     const turns = [];
     for (const row of rows.reverse()) {
       const text = (await this.cipher.decryptText(row.content)).slice(0, TURN_CHARS);
+      if (row.direction !== 'INBOUND' && hasToolMarkup(text)) continue;
       turns.push({
         from: row.direction === 'INBOUND' ? 'student' : 'coach',
         at: row.at.toISOString(),

@@ -11,6 +11,7 @@ import type {
   ToolSpec,
 } from '../ai/ai.types';
 import { forCorrection } from '../ai/reasoning';
+import { hasToolMarkup } from '../ai/tool-wire';
 import type { Violation } from './agent-task';
 import type { ToolGate } from './tool-gate';
 
@@ -208,8 +209,10 @@ export class ToolLoop {
     correction = false,
   ): Promise<GatewayResult> {
     const { request } = turn;
+    const failed = (cause: unknown) => new ToolLoopError(request.gate.writesAttempted, { cause });
+    let result: GatewayResult;
     try {
-      const result = await this.gateway.complete({
+      result = await this.gateway.complete({
         tier: request.policy.tier,
         taskId: request.taskId,
         promptVersion: request.promptVersion,
@@ -225,10 +228,13 @@ export class ToolLoop {
         routeReason: request.policy.reason,
         ...(correction ? { correction } : {}),
       });
-      turn.costBrl += result.costBrl;
-      return result;
     } catch (cause) {
-      throw new ToolLoopError(request.gate.writesAttempted, { cause });
+      throw failed(cause);
     }
+    turn.costBrl += result.costBrl;
+    if (!result.toolCalls?.length && hasToolMarkup(result.text)) {
+      throw failed(new Error('o modelo escreveu a chamada de ferramenta como texto'));
+    }
+    return result;
   }
 }

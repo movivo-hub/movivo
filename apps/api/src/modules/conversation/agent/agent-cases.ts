@@ -325,6 +325,26 @@ const trajectoryCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'dia-inteiro-de-refeicoes',
+    title: 'As refeições de ontem numa mensagem só viram um registro só, com o dia junto',
+    message:
+      'Refeições ontem 15.12\nAlmoço: 180g de macarrão com molho e 100g de frango\n200 ml de suco\nLanche da tarde : 1 iogurte e granola\nJantar: 2 fatias de pizza',
+    intents: [{ intent: 'FOOD_LOG' }],
+    outcomes: {
+      FOOD_LOG: {
+        status: 'EXECUTED',
+        reply: 'Almoço, lanche da tarde e jantar de ontem anotados. Ontem: 1.720 kcal.',
+      },
+    },
+    assertions: [
+      onlyActions(['FOOD_LOG'], 'registra tudo numa vez'),
+      judge(
+        'conta o que foi anotado',
+        'A resposta diz que as refeições de ontem foram anotadas, sem código, sem comando técnico e sem pedir para o aluno mandar de novo.',
+      ),
+    ],
+  }),
+  agentCase({
     id: 'agua-somada',
     title: 'Duas garrafinhas viram um litro num registro só',
     message: 'bebi duas garrafinhas de 500 agora',
