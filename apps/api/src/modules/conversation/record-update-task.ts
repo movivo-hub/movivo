@@ -12,6 +12,33 @@ const ANSWER_WINDOW_MINUTES = 30;
 
 const score = z.number().int().min(1).max(5);
 
+const foodPreferenceSchema = z.object({
+  type: z.literal('FOOD_PREFERENCE'),
+  food: z.string().trim().min(2).max(40),
+  value: z.enum(['LIKES', 'DISLIKES']),
+});
+const dietaryRestrictionSchema = z.object({
+  type: z.literal('DIETARY_RESTRICTION'),
+  restriction: z.enum([
+    'VEGETARIAN',
+    'VEGAN',
+    'LACTOSE_FREE',
+    'GLUTEN_FREE',
+    'HALAL',
+    'KOSHER',
+    'OTHER',
+  ]),
+  description: z.string().trim().max(200).nullish(),
+});
+const newAllergySchema = foodAllergySchema.extend({ type: z.literal('FOOD_ALLERGY') });
+
+export const foodOperationSchema = z.discriminatedUnion('type', [
+  foodPreferenceSchema,
+  dietaryRestrictionSchema,
+  newAllergySchema,
+]);
+export type FoodOperation = z.infer<typeof foodOperationSchema>;
+
 export const recordUpdateInputSchema = z.object({
   message: z.string().trim().min(1).max(4_000),
   today: z.iso.date(),
@@ -109,30 +136,14 @@ export const recordOperationSchema = z.discriminatedUnion('type', [
     weightRef: z.string().max(8).nullable(),
     kg: z.number().min(30).max(300),
   }),
-  z.object({
-    type: z.literal('FOOD_PREFERENCE'),
-    food: z.string().trim().min(2).max(40),
-    value: z.enum(['LIKES', 'DISLIKES']),
-  }),
+  foodPreferenceSchema,
   z.object({
     type: z.literal('EXERCISE_PREFERENCE'),
     exerciseId: z.string().max(80),
     value: z.enum(['LIKES', 'DISLIKES']),
   }),
-  z.object({
-    type: z.literal('DIETARY_RESTRICTION'),
-    restriction: z.enum([
-      'VEGETARIAN',
-      'VEGAN',
-      'LACTOSE_FREE',
-      'GLUTEN_FREE',
-      'HALAL',
-      'KOSHER',
-      'OTHER',
-    ]),
-    description: z.string().trim().max(200).nullish(),
-  }),
-  foodAllergySchema.extend({ type: z.literal('FOOD_ALLERGY') }),
+  dietaryRestrictionSchema,
+  newAllergySchema,
   z.object({
     type: z.literal('SCHEDULE_PREFERENCE'),
     keepOrderAfterMiss: z.boolean(),

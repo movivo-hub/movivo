@@ -84,7 +84,7 @@ Regras:
 4. Postura e simetria vão em "observationsForProfessional" como pontos para avaliação de um profissional, nunca como diagnóstico.
 5. Sem julgamento estético, sem comparar com padrão de beleza, sem comentar rosto ou identidade, sem diagnóstico, sem promessa.
 6. Sempre traga ao menos uma limitação (luz, roupa, ângulo, horário das fotos, distância).
-7. ${PHYSIQUE_READING_RULES} Faça a avaliação física pelas fotos de AGORA (as de início servem de referência para o que mudou). Se "comparable" for false, deixe tudo em "physique" vazio.`,
+7. ${PHYSIQUE_READING_RULES} Faça a avaliação física pelas fotos de AGORA (as de início servem de referência para o que mudou). Posição só com foto de agora entra na avaliação física, sem comparação. Se "comparable" for false, deixe tudo em "physique" vazio.`,
   tier: 'VISION',
   methodology: [],
   state: [],

@@ -71,6 +71,7 @@ export class CheckInService {
           userId,
           kind: 'WEEKLY',
           questions,
+          createdAt: now,
           expiresAt: new Date(now.getTime() + EXPIRES_IN_DAYS * 86_400_000),
         })
         .returning(),

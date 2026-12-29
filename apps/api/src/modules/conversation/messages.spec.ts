@@ -6,6 +6,7 @@ import {
   ESCALATED_MESSAGE,
   FALLBACK_MESSAGE,
   FORBIDDEN_TOPIC_MESSAGE,
+  linkMessage,
   oldPrintMessage,
   slotPreferenceMessage,
   startDateMessage,
@@ -29,6 +30,24 @@ describe('mensagens de início e período', () => {
 
   it('registra o período preferido sem refazer o protocolo', () => {
     expect(slotPreferenceMessage('à noite')).toMatch(/^Anotado: você prefere treinar à noite\./);
+  });
+});
+
+describe('pedido de link', () => {
+  const day = 'https://movivo.test/hoje/a';
+
+  it('traz o link do dia e, quando houver, o do formulário em aberto', () => {
+    expect(linkMessage({ day, reassessment: null, checkIn: null })).toBe(
+      `Aqui está o seu link: ${day}`,
+    );
+    const all = linkMessage({
+      day,
+      reassessment: 'https://movivo.test/reavaliacao/b',
+      checkIn: 'https://movivo.test/check-in/c',
+    }).split('\n---\n');
+    expect(all).toHaveLength(3);
+    expect(all[1]).toMatch(/^A reavaliação do fim do ciclo .*\/reavaliacao\/b$/);
+    expect(all[2]).toMatch(/^O check-in da semana .*\/check-in\/c$/);
   });
 });
 

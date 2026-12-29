@@ -100,7 +100,14 @@ function build(options: {
     faq: { match: vi.fn(async () => null) },
     guardrails: { evaluate: vi.fn(async () => []) },
     retrieval: null,
-    links: { shortUrl: vi.fn(async () => 'https://movivo/hoje/x') },
+    links: {
+      shortUrl: vi.fn(async () => 'https://movivo/hoje/x'),
+      current: vi.fn(async () => ({
+        day: 'https://movivo/hoje/x',
+        reassessment: null,
+        checkIn: null,
+      })),
+    },
     executions: { finish },
     executor: { decideAndRun },
     foodChat: {

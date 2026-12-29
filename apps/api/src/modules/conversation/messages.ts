@@ -2,6 +2,7 @@ import { CHAT_REPLY, FIXED_CHAT_REPLY_KINDS, paceClock, type FixedChatReply } fr
 
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 import { addDays } from '../planning/calc/week-planner';
+import type { StudentLinks } from '../training/training-link.service';
 import type { LoggedWorkout } from '../training/workout-log';
 
 export const EMERGENCY_MESSAGE =
@@ -280,8 +281,15 @@ export const FOOD_QUERY_CLARIFICATION =
 export const NO_SESSION_TODAY_MESSAGE =
   'Hoje você não tem treino marcado no plano, então não há o que encurtar.';
 
-export function linkMessage(link: string): string {
-  return `Aqui está o seu link: ${link}`;
+export function linkMessage({ day, reassessment, checkIn }: StudentLinks): string {
+  return [
+    `Aqui está o seu link: ${day}`,
+    reassessment &&
+      `A reavaliação do fim do ciclo também está aberta, leva uns 5 minutos: ${reassessment}`,
+    checkIn && `O check-in da semana também está aberto, leva uns 3 minutos: ${checkIn}`,
+  ]
+    .filter(Boolean)
+    .join(WHATSAPP_BUBBLE_SEPARATOR);
 }
 
 export function workoutReportMessage(link: string): string {

@@ -158,6 +158,30 @@ describe('MagicAccess', () => {
     );
   });
 
+  it.each([
+    [undefined, '#token=abc&next=/alimentacao', '/alimentacao'],
+    ['/check-in' as const, '#token=abc', '/check-in'],
+    ['/reavaliacao' as const, '#token=abc', '/reavaliacao'],
+  ])('o novo link leva para a mesma página do link vencido (%s)', async (fixed, hash, next) => {
+    routes({
+      '/api/training/access/peek': { ok: true, body: {} },
+      '/api/training/access/resend': { ok: true, body: { status: 'SENT' } },
+      '/api/training/access': { ok: false, body: { message: 'Este link expirou.' } },
+      '/api/training/day': { ok: false, body: {} },
+    });
+    openWith(hash);
+    render(<MagicAccess fixedNext={fixed} />);
+
+    fireEvent.click(screen.getAllByRole('button')[0] as HTMLElement);
+    fireEvent.click(await screen.findByRole('button', { name: 'Receber novo link no WhatsApp' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Enviamos um novo link');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/training/access/resend',
+      expect.objectContaining({ body: JSON.stringify({ token: 'abc', next }) }),
+    );
+  });
+
   it('mostra que está abrindo enquanto valida o link', async () => {
     routes({
       '/api/training/access/peek': { ok: true, body: {} },

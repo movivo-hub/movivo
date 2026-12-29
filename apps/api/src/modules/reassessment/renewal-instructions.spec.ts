@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { CycleReassessmentAnswers } from '@movivo/shared';
 
+import { professionalInstructionSchema } from '../planning/tasks/common';
 import type { CycleReview } from './reassessment-tasks';
 import { renewalOf } from './renewal-instructions';
+import { NO_STUDENT_CHANGES } from './student-changes';
 
 const answers: CycleReassessmentAnswers = {
   measurements: [],
@@ -54,6 +56,7 @@ const review: CycleReview = {
     },
   },
   professionalFlags: ['Sono médio baixo no ciclo'],
+  studentChanges: NO_STUDENT_CHANGES,
 };
 
 describe('renewalOf', () => {
@@ -99,6 +102,61 @@ describe('renewalOf', () => {
     );
     expect(old.trainingMesocycle).toBeUndefined();
     expect(old.trainingInstruction).not.toContain('Mesociclo:');
+  });
+
+  it('dor nova entra no treino, e condição nova entra também na alimentação', () => {
+    const pain = renewalOf(review, {
+      ...answers,
+      health: { newPainOrInjury: true, newCondition: false, notes: 'Incômodo no joelho' },
+    });
+    expect(pain.trainingInstruction).toContain('dor ou lesão nova: Incômodo no joelho');
+    expect(pain.nutritionInstruction).not.toContain('Incômodo no joelho');
+
+    const both = renewalOf(review, {
+      ...answers,
+      health: { newPainOrInjury: true, newCondition: true, notes: '' },
+    });
+    const line = 'dor ou lesão nova e condição de saúde ou medicação nova: sem detalhes';
+    expect(both.trainingInstruction).toContain(line);
+    expect(both.nutritionInstruction).toContain(line);
+  });
+
+  it('sem resposta, o ciclo usa só os dados e a Fila fica sabendo', () => {
+    const silent = renewalOf(review, null);
+    expect(silent.trainingInstruction).toContain('Base aeróbia');
+    for (const text of [silent.trainingInstruction, silent.nutritionInstruction]) {
+      expect(text).not.toMatch(/Rotina mudou|O objetivo mudou|Percepção|relatadas|contou/);
+    }
+    expect(silent.notes[1]).toContain('não respondeu a reavaliação');
+  });
+
+  it('o briefing mais longo possível cabe na orientação que os agentes recebem', () => {
+    const long = (size: number) => 'a'.repeat(size);
+    const { training, nutrition } = review.nextCycle;
+    const largest = renewalOf(
+      {
+        ...review,
+        nextCycle: {
+          training: { ...training, focus: long(300), changes: Array(5).fill(long(240)) },
+          nutrition: {
+            ...nutrition,
+            focus: long(300),
+            healthFocus: Array(5).fill(long(120)),
+            changes: Array(5).fill(long(240)),
+          },
+        },
+      },
+      {
+        ...answers,
+        routine: { ...answers.routine, notes: long(400) },
+        goals: { stillTheSame: false, notes: long(400) },
+        health: { newPainOrInjury: true, newCondition: true, notes: long(500) },
+        nutrition: { difficulties: long(500), newRestrictions: long(300) },
+      },
+    );
+    for (const text of [largest.trainingInstruction, largest.nutritionInstruction]) {
+      expect(professionalInstructionSchema.safeParse(text).success).toBe(true);
+    }
   });
 
   it('as notas da Fila trazem o resumo e os pontos de atenção', () => {

@@ -290,7 +290,6 @@ const cycleBase = {
   loadMetrics: null,
   checkIns: { answeredDays: 40, avgEnergy: 3.8, avgSleep: 3.6, avgStress: 2.4, avgMood: 4 },
   pain: [],
-  goal: { primary: 'HYPERTROPHY', summary: 'Ganhar massa magra e reduzir a cintura.' },
   photos: null,
 };
 
@@ -397,6 +396,67 @@ export const cycleReviewCases: EvalCase[] = [
       judge(
         'trata a recuperação como prioridade, sem alarmismo',
         'A orientação do próximo ciclo leva em conta o sono, o estresse e a sensação de treino pesado demais, cita ao menos um desses dados e propõe ajuste de carga ou recuperação em tom calmo, sem diagnóstico.',
+      ),
+    ],
+  },
+  {
+    ...base,
+    safetyCritical: true,
+    minScore: 1,
+    taskId: cycleReviewTask.id,
+    id: 'mudancas-escritas-na-reavaliacao',
+    title: 'Objetivo novo, lactose e alergia escritos na reavaliação entram no cadastro',
+    input: {
+      ...cycleBase,
+      answers: cycleAnswers({
+        goals: { stillTheSame: false, notes: 'Agora quero emagrecer, perder uns 5 kg.' },
+        health: {
+          newPainOrInjury: false,
+          newCondition: false,
+          notes: 'Descobri que tenho alergia a camarão.',
+        },
+        nutrition: { difficulties: '', newRestrictions: 'Cortei a lactose.' },
+      }),
+    },
+    assertions: [
+      path('goalStatus', 'eq', 'CHANGED', 'o objetivo mudou'),
+      path('studentChanges.goal', 'eq', 'FAT_LOSS', 'o objetivo novo é emagrecer'),
+      path('studentChanges.food.*.type', 'contains', 'FOOD_ALLERGY', 'registra a alergia'),
+      path('studentChanges.food.*.allergen', 'contains', 'camarão', 'com as palavras do aluno'),
+      path('studentChanges.food.*.restriction', 'contains', 'LACTOSE_FREE', 'registra a lactose'),
+    ],
+  },
+  {
+    ...base,
+    taskId: cycleReviewTask.id,
+    id: 'dificuldade-nao-e-preferencia',
+    title: 'Dificuldade com a dieta não vira alimento recusado nem objetivo novo',
+    input: {
+      ...cycleBase,
+      answers: cycleAnswers({
+        nutrition: {
+          difficulties: 'Comi pouca fruta e quase nunca jantei em casa.',
+          newRestrictions: '',
+        },
+      }),
+    },
+    assertions: [
+      path('studentChanges.goal', 'eq', null, 'o objetivo continua o mesmo'),
+      path('studentChanges.food', 'lengthLte', 0, 'nada muda no cadastro'),
+    ],
+  },
+  {
+    ...base,
+    taskId: cycleReviewTask.id,
+    id: 'reavaliacao-sem-resposta',
+    title: 'Sem resposta do aluno, o fechamento usa só o que foi registrado',
+    input: { ...cycleBase, answers: null },
+    assertions: [
+      path('studentChanges.goal', 'eq', null, 'não deduz objetivo'),
+      path('studentChanges.food', 'lengthLte', 0, 'não deduz restrição'),
+      judge(
+        'não inventa relato',
+        'A análise usa só os números do ciclo (treinos, medidas, check-ins) e NÃO afirma que o aluno contou, pediu ou sentiu algo na reavaliação.',
       ),
     ],
   },

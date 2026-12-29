@@ -67,10 +67,12 @@ describe('ReassessmentForm', () => {
     expect(await screen.findByText(/Não há reavaliação aberta/)).toBeInTheDocument();
   });
 
-  it('já respondida não mostra o formulário de novo', async () => {
+  it('respondida ou renovada sem resposta, não mostra o formulário e diz que o plano chega', async () => {
     api.getReassessment.mockResolvedValue({ ...VIEW, status: 'ANALYZED' });
     render(<ReassessmentForm />);
-    expect(await screen.findByText(/já respondeu a reavaliação/)).toBeInTheDocument();
+    expect(await screen.findByText('Reavaliação encerrada')).toBeInTheDocument();
+    expect(screen.getByText(/próximo plano de treino e de alimentação chega/)).toBeInTheDocument();
+    expect(screen.queryByText(/Você já respondeu/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Enviar reavaliação' })).not.toBeInTheDocument();
   });
 
@@ -184,6 +186,8 @@ describe('ReassessmentForm', () => {
     await screen.findByRole('heading', { name: 'Saúde e alimentação' });
     await pick('Teve alguma dor ou lesão nova?', 'Sim');
     await pick('Surgiu alguma condição de saúde ou mudança de medicação?', 'Não');
+    expect(screen.getByText(/Eu te respondo no WhatsApp/)).toBeVisible();
+    expect(screen.queryByText(/profissional da equipe vai olhar/)).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Conta o que aconteceu'), 'Dor no joelho');
     await userEvent.click(screen.getByRole('button', { name: 'Enviar reavaliação' }));
 

@@ -9,6 +9,7 @@ import { QueueManager } from '../jobs/queue-manager.service';
 import type { WhatsappOutboundJob } from '../jobs/whatsapp-outbound.contract';
 import { WorkerFactory } from '../jobs/worker.factory';
 import { mondayOf } from '../planning/calc/week-planner';
+import { currentCycleOf } from '../reassessment/current-cycle';
 import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import {
   firstNameOf,
@@ -69,13 +70,14 @@ export class CheckInScheduler implements OnModuleInit {
         const marker = this.keys.forUser(student.userId, 'check-in', 'week', mondayOf(local.date));
         if ((await this.redis.exists(marker)) === 1) continue;
         if (!(await this.followUp.allows(student.userId, 'WEEKLY', now))) continue;
+        if (!options.force && (await this.cycleEndsOn(student.userId)) === local.date) continue;
         await this.checkIns.open(student.userId, now);
         const link = await this.links.shortUrl(student.userId, { next: '/check-in' });
         const outbound: WhatsappOutboundJob = {
           userId: student.userId,
           type: 'CHECKIN_MESSAGE',
           dedupeId: `check-in-${mondayOf(local.date)}`,
-          text: `${firstNameOf(student.name)}, hora do check-in da semana. Leva um minuto e ajuda a gente a ajustar o seu plano: ${link}`,
+          text: `${firstNameOf(student.name)}, hora do check-in da semana. Leva uns 3 minutos e ajuda a gente a ajustar o seu plano: ${link}`,
         };
         await this.queues.enqueue(QUEUE.whatsappOutbound, 'check-in-link', outbound, {
           jobId: `wa-check-in-${student.userId}-${mondayOf(local.date)}`,
@@ -92,5 +94,10 @@ export class CheckInScheduler implements OnModuleInit {
     }
     if (failed > 0) throw new Error(`${failed} aluno(s) sem check-in nesta varredura`);
     return { status: 'SCANNED', eligible: eligible.length, sent };
+  }
+
+  private async cycleEndsOn(userId: string): Promise<string | undefined> {
+    const cycle = await this.db.runAsUser(userId, 'USER', (tx) => currentCycleOf(tx, userId));
+    return cycle?.lastDay;
   }
 }

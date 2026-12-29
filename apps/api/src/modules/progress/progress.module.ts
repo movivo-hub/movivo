@@ -81,6 +81,7 @@ import { WeeklyReviewService } from './weekly-review.service';
   ],
   exports: [
     AgentMessenger,
+    FormMessageService,
     GoalProgressService,
     WeeklyReviewService,
     PreferenceExtractionService,

@@ -40,6 +40,7 @@ import { DomainCommands } from './domain-commands.service';
 import { KEEP_ORDER_AFTER_MISS } from '../student-state/onboarding-projection';
 import {
   recordUpdateTask,
+  type FoodOperation,
   type RecordOperation,
   type RecordUpdateInput,
 } from './record-update-task';
@@ -128,20 +129,24 @@ export function foodChangeOf(operation: RecordOperation): FoodChange | null {
   return null;
 }
 
+function changeText(change: FoodChange): string {
+  if (change.kind === 'RESTRICTION') return `passou a seguir ${change.label}`;
+  return `${change.kind === 'ALLERGY' ? 'não pode comer' : 'não come'} ${change.food}`;
+}
+
+function touchesPlan(change: FoodChange, planStructure: unknown): boolean {
+  if (change.kind === 'RESTRICTION') return true;
+  return change.kind === 'ALLERGY'
+    ? planOffersAllergen(planStructure, change.food)
+    : planMentionsFood(planStructure, change.food);
+}
+
 export function foodChangesToApply(
   changes: readonly FoodChange[],
   planStructure: unknown,
 ): string[] {
   if (planStructure === null || planStructure === undefined) return [];
-  return changes.flatMap((change) => {
-    if (change.kind === 'RESTRICTION') return [`passou a seguir ${change.label}`];
-    if (change.kind === 'ALLERGY') {
-      return planOffersAllergen(planStructure, change.food)
-        ? [`não pode comer ${change.food}`]
-        : [];
-    }
-    return planMentionsFood(planStructure, change.food) ? [`não come ${change.food}`] : [];
-  });
+  return changes.filter((change) => touchesPlan(change, planStructure)).map(changeText);
 }
 
 export function foodPreferenceKey(food: string): string {
@@ -269,6 +274,22 @@ export class RecordUpdateService {
       snapshot,
     );
     return { status: 'EXECUTED', reply };
+  }
+
+  async recordFood(
+    userId: string,
+    operations: readonly FoodOperation[],
+    now: Date = new Date(),
+  ): Promise<string[]> {
+    const snapshot = await this.snapshot(userId, now);
+    const recorded: string[] = [];
+    for (const operation of operations) {
+      if (!(await this.apply(userId, operation, snapshot))) continue;
+      const change = foodChangeOf(operation);
+      if (change) recorded.push(changeText(change));
+      else if (operation.type === 'FOOD_PREFERENCE') recorded.push(`gosta de ${operation.food}`);
+    }
+    return recorded;
   }
 
   private async requestFoodRebuild(
@@ -628,7 +649,7 @@ export class RecordUpdateService {
         const outcome = await this.executor.decideAndRun(
           userId,
           recordUpdateTask.id,
-          proposal(action, 'O aluno informou uma restrição alimentar pelo WhatsApp.'),
+          proposal(action, 'O aluno informou uma restrição alimentar.'),
           (tx) => this.commands.recordConstraint(tx, userId, action, input.today),
         );
         if (outcome.verdict !== 'EXECUTE') return null;
@@ -734,11 +755,8 @@ export class RecordUpdateService {
     const outcome = await this.executor.decideAndRun(
       userId,
       recordUpdateTask.id,
-      proposal(
-        { type: 'RECORD_PREFERENCE', preference },
-        'O aluno declarou esta preferência pelo WhatsApp.',
-      ),
-      (tx) => this.commands.recordPreference(tx, userId, preference, ['whatsapp']),
+      proposal({ type: 'RECORD_PREFERENCE', preference }, 'O aluno declarou esta preferência.'),
+      (tx) => this.commands.recordPreference(tx, userId, preference, ['relato do aluno']),
     );
     return outcome.verdict === 'EXECUTE';
   }

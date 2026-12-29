@@ -134,6 +134,31 @@ describe('RecordUpdateService · mudança na alimentação pelo chat', () => {
   });
 });
 
+describe('RecordUpdateService · alimentação contada na reavaliação', () => {
+  it('grava cada item e devolve o que mudou, sem pedir outra dieta além da do novo ciclo', async () => {
+    const { service, record } = serviceWith([{ structure: PLAN }], []);
+    (service as unknown as Record<string, unknown>).apply = vi.fn(
+      async (_user: string, operation: RecordOperation) =>
+        operation.type === 'FOOD_PREFERENCE' && operation.food === 'jiló' ? null : 'gravado',
+    );
+    await expect(
+      service.recordFood(USER, [
+        { type: 'DIETARY_RESTRICTION', restriction: 'VEGAN', description: null },
+        { type: 'FOOD_ALLERGY', allergen: 'camarão', severity: 'ALLERGY' },
+        { type: 'FOOD_PREFERENCE', food: 'arroz', value: 'DISLIKES' },
+        { type: 'FOOD_PREFERENCE', food: 'aveia', value: 'LIKES' },
+        { type: 'FOOD_PREFERENCE', food: 'jiló', value: 'DISLIKES' },
+      ]),
+    ).resolves.toEqual([
+      'passou a seguir alimentação vegana',
+      'não pode comer camarão',
+      'não come arroz',
+      'gosta de aveia',
+    ]);
+    expect(record).not.toHaveBeenCalled();
+  });
+});
+
 describe('RecordUpdateService · peso de hoje', () => {
   it.each([
     ['2026-11-11', 'P1'],

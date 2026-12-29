@@ -19,6 +19,7 @@ import {
   coachingDecisions,
   coachingProposals,
   conversations,
+  cycleReassessments,
   executionMetrics,
   executionSets,
   foodLogs,
@@ -53,9 +54,11 @@ import { weightOutlook } from '../planning/calc/energy';
 import { planWeekOf } from '../planning/calc/rollover';
 import { mondayOf } from '../planning/calc/week-planner';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
+import { lastDayOfCycle } from '../reassessment/cycle-end';
 import { trainingDatesOf } from '../training/training-day';
 import { contactRequests, readContactPreferences } from './contact-preferences';
 import { readConversationWindow } from './conversation-window';
+import { cycleEndNote } from './cycle-end-note';
 import { readMemorySlice } from './memory-slice';
 import { cycleView } from './menstrual-cycle';
 import { hasCycleConsent, loadCycleStarts } from './menstrual-cycle.service';
@@ -404,6 +407,15 @@ export class StudentStateReader {
         .join(' × ');
       entry.sets = entry.sets ? `${entry.sets}, ${label || '—'}` : label || '—';
     }
+    const [reassessment] = await tx
+      .select({
+        status: cycleReassessments.status,
+        cycleEndedOn: cycleReassessments.cycleEndedOn,
+      })
+      .from(cycleReassessments)
+      .where(eq(cycleReassessments.userId, userId))
+      .orderBy(desc(cycleReassessments.cycleEndedOn))
+      .limit(1);
     const agenda = await tx
       .select({
         scheduledOn: scheduledSessions.scheduledOn,
@@ -438,6 +450,10 @@ export class StudentStateReader {
             startsOn: plan.startsOn,
             summary: plan.structure.summary,
             phases: plan.structure.phases,
+            endsOn: lastDayOfCycle(
+              plan.startsOn,
+              plan.structure.phases.map((phase) => phase.weeks),
+            ),
             currentWeek: planWeekOf(
               { startsOn: plan.startsOn, phases: plan.structure.phases },
               mondayOf(today),
@@ -446,6 +462,7 @@ export class StudentStateReader {
             sessions: sessionsView,
           }
         : null,
+      cycleEnd: cycleEndNote(reassessment, plan?.startsOn ?? null),
       last21Days: executions.map(recentWorkout),
       lastLoads,
       ...agendaOf(agenda, today),

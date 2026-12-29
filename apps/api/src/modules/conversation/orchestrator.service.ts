@@ -791,7 +791,7 @@ export class ConversationOrchestrator {
     }
     const settled = asking ? withAskingRecord(plan, setAside) : plan;
     const flow = asking ?? (settled.flow ? await this.outcomeOf(ctx, settled.flow, routed) : null);
-    const link = plan.link ? msg.linkMessage(await this.links.shortUrl(ctx.userId)) : null;
+    const link = plan.link ? msg.linkMessage(await this.links.current(ctx.userId, ctx.now)) : null;
     const executed = [...records, ...(flow ? [flow] : [])].map((outcome) => outcome.status);
     const literal = records.map((outcome) => outcome.reply);
     if (!needsVoice(settled, records)) {
@@ -948,7 +948,7 @@ export class ConversationOrchestrator {
       case 'LINK_REQUEST':
         return {
           status: 'INFORMED',
-          reply: msg.linkMessage(await this.links.shortUrl(userId)),
+          reply: msg.linkMessage(await this.links.current(userId, now)),
           intent: intent.intent,
         };
       case 'HUMAN_REVIEW':
@@ -1134,7 +1134,7 @@ export class ConversationOrchestrator {
       fallback: msg.PAIN_MESSAGE,
     });
     if (!asksForLink(text) || !result.reply) return result;
-    const link = msg.linkMessage(await this.links.shortUrl(userId));
+    const link = msg.linkMessage(await this.links.current(userId));
     return { ...result, reply: `${result.reply}${WHATSAPP_BUBBLE_SEPARATOR}${link}` };
   }
 

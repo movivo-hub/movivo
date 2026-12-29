@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 
+import type { CycleReassessmentAnswers } from '@movivo/shared';
+
 import { checkIns, planSessions, sessionExecutions } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { changeRequestOf } from '../checkin-v2/questions';
@@ -29,6 +31,21 @@ export class FormMessageService {
     );
     const change = changeRequestOf(checkIn?.questions ?? [], checkIn?.answers ?? {});
     if (change) await this.say(userId, `check-in_${checkInId}`, change.text, change.question);
+  }
+
+  async health(
+    userId: string,
+    reassessmentId: string,
+    { newPainOrInjury, newCondition, notes }: CycleReassessmentAnswers['health'],
+  ): Promise<void> {
+    if (!newPainOrInjury && !newCondition) return;
+    const [question, answer] = newPainOrInjury
+      ? ['Teve alguma dor ou lesão nova?', 'Sim, tive dor ou lesão nova.']
+      : [
+          'Surgiu alguma condição de saúde ou mudança de medicação?',
+          'Sim, surgiu uma condição de saúde ou mudança de medicação.',
+        ];
+    await this.say(userId, `reassessment_${reassessmentId}`, notes || answer, question);
   }
 
   async urgentComment(userId: string, executionId: string): Promise<boolean> {

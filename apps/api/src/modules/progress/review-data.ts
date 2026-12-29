@@ -153,19 +153,19 @@ export async function collectWeeks(
   }
 
   const checkIns = await tx
-    .select({ answers: checkInsTable.answers, answeredAt: checkInsTable.answeredAt })
+    .select({ answers: checkInsTable.answers, askedAt: checkInsTable.createdAt })
     .from(checkInsTable)
     .where(
       and(
         eq(checkInsTable.userId, userId),
         eq(checkInsTable.status, 'ANSWERED'),
-        gte(checkInsTable.answeredAt, new Date(`${from}T00:00:00Z`)),
-        lte(checkInsTable.answeredAt, new Date(`${to}T23:59:59Z`)),
+        gte(checkInsTable.createdAt, new Date(`${from}T00:00:00Z`)),
+        lte(checkInsTable.createdAt, new Date(`${to}T23:59:59Z`)),
       ),
     )
-    .orderBy(checkInsTable.answeredAt);
+    .orderBy(checkInsTable.createdAt);
   for (const row of checkIns) {
-    const week = row.answeredAt && of(row.answeredAt.toISOString().slice(0, 10));
+    const week = of(row.askedAt.toISOString().slice(0, 10));
     if (week && row.answers) week.checkIn = checkInOf(row.answers);
   }
   return starts.map((start) => weeks.get(start) ?? empty(start));

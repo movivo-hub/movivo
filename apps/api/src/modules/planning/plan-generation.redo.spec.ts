@@ -161,6 +161,50 @@ describe('PlanGenerationService.retryFromFailureCase', () => {
     });
   });
 
+  it.each([
+    ['RoutineChangeRequested', 'regenerateForRoutine'],
+    ['RaceRegistered', 'regenerateForRace'],
+    ['PreferenceObserved', 'regenerateNutritionForFood'],
+  ] as const)('pedido do aluno que falhou (%s) é repetido como ele pediu', async (type, method) => {
+    const { service, adjust } = setup([
+      { subject: { triggerEventId: 'evt-pedido', redoDomain: 'TRAINING' } },
+      { type },
+    ]);
+    const repeated = vi
+      .spyOn(service, method)
+      .mockResolvedValue({ status: 'SKIPPED', reason: 'NO_ADJUSTMENT' });
+    await service.retryFromFailureCase('aluno-1', 'falha-1', { triggerEventId: 'evt-caso' });
+    expect(repeated).toHaveBeenCalledWith('aluno-1', 'evt-pedido', { now: undefined });
+    expect(adjust).not.toHaveBeenCalled();
+  });
+
+  it('ajuste feito pela equipe volta com a mesma orientação', async () => {
+    const { service, adjust } = setup([
+      {
+        subject: {
+          triggerEventId: 'manual',
+          redoDomain: 'NUTRITION',
+          instruction: 'Menos opções no jantar',
+        },
+      },
+    ]);
+    await service.retryFromFailureCase('aluno-1', 'falha-1');
+    expect(adjust).toHaveBeenCalledWith('aluno-1', 'NUTRITION', 'Menos opções no jantar', {});
+  });
+
+  it('falha da reavaliação de ciclo é retomada pela própria reavaliação', async () => {
+    const { service, adjust } = setup([
+      { subject: { source: 'CYCLE_REASSESSMENT', reassessmentId: 'r1' } },
+    ]);
+    const generate = vi.spyOn(service, 'generate');
+    await expect(service.retryFromFailureCase('aluno-1', 'falha-1')).resolves.toEqual({
+      status: 'SKIPPED',
+      reason: 'NO_ADJUSTMENT',
+    });
+    expect(generate).not.toHaveBeenCalled();
+    expect(adjust).not.toHaveBeenCalled();
+  });
+
   it('sem caso de origem refaz só o protocolo do domínio; sem nada, a geração inicial', async () => {
     const domainOnly = setup([{ subject: { redoDomain: 'NUTRITION' } }]);
     await domainOnly.service.retryFromFailureCase('aluno-1', 'falha-1');

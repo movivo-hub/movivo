@@ -56,6 +56,12 @@ import { WorkoutPrintService } from './workout-print.service';
     RecordUpdateService,
     WorkoutPrintService,
   ],
-  exports: [ConversationOrchestrator, ConversationStore, DomainCommands, FoodChatService],
+  exports: [
+    ConversationOrchestrator,
+    ConversationStore,
+    DomainCommands,
+    FoodChatService,
+    RecordUpdateService,
+  ],
 })
 export class ConversationModule {}

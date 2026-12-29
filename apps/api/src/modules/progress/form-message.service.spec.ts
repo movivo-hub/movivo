@@ -51,6 +51,26 @@ describe('o que o aluno escreve no formulário chega à conversa', () => {
     }
   });
 
+  it('dor ou condição nova da reavaliação chega à conversa com a pergunta que ele respondeu', async () => {
+    const { service, push } = setup(checkIns, null);
+    const none = { newPainOrInjury: false, newCondition: false, notes: '' };
+    await service.health(USER, 'r1', none);
+    expect(push).not.toHaveBeenCalled();
+    await service.health(USER, 'r1', { ...none, newPainOrInjury: true, notes: 'Dói o joelho' });
+    await service.health(USER, 'r1', { ...none, newPainOrInjury: true });
+    await service.health(USER, 'r1', { ...none, newCondition: true });
+    expect(push).toHaveBeenNthCalledWith(1, USER, {
+      text: 'Dói o joelho',
+      ts: expect.any(Number),
+      messageId: 'reassessment_r1',
+      replyTo: 'Teve alguma dor ou lesão nova?',
+    });
+    expect(push.mock.calls.slice(1).map(([, message]) => message.text)).toEqual([
+      'Sim, tive dor ou lesão nova.',
+      'Sim, surgiu uma condição de saúde ou mudança de medicação.',
+    ]);
+  });
+
   it('treino interrompido ou com sinal de risco no texto é respondido na hora', async () => {
     const stopped = setup(
       sessionExecutions,

@@ -170,6 +170,7 @@ function repairInstructionOf(
 }
 
 const TRAINING_TEXT_READ_KEY = 'training_text_read';
+const MANUAL_TRIGGER = 'manual';
 
 export class PlanningBlocked extends Error {
   constructor(
@@ -248,11 +249,19 @@ export class PlanGenerationService {
 
   async generate(
     userId: string,
-    options: { triggerEventId?: string | null; now?: Date; renewal?: PlanRenewal } = {},
+    options: {
+      triggerEventId?: string | null;
+      now?: Date;
+      renewal?: PlanRenewal;
+      failureSubject?: Record<string, string>;
+    } = {},
   ): Promise<PlanGenerationResult> {
     const triggerEventId = options.triggerEventId ?? null;
-    return this.withFailureCase(userId, triggerEventId, () =>
-      this.run(userId, triggerEventId, options.now ?? new Date(), options.renewal),
+    return this.withFailureCase(
+      userId,
+      triggerEventId,
+      () => this.run(userId, triggerEventId, options.now ?? new Date(), options.renewal),
+      { subject: options.failureSubject },
     );
   }
 
@@ -326,7 +335,9 @@ export class PlanGenerationService {
         .from(exceptionCases)
         .where(and(eq(exceptionCases.id, failureCaseId), eq(exceptionCases.userId, userId))),
     );
-    const { sourceCaseId, redoDomain } = failure?.subject ?? {};
+    const { source, sourceCaseId, redoDomain, instruction, triggerEventId } =
+      failure?.subject ?? {};
+    if (source === 'CYCLE_REASSESSMENT') return { status: 'SKIPPED', reason: 'NO_ADJUSTMENT' };
     if (sourceCaseId) {
       const [source] = await this.db.runAsSystem((tx) =>
         tx
@@ -339,10 +350,36 @@ export class PlanGenerationService {
         return this.redoFromCase(userId, sourceCaseId, outcome, options);
       }
     }
+    const redone = await this.repeatRequest(userId, triggerEventId, options.now);
+    if (redone) return redone;
     if (redoDomain === 'TRAINING' || redoDomain === 'NUTRITION') {
-      return this.adjust(userId, redoDomain, undefined, options);
+      return this.adjust(userId, redoDomain, instruction, options);
     }
     return this.generate(userId, options);
+  }
+
+  private async repeatRequest(
+    userId: string,
+    triggerEventId: string | undefined,
+    now?: Date,
+  ): Promise<PlanGenerationResult | null> {
+    if (!triggerEventId || triggerEventId === MANUAL_TRIGGER) return null;
+    const [request] = await this.db.runAsSystem((tx) =>
+      tx
+        .select({ type: domainEvents.type })
+        .from(domainEvents)
+        .where(and(eq(domainEvents.id, triggerEventId), eq(domainEvents.userId, userId))),
+    );
+    switch (request?.type) {
+      case 'RoutineChangeRequested':
+        return this.regenerateForRoutine(userId, triggerEventId, { now });
+      case 'RaceRegistered':
+        return this.regenerateForRace(userId, triggerEventId, { now });
+      case 'PreferenceObserved':
+        return this.regenerateNutritionForFood(userId, triggerEventId, { now });
+      default:
+        return null;
+    }
   }
 
   async regenerateForRoutine(
@@ -675,7 +712,14 @@ export class PlanGenerationService {
               });
         return this.finishAdjust(userId, domain, proposed);
       },
-      { domain, sourceCaseId: options.sourceCaseId },
+      {
+        domain,
+        subject: {
+          redoDomain: domain,
+          ...(options.sourceCaseId ? { sourceCaseId: options.sourceCaseId } : {}),
+          ...(instruction ? { instruction } : {}),
+        },
+      },
     );
   }
 
@@ -758,7 +802,7 @@ export class PlanGenerationService {
     userId: string,
     triggerEventId: string | null,
     work: () => Promise<PlanGenerationResult>,
-    redo?: { domain: 'TRAINING' | 'NUTRITION'; sourceCaseId?: string },
+    failure: { domain?: 'TRAINING' | 'NUTRITION'; subject?: Record<string, string> },
   ): Promise<PlanGenerationResult> {
     try {
       return await work();
@@ -770,17 +814,13 @@ export class PlanGenerationService {
             : `Não foi possível gerar o plano automaticamente: ${error.message}`;
         const reason = summary.replace('Não foi possível gerar o plano automaticamente: ', '');
         const domain =
-          error instanceof PlanningBlocked ? error.domain : (redo?.domain ?? 'GENERAL');
+          error instanceof PlanningBlocked ? error.domain : (failure.domain ?? 'GENERAL');
         const exceptionCaseId = await this.db.runAsSystem((tx) =>
           this.pipeline.openFailureCase(tx, {
             userId,
             domain,
             summary,
-            subject: {
-              triggerEventId: triggerEventId ?? 'manual',
-              ...(redo ? { redoDomain: redo.domain } : {}),
-              ...(redo?.sourceCaseId ? { sourceCaseId: redo.sourceCaseId } : {}),
-            },
+            subject: { triggerEventId: triggerEventId ?? MANUAL_TRIGGER, ...failure.subject },
             priority: 'HIGH',
             ...(error instanceof AgentTaskError ? { diagnostics: failureDiagnostics(error) } : {}),
           }),

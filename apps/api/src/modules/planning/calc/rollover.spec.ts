@@ -5,6 +5,7 @@ import type { PlanPhase, PlanSession } from '@movivo/shared';
 import { devMethodologyParameters } from '../../../core/database/seed-methodology';
 import { recoveryDose } from './params';
 import {
+  firstWeekOf,
   horizonWeeks,
   isDeloadWeek,
   phaseOfWeek,
@@ -30,6 +31,16 @@ describe('continuidade da agenda', () => {
     expect(weekIndexOf('2026-12-13', '2026-12-07')).toBe(0);
     expect(weekIndexOf('2026-12-13', '2026-12-14')).toBe(0);
     expect(weekIndexOf('2026-12-13', '2027-01-18')).toBe(5);
+  });
+
+  it('início até quinta vale a própria semana; de sexta em diante, a seguinte', () => {
+    const starts = ['2026-12-07', '2026-12-10', '2026-12-11', '2026-12-13'];
+    expect(starts.map(firstWeekOf)).toEqual([
+      '2026-12-07',
+      '2026-12-07',
+      '2026-12-14',
+      '2026-12-14',
+    ]);
   });
 
   it('a semana leve é a última da fase que termina com deload', () => {

@@ -8,8 +8,11 @@ export const DELOAD_FACTOR = 0.7;
 
 const MS_WEEK = 7 * 86_400_000;
 
+export const firstWeekOf = (startsOn: string) => mondayOf(addDays(startsOn, 3));
+
 export function weekIndexOf(startsOn: string, weekStart: string): number {
-  const elapsed = Date.parse(`${weekStart}T00:00:00Z`) - Date.parse(`${startsOn}T00:00:00Z`);
+  const first = Date.parse(`${firstWeekOf(startsOn)}T00:00:00Z`);
+  const elapsed = Date.parse(`${weekStart}T00:00:00Z`) - first;
   return Math.max(0, Math.round(elapsed / MS_WEEK));
 }
 

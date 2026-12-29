@@ -31,6 +31,7 @@ import { sessionLoad } from '../planning/calc/load';
 import { nextDeliveredVersion, nextPlanVersion } from '../planning/plan-versions';
 import { menuDayKcal, rescaleOption } from '../planning/calc/menu';
 import { changePrimaryGoal } from '../student-state/declared-goal';
+import { replacedBy } from '../student-state/replaced-constraint';
 import { ScheduleService } from '../training/schedule.service';
 import { shortenedTo } from '../training/session-adjustment';
 
@@ -61,14 +62,7 @@ export class DomainCommands {
           isNull(studentConstraints.supersededAt),
         ),
       );
-    const replace = active.filter((c) => {
-      if (constraint.kind === 'AVAILABILITY') return true;
-      return (
-        constraint.kind === 'AVAILABILITY_OVERRIDE' &&
-        c.constraint.kind === 'AVAILABILITY_OVERRIDE' &&
-        c.constraint.weekStart === constraint.weekStart
-      );
-    });
+    const replace = active.filter(({ constraint: before }) => replacedBy(before, constraint));
     if (replace.length > 0) {
       await tx
         .update(studentConstraints)

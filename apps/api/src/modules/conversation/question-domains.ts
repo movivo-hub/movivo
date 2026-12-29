@@ -29,7 +29,7 @@ const TOPIC_DOMAINS: Record<Exclude<QuestionTopic, 'TRAINING'>, readonly Methodo
 };
 
 const PRODUCT_TERMS =
-  /\b(link|pagina|site|app|aplicativo|baixar|pdf|check-?in|cronometro|evolucao|como funciona|movivo|lembretes?|que horas chega)\b/;
+  /\b(link|pagina|site|app|aplicativo|baixar|pdf|check-?in|cronometro|evolucao|como funciona|movivo|lembretes?|que horas chega|reavaliacao|(?:proximo|novo|fim do) ciclo|(?:acaba|termina|vence) (?:o |meu |esse |este )?(?:plano|protocolo|ciclo))\b/;
 
 export function trainingDomainsOf(message: string): readonly MethodologyDomain[] {
   const folded = fold(message);

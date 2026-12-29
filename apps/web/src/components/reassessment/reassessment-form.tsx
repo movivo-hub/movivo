@@ -434,7 +434,7 @@ export function ReassessmentForm() {
               healthNotes,
               setHealthNotes,
               500,
-              'Um profissional da equipe vai olhar com cuidado antes de montar o próximo ciclo.',
+              'Eu te respondo no WhatsApp, e isso entra no seu próximo ciclo.',
             )}
         </QuestionSection>
         <QuestionSection title="Alimentação">
@@ -527,10 +527,11 @@ export function ReassessmentForm() {
     content = (
       <StatusScreen
         icon={<CircleCheck aria-hidden="true" className="size-12 text-verde-pulso" />}
-        title="Reavaliação já respondida"
+        title="Reavaliação encerrada"
       >
         <p className="max-w-md text-body text-muted-foreground">
-          Você já respondeu a reavaliação deste ciclo. O próximo protocolo está a caminho.
+          A reavaliação deste ciclo já foi fechada. O seu próximo plano de treino e de alimentação
+          chega pelo WhatsApp.
         </p>
       </StatusScreen>
     );

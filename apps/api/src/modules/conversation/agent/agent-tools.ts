@@ -410,7 +410,7 @@ const flow = (ports: AgentToolPorts) =>
 - RECEITA: quer a receita de um prato ou com o que tem em casa; "prato", "refeicao" e "disponivel" quando ele disser.
 - PROVA: quer se preparar para uma prova, mudar ou desistir dela, ou contou o resultado.
 - ABASTECIMENTO_DE_PROVA: contou como foi o teste de gel, cafeína ou hidratação no treino.
-- LINK: pediu o link do treino, do plano, do dia ou do check-in, mesmo em dia sem treino. "Me manda o treino de pernas" pede o conteúdo daquele treino, não o link: conte você.
+- LINK: pediu o link do treino, do plano, do dia, do check-in ou da reavaliação, mesmo em dia sem treino. "Me manda o treino de pernas" pede o conteúdo daquele treino, não o link: conte você.
 - REVISAO_HUMANA: pediu para falar com uma pessoa da equipe.`,
     input: z
       .object({

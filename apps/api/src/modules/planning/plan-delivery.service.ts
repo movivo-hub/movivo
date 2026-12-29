@@ -1,7 +1,13 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, eq, isNotNull } from 'drizzle-orm';
 
-import { nutritionPlans, trainingPlans, users } from '../../core/database/schema';
+import {
+  anamnesisSessionPhotos,
+  bodyAssessments,
+  nutritionPlans,
+  trainingPlans,
+  users,
+} from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { localDate, weekdayOf } from '../../core/time/student-clock';
 import { QUEUE } from '../jobs/jobs.config';
@@ -26,6 +32,9 @@ export function protocolsReadyBubbles(firstName: string | null): string[] {
     ].join('\n\n'),
   ];
 }
+
+export const UNREAD_PHOTOS_MESSAGE =
+  'Sobre as suas fotos: elas não permitiram uma avaliação física confiável, então montamos o plano com o que você contou. Na reavaliação do fim do ciclo você pode mandar novas: corpo inteiro, boa luz, roupa justa e a câmera na altura do quadril.';
 
 export const PROTOCOLS_READY_DOCUMENTS: readonly WhatsappDocument[] = [
   {
@@ -157,7 +166,10 @@ export class PlanDelivery implements OnModuleInit {
       userId,
       type: 'CONVERSATION_MESSAGE',
       dedupeId,
-      text: protocolsReadyBubbles(await this.firstName(userId)).join(WHATSAPP_BUBBLE_SEPARATOR),
+      text: [
+        ...protocolsReadyBubbles(await this.firstName(userId)),
+        ...((await this.photosWithoutReading(userId)) ? [UNREAD_PHOTOS_MESSAGE] : []),
+      ].join(WHATSAPP_BUBBLE_SEPARATOR),
       documents: PROTOCOLS_READY_DOCUMENTS,
     };
     await this.enqueueWithGuidance(userId, 'plan-ready', job);
@@ -189,6 +201,24 @@ export class PlanDelivery implements OnModuleInit {
         .limit(2),
     );
     return rows.length >= 2;
+  }
+
+  private async photosWithoutReading(userId: string): Promise<boolean> {
+    if (await this.hadPreviousPlan(userId, 'TRAINING')) return false;
+    return this.db.runAsSystem(async (tx) => {
+      const [photo] = await tx
+        .select({ id: anamnesisSessionPhotos.id })
+        .from(anamnesisSessionPhotos)
+        .where(eq(anamnesisSessionPhotos.userId, userId))
+        .limit(1);
+      if (!photo) return false;
+      const [reading] = await tx
+        .select({ id: bodyAssessments.id })
+        .from(bodyAssessments)
+        .where(eq(bodyAssessments.userId, userId))
+        .limit(1);
+      return reading === undefined;
+    });
   }
 
   private async startsLater(userId: string): Promise<string | null> {
