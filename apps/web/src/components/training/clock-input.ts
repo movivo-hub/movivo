@@ -1,4 +1,5 @@
 const SHORTEST_WORKOUT_SECONDS = 5 * 60;
+const LONGEST_WORKOUT_SECONDS = 10 * 60 * 60;
 
 export function maskClock(raw: string, maxDigits: number): string {
   return raw
@@ -17,6 +18,7 @@ export function clockSeconds(text: string): number | null {
 
 export function workoutSeconds(text: string): number | null {
   const seconds = clockSeconds(text);
-  if (seconds === null || text.split(':').length !== 2) return seconds;
+  if (seconds === null || seconds > LONGEST_WORKOUT_SECONDS) return null;
+  if (text.split(':').length !== 2) return seconds;
   return seconds < SHORTEST_WORKOUT_SECONDS ? seconds * 60 : seconds;
 }
