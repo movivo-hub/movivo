@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 
+import { randomUUID } from 'node:crypto';
+
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -27,6 +29,7 @@ import {
 import { TenantDatabase } from '../src/core/database/tenant-database.service';
 import { PROTOCOL_REVIEW_WINDOW_MS } from '../src/modules/coaching/policy/protocol-review-window';
 import { PublishedPolicies } from '../src/modules/coaching/policy/published-policies';
+import { DomainEventRecorder } from '../src/modules/domain-events/domain-event-recorder';
 import { PlanGenerationService } from '../src/modules/planning/plan-generation.service';
 import { PlanPublisher } from '../src/modules/planning/plan-publisher.service';
 import { PlanViewService } from '../src/modules/planning/plan-view.service';
@@ -233,6 +236,132 @@ describe('geração do plano', () => {
         { version: 2, deliveredVersion: null, status: 'DRAFT' },
         { version: 3, deliveredVersion: 2, status: 'ACTIVE' },
       ]),
+    );
+  });
+
+  it('pedidos seguidos viram um plano só, e o rascunho antigo não entra no lugar do novo', async () => {
+    const answered = fakeRunner.run.bind(fakeRunner);
+    const run = vi
+      .spyOn(fakeRunner, 'run')
+      .mockImplementation(
+        async (...args) =>
+          ({ ...(await answered(...args)), modelRunIds: [randomUUID()] }) as Awaited<
+            ReturnType<typeof answered>
+          >,
+      );
+    const userId = await createStudent(db, created);
+    await service.generate(userId, { now: TODAY });
+    await releaseOptionalProtocols(app, userId, TODAY);
+    const ask = (instruction: string) =>
+      db.runAsSystem((tx) =>
+        app.get(DomainEventRecorder).record(tx, {
+          userId,
+          type: 'RoutineChangeRequested',
+          payload: { instruction, modalityAdded: null, modalitiesRemoved: null },
+        }),
+      );
+
+    const first = await ask('Quatro dias por semana.');
+    expect((await service.regenerateForRoutine(userId, first, { now: TODAY })).status).toBe(
+      'PENDING_REVIEW',
+    );
+    const second = await ask('Blocos de 3 semanas, um por ênfase.');
+    expect(await service.regenerateForRoutine(userId, first, { now: TODAY })).toEqual({
+      status: 'SKIPPED',
+      reason: 'NO_ADJUSTMENT',
+    });
+    expect((await service.regenerateForRoutine(userId, second, { now: TODAY })).status).toBe(
+      'PENDING_REVIEW',
+    );
+    const strategies = run.mock.calls.filter(([task]) => task.id === 'goals.define_strategy');
+    const asked = String(
+      (strategies.at(-1)?.[1] as { professionalInstruction?: string }).professionalInstruction,
+    );
+    expect(asked).toContain('Quatro dias por semana.');
+    expect(asked).toContain('Blocos de 3 semanas, um por ênfase.');
+
+    await releaseOptionalProtocols(app, userId, TODAY);
+    const plans = await db.runAsSystem((tx) =>
+      tx
+        .select({ version: trainingPlans.version, status: trainingPlans.status })
+        .from(trainingPlans)
+        .where(eq(trainingPlans.userId, userId))
+        .orderBy(trainingPlans.version),
+    );
+    expect(plans).toEqual([
+      { version: 1, status: 'SUPERSEDED' },
+      { version: 2, status: 'SUPERSEDED' },
+      { version: 3, status: 'ACTIVE' },
+    ]);
+    const outcomes = (await protocolCases(userId)).map((row) => row.resolution?.outcome).sort();
+    expect(outcomes).toEqual([
+      'AUTO_RELEASED',
+      'AUTO_RELEASED',
+      'AUTO_RELEASED',
+      'AUTO_RELEASED',
+      'SUPERSEDED',
+      'SUPERSEDED',
+    ]);
+    expect((await service.regenerateForRoutine(userId, second, { now: TODAY })).status).toBe(
+      'SKIPPED',
+    );
+    run.mockRestore();
+  });
+
+  it('plano trocado começa amanhã, mantém o treino de hoje e guarda o ajuste de calorias', async () => {
+    const userId = await createStudent(db, created);
+    await service.generate(userId, { now: TODAY });
+    await releaseOptionalProtocols(app, userId, TODAY);
+    const active = () =>
+      db.runAsSystem(async (tx) => {
+        const [training] = await tx
+          .select()
+          .from(trainingPlans)
+          .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
+        const [nutrition] = await tx
+          .select()
+          .from(nutritionPlans)
+          .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
+        if (!training || !nutrition) throw new Error('faltou plano ativo');
+        return { training, nutrition: nutrition.structure };
+      });
+    const scheduled = (planId: string) =>
+      db.runAsSystem((tx) =>
+        tx
+          .select({ on: scheduledSessions.scheduledOn, status: scheduledSessions.status })
+          .from(scheduledSessions)
+          .where(eq(scheduledSessions.planId, planId)),
+      );
+    const first = await active();
+    expect(first.training.startsOn).toBe('2026-11-04');
+    expect(first.nutrition.energyAdjustmentKcal).toBe(0);
+    expect((await scheduled(first.training.id)).map((s) => s.on)).toContain('2026-11-04');
+
+    await db.runAsSystem((tx) =>
+      app.get(DomainCommands).adjustEnergyTarget(tx, userId, {
+        type: 'ADJUST_ENERGY_TARGET',
+        deltaKcal: -100,
+      }),
+    );
+    expect((await active()).nutrition.energyAdjustmentKcal).toBe(-100);
+
+    await service.generate(userId, {
+      now: TODAY,
+      renewal: { nutritionInstruction: 'Mantenha a base do plano atual.', notes: [] },
+    });
+    await releaseOptionalProtocols(app, userId, TODAY);
+    const second = await active();
+    expect(second.training.startsOn).toBe('2026-11-05');
+    expect(await scheduled(first.training.id)).toEqual([{ on: '2026-11-04', status: 'PLANNED' }]);
+    const next = await scheduled(second.training.id);
+    expect(next.every((s) => s.on >= '2026-11-05')).toBe(true);
+    const frequency = second.training.structure.sessions.reduce((n, s) => n + s.weeklyFrequency, 0);
+    expect(next.filter((s) => s.on <= '2026-11-08').length).toBeLessThan(frequency);
+    expect(next.filter((s) => s.on > '2026-11-08')).toHaveLength(frequency);
+
+    expect(second.nutrition.energyAdjustmentKcal).toBe(-100);
+    expect(second.nutrition.restDay.energyKcal.max).toBeLessThan(
+      first.nutrition.restDay.energyKcal.max,
     );
   });
 

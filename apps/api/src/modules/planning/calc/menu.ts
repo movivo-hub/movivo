@@ -5,16 +5,21 @@ import {
   mealSlotSchema,
   mealUnitSchema,
   normalizeFoodName,
+  type DailyTargets,
   type MealItem,
   type MealOption,
   type MealSwap,
   type MealTotals,
   type MealUnit,
+  type PlannedMeal,
 } from '@movivo/shared';
 
+import { everydayRank, isEverydayFood } from '../../catalog/foods/everyday-foods';
+import { needsCooking } from '../../catalog/foods/food-ranking';
+import { singular } from '../../catalog/foods/food-totals';
 import { fold } from '../tasks/common';
 import { allergenInName } from './allergens';
-import { FORBIDDEN_FOODS, mentions } from './food-rules';
+import { breaksRestriction } from './food-rules';
 import { fitPortions } from './portion-fit';
 
 export const foodCandidateSchema = z.object({
@@ -50,13 +55,6 @@ const EXCLUDED_CATEGORIES = new Set([
   'Outros alimentos industrializados',
   'Alimentos preparados',
 ]);
-const COOKED_ONLY = [
-  'Cereais e derivados',
-  'Carnes e derivados',
-  'Pescados',
-  'Leguminosas',
-  'Ovos',
-];
 const PROCESSED = [
   'linguica',
   'salsicha',
@@ -103,98 +101,7 @@ const PROCESSED = [
   'coracao',
   'farinha, de arroz',
 ];
-const RAW_OK = /^(aveia|granola|quinoa)/;
-const READY = /, (cozid|assad|grelhad)/;
-const RAW_TUBER = /(mandioca|inhame|batata|abobora|chuchu|vagem)[^,]*, cru/;
 const POWDER = /(,|\bem) po$|, po,/;
-const STAPLES = [
-  'frango',
-  'peito',
-  'coxa',
-  'patinho',
-  'alcatra',
-  'acem',
-  'coxao',
-  'musculo',
-  'carne, moida',
-  'lombo',
-  'ovo',
-  'atum',
-  'sardinha',
-  'tilapia',
-  'merluza',
-  'salmao',
-  'pescada',
-  'arroz',
-  'feijao',
-  'pao',
-  'macarrao',
-  'batata',
-  'mandioca',
-  'aipim',
-  'inhame',
-  'banana',
-  'maca',
-  'laranja',
-  'mamao',
-  'abacaxi',
-  'melancia',
-  'manga',
-  'uva',
-  'morango',
-  'leite',
-  'iogurte',
-  'queijo',
-  'ricota',
-  'requeijao',
-  'aveia',
-  'tapioca',
-  'cuscuz',
-  'milho',
-  'lentilha',
-  'grao-de-bico',
-  'ervilha',
-  'soja',
-  'brocolis',
-  'cenoura',
-  'tomate',
-  'alface',
-  'couve',
-  'abobora',
-  'abobrinha',
-  'pepino',
-  'beterraba',
-  'chuchu',
-  'espinafre',
-  'azeite',
-  'castanha',
-  'amendoim',
-  'pera',
-  'goiaba',
-  'melao',
-  'tangerina',
-  'mexerica',
-  'abacate',
-  'ameixa',
-  'pessego',
-  'kiwi',
-  'couve-flor',
-  'repolho',
-  'rucula',
-  'agriao',
-  'vagem',
-  'pimentao',
-  'berinjela',
-  'porco, lombo',
-  'queijo, minas',
-  'queijo, cottage',
-  'tofu',
-  'linhaca',
-  'noz',
-  'castanha',
-  'azeite, de oliva',
-];
-
 const MIN_PER_CATEGORY = 6;
 
 const CATEGORY_CAP: ReadonlyArray<[string, number]> = [
@@ -208,6 +115,8 @@ const CATEGORY_CAP: ReadonlyArray<[string, number]> = [
   ['Ovos e derivados', 4],
   ['Nozes e sementes', 8],
   ['Gorduras e óleos', 4],
+  ['Alimentos preparados', 2],
+  [FOOD_AI_CATEGORY, 2],
 ];
 
 export function cleanFoodName(name: string): string {
@@ -282,16 +191,6 @@ const FILLER_WORDS: ReadonlySet<string> = new Set([
   'frita',
 ]);
 
-export function singular(word: string): string {
-  if (word.length <= 3) return word;
-  if (/(oes|aes)$/.test(word)) return `${word.slice(0, -3)}ao`;
-  if (/(ais|eis|ois|uis)$/.test(word) && word.length > 4) return `${word.slice(0, -2)}l`;
-  if (/ns$/.test(word)) return `${word.slice(0, -2)}m`;
-  if (/([aeiou]res|zes)$/.test(word) && word.length > 4) return word.slice(0, -2);
-  if (/s$/.test(word) && !/ss$/.test(word)) return word.slice(0, -1);
-  return word;
-}
-
 export function tokensOf(text: string | null | undefined): string[] {
   if (!text) return [];
   const tokens = fold(text)
@@ -309,60 +208,112 @@ export interface CandidateFilter {
   dislikedFoods?: string | null;
 }
 
+const GENERIC_NAME: ReadonlyArray<[string, string]> = [
+  ['Carnes e derivados', 'carne'],
+  ['Pescados', 'peixe'],
+];
+
+function wordsOf(row: FoodRow): ReadonlySet<string> {
+  const generic = GENERIC_NAME.flatMap(([category, word]) =>
+    row.category.startsWith(category) ? [word] : [],
+  );
+  return new Set([
+    ...fold(row.name)
+      .split(/[^a-z]+/)
+      .map(singular),
+    ...generic,
+  ]);
+}
+
+const phrasesOf = (text: string | null | undefined): string[][] =>
+  (text ?? '')
+    .split(/[,;/.\n]|\s(?:e|nem|ou)\s/i)
+    .map(tokensOf)
+    .filter((tokens) => tokens.length > 0);
+
+function avoided(
+  text: string | null | undefined,
+  foods: ReadonlyArray<ReadonlySet<string>>,
+): (words: ReadonlySet<string>) => boolean {
+  const rules = phrasesOf(text).map((phrase) => {
+    const known = phrase.filter((token) => foods.some((words) => words.has(token)));
+    const every = (words: ReadonlySet<string>) =>
+      known.length > 0 && known.every((token) => words.has(token));
+    return foods.some(every)
+      ? every
+      : (words: ReadonlySet<string>) => known.some((token) => words.has(token));
+  });
+  return (words) => rules.some((rule) => rule(words));
+}
+
+const outOfTheMenu = (row: FoodRow): boolean => {
+  const name = fold(row.name);
+  return (
+    EXCLUDED_CATEGORIES.has(row.category) ||
+    PROCESSED.some((term) => name.includes(term)) ||
+    POWDER.test(name) ||
+    needsCooking(row)
+  );
+};
+
 export function selectFoodCandidates(
   rows: readonly FoodRow[],
   filter: CandidateFilter,
 ): FoodCandidate[] {
-  const disliked = tokensOf(filter.dislikedFoods);
+  const foods = rows.map((row) => ({
+    row,
+    words: wordsOf(row),
+    everyday: isEverydayFood(row.name),
+  }));
+  const isAvoided = avoided(
+    filter.dislikedFoods,
+    foods.map(({ words }) => words),
+  );
   const liked = tokensOf(filter.likedFoods);
-  const forbidden = filter.dietaryRestrictions.flatMap((r) => FORBIDDEN_FOODS[r] ?? []);
+  const onlyInRareFoods = liked.filter(
+    (token) => !foods.some(({ everyday, words }) => everyday && words.has(token)),
+  );
   const hasAllergen = allergenInName(filter.allergenTerms);
-  const scored: Array<{ food: FoodCandidate; score: number; category: string }> = [];
-  for (const row of rows) {
-    if (EXCLUDED_CATEGORIES.has(row.category)) continue;
-    const name = fold(row.name);
-    if (PROCESSED.some((term) => name.includes(term)) || POWDER.test(name)) continue;
-    if (
-      COOKED_ONLY.some((c) => row.category.startsWith(c)) &&
-      /\bcru[a-z]*\b/.test(name) &&
-      !RAW_OK.test(name)
-    ) {
-      continue;
-    }
-    if (RAW_TUBER.test(name)) continue;
-    if (hasAllergen(row.name)) continue;
-    if (forbidden.some((term) => mentions(row.name, term))) continue;
-    if (disliked.some((token) => name.includes(token))) continue;
-    if (row.per100g.energyKcal <= 0) continue;
-    const score =
-      (liked.some((token) => name.includes(token)) ? 2 : 0) +
-      (STAPLES.some((term) => name.includes(term)) ? 1 : 0) +
-      (READY.test(name) && !row.category.startsWith('Frutas') ? 0.5 : 0);
-    scored.push({
-      score,
-      category: row.category,
-      food: {
-        id: row.id,
-        name: cleanFoodName(row.name),
-        category: row.category,
-        energyKcal: Math.round(row.per100g.energyKcal),
-        proteinG: round1(row.per100g.proteinG),
-        carbsG: round1(row.per100g.carbsG),
-        fatG: round1(row.per100g.fatG),
-        fiberG: round1(row.per100g.fiberG ?? 0),
+  const scored = foods.flatMap(({ row, words, everyday }) => {
+    if (!everyday && outOfTheMenu(row)) return [];
+    if (hasAllergen(row.name) || isAvoided(words)) return [];
+    if (filter.dietaryRestrictions.some((r) => breaksRestriction(r, row))) return [];
+    if (row.per100g.energyKcal <= 0) return [];
+    const favourites = everyday ? liked : onlyInRareFoods;
+    return [
+      {
+        row,
+        score: (favourites.some((token) => words.has(token)) ? 2 : 0) + (everyday ? 1 : 0),
       },
-    });
-  }
-  const picked: FoodCandidate[] = [];
-  for (const [category, cap] of CATEGORY_CAP) {
+    ];
+  });
+  return CATEGORY_CAP.flatMap(([category, cap]) => {
     const ranked = scored
-      .filter((s) => s.category.startsWith(category))
-      .sort((a, b) => b.score - a.score || a.food.name.length - b.food.name.length);
-    const common = ranked.filter((s) => s.score > 0);
-    const chosen = common.length >= MIN_PER_CATEGORY ? common : ranked;
-    picked.push(...chosen.slice(0, cap).map((s) => s.food));
-  }
-  return picked;
+      .filter(({ row }) => row.category.startsWith(category))
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          everydayRank(a.row.name) - everydayRank(b.row.name) ||
+          a.row.name.length - b.row.name.length,
+      );
+    const common = ranked.filter(({ score }) => score > 0).length;
+    return ranked
+      .slice(0, Math.min(cap, Math.max(common, MIN_PER_CATEGORY)))
+      .map(({ row }) => candidateOf(row));
+  });
+}
+
+export function candidateOf(row: FoodRow): FoodCandidate {
+  return {
+    id: row.id,
+    name: cleanFoodName(row.name),
+    category: row.category,
+    energyKcal: Math.round(row.per100g.energyKcal),
+    proteinG: round1(row.per100g.proteinG),
+    carbsG: round1(row.per100g.carbsG),
+    fatG: round1(row.per100g.fatG),
+    fiberG: round1(row.per100g.fiberG ?? 0),
+  };
 }
 
 export type FoodGroup =
@@ -382,10 +333,17 @@ export function groupOf(food: FoodCandidate): FoodGroup {
   if (category.startsWith('Leite')) return 'DAIRY';
   if (category.startsWith('Frutas')) return 'FRUIT';
   if (category.startsWith('Nozes') || category.startsWith('Gorduras')) return 'FAT';
-  if (category.startsWith('Verduras')) {
-    return food.energyKcal >= 45 && food.carbsG * 4 >= food.energyKcal * 0.7 ? 'STARCH' : 'VEG';
-  }
-  return 'OTHER';
+  const starchy = food.energyKcal >= 45 && food.carbsG * 4 >= food.energyKcal * 0.7;
+  if (category.startsWith('Verduras')) return starchy ? 'STARCH' : 'VEG';
+  return starchy && isEverydayFood(food.name) ? 'STARCH' : 'OTHER';
+}
+
+const DENSE_DAIRY_KCAL = 150;
+
+function keepsDraftedPortion(food: FoodCandidate): boolean {
+  const group = groupOf(food);
+  if (group === 'DAIRY') return food.energyKcal > DENSE_DAIRY_KCAL;
+  return group === 'VEG' || group === 'FAT';
 }
 
 export const draftUnitSchema = mealUnitSchema;
@@ -434,12 +392,6 @@ export function countableUnit(unit: MealUnit | undefined): MealUnit | undefined 
   return unit && !NOT_COUNTABLE.test(unit.singular) ? unit : undefined;
 }
 
-const LIQUID =
-  /^(leite(?!,? (condensado|em p[oó]))|bebida|suco|[aá]gua|caldo|vitamina|refresco|caf[eé]|ch[aá])\b/i;
-export function isLiquid(name: string): boolean {
-  return LIQUID.test(name.trim());
-}
-
 function snap(grams: number, unit: MealUnit | undefined): { grams: number; units?: number } {
   if (unit) {
     const units = Math.max(1, Math.round(grams / unit.grams));
@@ -486,6 +438,28 @@ export interface BuiltOption {
 
 type SwapResult = { swap: MealSwap } | { problem: string };
 
+const SWAP_ENERGY = { min: 0.8, max: 1.2 };
+const PROTEIN_GROUPS: ReadonlySet<FoodGroup> = new Set(['PROTEIN', 'DAIRY']);
+
+const isEgg = (food: FoodCandidate): boolean => food.category.startsWith('Ovos');
+
+function interchangeable(a: FoodCandidate, b: FoodCandidate): boolean {
+  const eggAndDairy = [a, b].some(isEgg) && [a, b].some((food) => groupOf(food) === 'DAIRY');
+  return groupOf(a) === groupOf(b) || eggAndDairy;
+}
+
+function swapGrams(item: MealItem, food: FoodCandidate): number {
+  const group = groupOf(food);
+  if (group === 'VEG') return item.grams;
+  const sameEnergy = (item.energyKcal / food.energyKcal) * 100;
+  if (!PROTEIN_GROUPS.has(group) || food.proteinG === 0) return sameEnergy;
+  const sameProtein = (item.proteinG / food.proteinG) * 100;
+  return Math.min(
+    sameEnergy * SWAP_ENERGY.max,
+    Math.max(sameEnergy * SWAP_ENERGY.min, sameProtein),
+  );
+}
+
 function buildSwap(
   item: MealItem,
   itemFood: FoodCandidate,
@@ -497,21 +471,20 @@ function buildSwap(
   if (!food) {
     return { problem: `${path}: o alimento "${draft.foodId}" não está na lista permitida` };
   }
-  if (food.id === itemFood.id || groupOf(food) !== groupOf(itemFood)) {
+  if (food.id === itemFood.id || !interchangeable(food, itemFood)) {
     return {
       problem: `${path}: "${food.name}" não é uma troca equivalente de "${itemFood.name}" (use o mesmo grupo de alimento)`,
     };
   }
-  const raw = (item.energyKcal / food.energyKcal) * 100;
   const unit = countableUnit(draft.unit);
-  const snapped = snap(raw, unit);
+  const snapped = snap(swapGrams(item, food), unit);
   if (
     snapped.grams > MAX_SWAP_GRAMS ||
     snapped.grams > item.grams * SWAP_VOLUME.max ||
     snapped.grams < item.grams * SWAP_VOLUME.min
   ) {
     return {
-      problem: `${path}: "${food.name}" pediria ${snapped.grams} g para igualar a energia de ${item.grams} g de "${itemFood.name}"; escolha uma troca de densidade parecida`,
+      problem: `${path}: "${food.name}" pediria ${snapped.grams} g para equivaler a ${item.grams} g de "${itemFood.name}"; escolha uma troca de densidade parecida`,
     };
   }
   return {
@@ -544,7 +517,11 @@ export function buildOption(
   });
   const portions = fit
     ? fitPortions(
-        known.map(({ item, food }) => ({ grams: item.grams, food })),
+        known.map(({ item, food }) => ({
+          grams: item.grams,
+          food,
+          fixed: keepsDraftedPortion(food),
+        })),
         target,
       )
     : null;
@@ -620,20 +597,36 @@ export function buildOption(
   return { option, issues, notices };
 }
 
+export interface PlanDays {
+  trainingDay: Pick<DailyTargets, 'energyKcal'>;
+  restDay: Pick<DailyTargets, 'energyKcal'>;
+  restDayNote?: string | undefined;
+}
+
+export const midpoint = ({ min, max }: DailyTargets['energyKcal']): number => (min + max) / 2;
+
+export function menuDayKcal({ trainingDay, restDay, restDayNote }: PlanDays): number {
+  const training = midpoint(trainingDay.energyKcal);
+  return restDayNote ? training : (training + midpoint(restDay.energyKcal)) / 2;
+}
+
 export function mealTarget(
   meal: { energyShare: number; proteinG: number },
-  days: {
-    trainingDay: { energyKcal: { min: number; max: number } };
-    restDay: { energyKcal: { min: number; max: number } };
-  },
+  dayKcal: number,
 ): MealTarget {
-  const mean =
-    (days.trainingDay.energyKcal.min +
-      days.trainingDay.energyKcal.max +
-      days.restDay.energyKcal.min +
-      days.restDay.energyKcal.max) /
-    4;
-  return { energyKcal: meal.energyShare * mean, proteinG: meal.proteinG };
+  return { energyKcal: meal.energyShare * dayKcal, proteinG: meal.proteinG };
+}
+
+type MenuMeal = Pick<PlannedMeal, 'slot' | 'options'>;
+
+export const meanOf = (values: readonly number[]): number =>
+  values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
+
+export function menuKcal(meals: readonly MenuMeal[]): number {
+  return meals.reduce(
+    (sum, { options = [] }) => sum + meanOf(options.map((option) => option.totals.energyKcal)),
+    0,
+  );
 }
 
 export function dailyCost(
@@ -646,19 +639,18 @@ export function dailyCost(
   }, 0);
 }
 
-export function foodNamesOf(
+export function foodsOf(
   meal: DraftMeal,
   foods: ReadonlyMap<string, FoodCandidate>,
-): Array<{ path: string; name: string }> {
-  const names: Array<{ path: string; name: string }> = [];
+): Array<{ path: string; food: FoodCandidate }> {
+  const names: Array<{ path: string; food: FoodCandidate }> = [];
   (meal.options ?? []).forEach((option, oi) =>
     option.items.forEach((item, ii) => {
       const food = foods.get(item.foodId);
-      if (food) names.push({ path: `options.${oi}.items.${ii}`, name: food.name });
+      if (food) names.push({ path: `options.${oi}.items.${ii}`, food });
       item.swaps.forEach((swap, si) => {
         const swapFood = foods.get(swap.foodId);
-        if (swapFood)
-          names.push({ path: `options.${oi}.items.${ii}.swaps.${si}`, name: swapFood.name });
+        if (swapFood) names.push({ path: `options.${oi}.items.${ii}.swaps.${si}`, food: swapFood });
       });
     }),
   );
@@ -699,17 +691,4 @@ export function rescaleOption(option: MealOption, factor: number): MealOption {
         1,
       ));
   return { ...option, items, totals: sumTotals(items, fiber) };
-}
-
-export function quantityLabel(entry: {
-  grams: number;
-  name?: string;
-  unit?: { singular: string; plural: string };
-  units?: number;
-}): string {
-  if (entry.unit && entry.units && Number.isInteger(entry.units)) {
-    return `${entry.units} ${entry.units === 1 ? entry.unit.singular : entry.unit.plural}`;
-  }
-  if (entry.name && isLiquid(entry.name)) return `${entry.grams} ml`;
-  return `${entry.grams} g`;
 }

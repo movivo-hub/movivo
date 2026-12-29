@@ -28,9 +28,15 @@ export const foodLogAckInputSchema = z.object({
     proteinG: z.number(),
     carbsG: z.number(),
     fatG: z.number(),
+    fiberG: z.number(),
   }),
   dayTargets: z
-    .object({ energyMinKcal: z.number(), energyMaxKcal: z.number(), proteinG: z.number() })
+    .object({
+      energyMinKcal: z.number(),
+      energyMaxKcal: z.number(),
+      proteinG: z.number(),
+      fiberG: z.number(),
+    })
     .nullable(),
   remainingMeals: z.array(z.string().max(40)).max(8),
   unmatchedItems: z.number().int().min(0),
@@ -50,6 +56,7 @@ export const foodLogAckValidators: Validator<FoodLogAckInput, FoodLogAckOutput>[
       ...(input.dayTargets
         ? [
             input.dayTargets.proteinG - input.dayTotals.proteinG,
+            input.dayTargets.fiberG - input.dayTotals.fiberG,
             input.dayTargets.energyMinKcal - input.dayTotals.energyKcal,
             input.dayTargets.energyMaxKcal - input.dayTotals.energyKcal,
           ]
@@ -77,7 +84,7 @@ export const foodLogAckTask = withConversationV2(
     instructions: `O aluno acabou de registrar uma refeição e o sistema já mostra a lista e os números. Escreva só a observação que fecha a mensagem.
 
 Regras:
-1. No máximo 2 frases curtas. Reconheça algo concreto do prato (proteína, fibra, variedade, boa escolha) e, se fizer sentido, UMA orientação prática para o resto do dia, olhando "dayTotals" contra "dayTargets" e "remainingMeals" (ex.: "ainda faltam uns 40 g de proteína; o jantar com frango fecha").
+1. No máximo 2 frases curtas. Reconheça algo concreto do prato (proteína, fibra, variedade, boa escolha) e, se fizer sentido, UMA orientação prática para o resto do dia, olhando "dayTotals" contra "dayTargets" e "remainingMeals" (ex.: "ainda faltam uns 40 g de proteína; o jantar com frango fecha"). Proteína do dia que já passou da meta está resolvida: não a elogie nem peça mais; olhe a fibra ("fiberG": feijão, salada, legumes, fruta inteira) ou a energia que resta.
 2. Cite apenas números dos dados (ou a diferença entre eles). Não comente item estimado ou não encontrado na tabela: o sistema já avisa o aluno sobre isso.
 3. Fora do plano, sem julgar: registre como dado e, se couber, mostre como encaixar no dia. Nunca diga "pecou", "errou", "estourou". "planned" nulo significa que essa refeição ou lanche não está no plano dele (um lanche avulso, uma fruta fora de hora): trate com naturalidade, conta no dia como qualquer outra.
 4. Se foi por foto ("source" PHOTO), lembre que as porções são estimativas e que ele pode corrigir, só se couber naturalmente.

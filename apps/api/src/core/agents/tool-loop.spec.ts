@@ -238,10 +238,27 @@ describe('laço do agente com ferramentas', () => {
       name: 'apagar',
       arguments: '{}',
     }));
-    const { gateway, requests } = scripted(reply('', denied), reply('Não consigo fazer isso.'));
-    const outcome = await new ToolLoop(gateway).run(base(gateOf()));
-    expect(requests[1]?.toolChoice).toBe('none');
+    const { gateway, requests } = scripted(
+      ...denied.map((each) => reply('', [each])),
+      reply('Não consigo fazer isso.'),
+    );
+    const outcome = await new ToolLoop(gateway).run({
+      ...base(gateOf()),
+      policy: { ...policy, calls: 10 },
+    });
+    expect(requests.map((request) => request.toolChoice)).toEqual(['auto', 'auto', 'auto', 'none']);
     expect(outcome.forcedFinal).toBe(true);
+  });
+
+  it('chamada de ferramenta escrita como texto é falha, nunca resposta', async () => {
+    const markup =
+      '<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="registrar_agua">\n</｜｜DSML｜｜ invoke>';
+    await expect(
+      new ToolLoop(scripted(reply(markup)).gateway).run(base(gateOf())),
+    ).rejects.toMatchObject({
+      writesAttempted: 0,
+      cause: { message: 'o modelo escreveu a chamada de ferramenta como texto' },
+    });
   });
 
   it('resposta reprovada ganha uma correção sem ferramentas, dentro do mesmo laço', async () => {

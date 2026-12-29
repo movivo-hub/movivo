@@ -51,7 +51,16 @@ const input = (over: Partial<StrengthInput> = {}): StrengthInput => ({
   ...over,
 });
 
-type Row = { id: string; sets: number; rest: number; durationSeconds?: number };
+type Row = {
+  id: string;
+  sets: number;
+  rest: number;
+  durationSeconds?: number;
+  reps?: { min: number; max: number };
+  warmup?: StrengthExercise['warmup'];
+};
+
+const WARMED: StrengthExercise['warmup'] = [{ sets: 2, reps: { min: 8, max: 10 } }];
 
 function session(rows: Row[], estimatedMinutes = 70, weeklyFrequency = 2): PlanSession {
   return {
@@ -69,7 +78,8 @@ function session(rows: Row[], estimatedMinutes = 70, weeklyFrequency = 2): PlanS
         exerciseId: row.id,
         name: row.id,
         sets: row.sets,
-        reps: { min: 8, max: 12 },
+        reps: row.reps ?? { min: 8, max: 12 },
+        ...(row.warmup ? { warmup: row.warmup } : {}),
         loadStrategy: 'DOUBLE_PROGRESSION' as const,
         rir: 2,
         restSeconds: row.rest,
@@ -87,7 +97,7 @@ const block = (sessions: PlanSession[]): BlockOutput => ({
 });
 
 const FULL_BODY: Row[] = [
-  { id: 'supino', sets: 4, rest: 120 },
+  { id: 'supino', sets: 4, rest: 120, warmup: WARMED },
   { id: 'remada', sets: 4, rest: 120 },
   { id: 'desenvolvimento', sets: 4, rest: 120 },
   { id: 'agachamento', sets: 4, rest: 120 },
@@ -106,6 +116,51 @@ describe('repairStrengthBlock', () => {
   it('sessão que cabe no tempo e estimativa coerente saem como vieram', () => {
     const output = block([session(FULL_BODY, 70)]);
     expect(repairStrengthBlock(input(), output, ctx)).toEqual(output);
+  });
+
+  it('poucas repetições ficam nos multiarticulares: isolado e core voltam para 8 a 12', () => {
+    const low = { min: 3, max: 6 };
+    const candidates = [...CANDIDATES, candidate('prancha_com_carga', 'abdômen', 'CORE')];
+    const repaired = repairStrengthBlock(
+      input({ goal: 'STRENGTH', candidates }),
+      block([
+        session([
+          { id: 'supino', sets: 3, rest: 180, reps: low },
+          { id: 'extensora', sets: 3, rest: 90, reps: low },
+          { id: 'elevacao', sets: 3, rest: 60, reps: { min: 6, max: 10 } },
+          { id: 'prancha_com_carga', sets: 3, rest: 60, reps: low },
+        ]),
+      ]),
+      ctx,
+    );
+    expect(exercisesOf(repaired).map((e) => e.reps)).toEqual([
+      low,
+      { min: 8, max: 12 },
+      { min: 6, max: 10 },
+      { min: 8, max: 12 },
+    ]);
+  });
+
+  it('sessão sem aquecimento ganha séries progressivas no primeiro multiarticular com carga', () => {
+    const rows: Row[] = [
+      { id: 'crucifixo', sets: 3, rest: 60 },
+      { id: 'remada', sets: 3, rest: 120 },
+      { id: 'supino', sets: 3, rest: 120 },
+    ];
+    const warmups = (output: BlockOutput) => exercisesOf(output).map((e) => e.warmup?.length ?? 0);
+    const added = repairStrengthBlock(input(), block([session(rows)]), ctx);
+    expect(warmups(added)).toEqual([0, 2, 0]);
+    expect(exercisesOf(added)[1]?.warmup).toEqual([
+      { sets: 1, reps: { min: 10, max: 12 }, restSeconds: 45 },
+      { sets: 1, reps: { min: 4, max: 6 }, restSeconds: 60 },
+    ]);
+
+    const own = rows.map((row, i) => (i === 2 ? { ...row, warmup: WARMED } : row));
+    expect(warmups(repairStrengthBlock(input(), block([session(own)]), ctx))).toEqual([0, 0, 1]);
+
+    const bodyweight = block([session([{ id: 'supino', sets: 3, rest: 90 }])]);
+    for (const exercise of exercisesOf(bodyweight)) exercise.loadStrategy = 'BODYWEIGHT';
+    expect(warmups(repairStrengthBlock(input(), bodyweight, ctx))).toEqual([0]);
   });
 
   it('passou do tempo: desce ao descanso mínimo antes de cortar séries e acerta a estimativa', () => {
@@ -188,7 +243,7 @@ describe('repairStrengthBlock', () => {
 
   it('ênfase não ganha séries sem tempo, acima do teto por sessão ou sem grupos para comparar', () => {
     const short: Row[] = [
-      { id: 'supino', sets: 2, rest: 90 },
+      { id: 'supino', sets: 2, rest: 90, warmup: WARMED },
       { id: 'remada', sets: 4, rest: 90 },
       { id: 'desenvolvimento', sets: 4, rest: 90 },
       { id: 'agachamento', sets: 4, rest: 90 },
@@ -205,7 +260,7 @@ describe('repairStrengthBlock', () => {
     const capped = block([
       session(
         [
-          { id: 'supino', sets: 9, rest: 90 },
+          { id: 'supino', sets: 9, rest: 90, warmup: WARMED },
           { id: 'crucifixo', sets: 1, rest: 60 },
           { id: 'remada', sets: 12, rest: 90 },
           { id: 'desenvolvimento', sets: 12, rest: 90 },

@@ -16,7 +16,8 @@ import { QueueManager } from '../jobs/queue-manager.service';
 import type { EvolutionTransport } from './evolution-transport';
 import { EVOLUTION_WEBHOOK_TOKEN_HEADER } from './inbound/evolution-inbound.edge';
 import type { WhatsappInboundEdge, WhatsappInboundEdges } from './inbound/whatsapp-inbound-edge';
-import { type AiResponseJob, WhatsappInboundService } from './whatsapp-inbound.service';
+import { type AiResponseJob, StudentMessageQueue } from './student-message-queue';
+import { WhatsappInboundService } from './whatsapp-inbound.service';
 import type { WhatsappMirrorService } from './whatsapp-mirror.service';
 
 const SECRET = 'unit-webhook-secret';
@@ -147,9 +148,10 @@ function makeService(
     downloadMedia,
   } as unknown as EvolutionTransport;
   const mirror = { capture: vi.fn(), attachTranscript: vi.fn() };
+  const keyBuilder = new RedisKeyBuilder('movivo');
   const service = new WhatsappInboundService(
     redis,
-    new RedisKeyBuilder('movivo'),
+    keyBuilder,
     edges,
     audioTranscription,
     evolutionTransport,
@@ -162,6 +164,7 @@ function makeService(
     { isPaused: vi.fn(async () => opts.attendancePaused ?? false) } as unknown as AttendanceService,
     { emitMessage } as unknown as ConversationEventsService,
     mirror as unknown as WhatsappMirrorService,
+    new StudentMessageQueue(redis, keyBuilder, queues),
     logger,
   );
   return {
@@ -277,6 +280,16 @@ describe('WhatsappInboundService.ingest', () => {
     await service.ingest({ ...s, correlationId: 'c4' });
     await service.ingest({ ...s, correlationId: 'c4' });
     expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('queda no meio não queima a mensagem: a repetição da Evolution é aceita', async () => {
+    const created = makeService();
+    created.hasActiveForUser.mockRejectedValueOnce(new Error('banco fora'));
+    const repeated = { ...delivery(payload({ messageId: 'm-caiu' })), correlationId: 'c4' };
+    await expect(created.service.ingest(repeated)).rejects.toThrow('banco fora');
+    expect(created.enqueue).not.toHaveBeenCalled();
+    await created.service.ingest(repeated);
+    expect(created.enqueue).toHaveBeenCalledTimes(1);
   });
 
   it('nonce da Evolution usa namespace estável', async () => {

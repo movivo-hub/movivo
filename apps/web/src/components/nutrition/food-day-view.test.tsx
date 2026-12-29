@@ -98,6 +98,15 @@ describe('FoodDayView', () => {
     expect(screen.getByText('Nenhuma refeição registrada ainda.')).toBeInTheDocument();
   });
 
+  it('no dia sem treino, lembra o que muda no cardápio', async () => {
+    api.getFoodDay.mockResolvedValue(
+      day({ dayType: 'REST', restDayNote: 'Nos dias sem treino, pule o pré-treino.' }),
+    );
+    render(<FoodDayView />);
+    expect(await screen.findByText('Nos dias sem treino, pule o pré-treino.')).toBeInTheDocument();
+    expect(screen.getByText('Dia de descanso')).toBeInTheDocument();
+  });
+
   it('interpreta o texto, deixa corrigir a porção e só então confirma', async () => {
     api.draftFromText.mockResolvedValue(draft);
     api.confirmFoodLog.mockResolvedValue(undefined);

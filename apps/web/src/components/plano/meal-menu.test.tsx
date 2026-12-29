@@ -52,7 +52,7 @@ describe('MealMenu', () => {
     expect(screen.getByText(/654 kcal · 33 g prot\./)).toHaveTextContent('R$');
     expect(screen.getByText('3 ovos')).toBeVisible();
     expect(screen.getByText('100 g')).toBeVisible();
-    expect(screen.getByText(/Troque por: 140 g de Frango grelhado/)).toBeVisible();
+    expect(screen.getByText(/Troque por: 140 g de frango grelhado/)).toBeVisible();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 

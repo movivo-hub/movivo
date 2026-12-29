@@ -14,13 +14,27 @@ describe('texto longo demais', () => {
 
   it('sem frase que caiba, corta na última palavra com reticências, sempre dentro do limite', () => {
     const text =
-      'uma frase única sem ponto final que continua e continua por muito mais tempo do que cabe';
-    for (const max of [20, 33, 50]) {
+      'uma frase única sem ponto final que continua e continua por muito mais tempo do que cabe, '.repeat(
+        4,
+      );
+    for (const max of [130, 200, 250]) {
       const cut = cutAtSentence(text, max);
       expect(cut.length).toBeLessThanOrEqual(max);
-      expect(cut.endsWith('…')).toBe(true);
-      expect(cut).not.toMatch(/\s…$/);
+      expect(cut).toMatch(/[a-zé]…$/);
     }
+  });
+
+  it('título curto termina limpo: sem reticências, parêntese aberto ou palavra solta no fim', () => {
+    expect(cutAtSentence('Pizza: 3 fatias (calabresa, mussarela e azeitona)', 30)).toBe(
+      'Pizza: 3 fatias',
+    );
+    expect(cutAtSentence('Hambúrguer com batata frita, salada e molho da casa', 39)).toBe(
+      'Hambúrguer com batata frita, salada',
+    );
+    expect(cutAtSentence('Treino de peito e tríceps com ênfase', 31)).toBe(
+      'Treino de peito e tríceps',
+    );
+    expect(cutAtSentence('(tudo entre parênteses sem fim', 20)).toBe('(tudo entre');
   });
 
   it('texto que cabe não muda', () => {

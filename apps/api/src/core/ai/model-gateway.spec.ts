@@ -161,7 +161,33 @@ describe('ModelGateway', () => {
     );
     const result = await gateway.complete(request);
     expect(result.vendor).toBe('OPENAI');
-    expect(runs.at(-1)).toMatchObject({ status: 'COMPLETED', attempt: 2 });
+    expect(runs.at(-1)).toMatchObject({
+      status: 'COMPLETED',
+      attempt: 2,
+      inputSnapshot: { failover: 'DEEPSEEK:VENDOR_RATE_LIMIT:a' },
+    });
+  });
+
+  it('sem recusa no caminho, o registro não fala de troca de fornecedor', async () => {
+    const deepseek = new FakeVendor('DEEPSEEK', () => ok('{}'));
+    const { gateway, runs } = setup([deepseek], [route('DEEPSEEK', 'm')]);
+    await gateway.complete(request);
+    expect(runs.at(-1)?.inputSnapshot).not.toHaveProperty('failover');
+  });
+
+  it('se todos recusam, a falha diz quem recusou e por quê', async () => {
+    const deepseek = new FakeVendor('DEEPSEEK', () => new VendorError('AUTH', 'DEEPSEEK', '402'));
+    const openai = new FakeVendor('OPENAI', () => new VendorError('SERVER', 'OPENAI', '503'));
+    const { gateway, runs } = setup(
+      [deepseek, openai],
+      [route('DEEPSEEK', 'a'), route('OPENAI', 'b')],
+    );
+    await expect(gateway.complete(request)).rejects.toBeInstanceOf(TierUnavailableError);
+    expect(runs.at(-1)).toMatchObject({
+      status: 'FAILED',
+      vendor: null,
+      inputSnapshot: { failover: 'DEEPSEEK:VENDOR_AUTH:a,OPENAI:VENDOR_SERVER:b' },
+    });
   });
 
   it('nunca envia dado de saúde a fornecedor sem diligência aprovada', async () => {

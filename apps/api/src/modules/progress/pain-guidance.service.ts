@@ -217,6 +217,7 @@ export class PainGuidanceService {
               title,
               rpe: execution.rpe,
               status: execution.status,
+              comment: execution.feedback,
             },
             history: [...history].map(([region, days]) => ({ region, days: days.size })),
             activeSignals: signals,

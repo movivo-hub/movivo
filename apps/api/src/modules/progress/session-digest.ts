@@ -1,4 +1,4 @@
-import type { EnduranceMetrics, ExecutionSet } from '@movivo/shared';
+import { pacePerKm, type EnduranceMetrics, type ExecutionSet } from '@movivo/shared';
 
 export interface PlannedExercise {
   exerciseId: string;
@@ -171,7 +171,7 @@ export function strengthDigest(input: {
 export interface EnduranceDigest {
   distanceKm: number | null;
   durationMinutes: number | null;
-  avgPaceSecondsPerKm: number | null;
+  avgPace: string | null;
   avgHeartRate: number | null;
   maxHeartRate: number | null;
   elevationGainMeters: number | null;
@@ -181,7 +181,7 @@ export interface EnduranceDigest {
   previous: {
     date: string;
     distanceKm: number | null;
-    avgPaceSecondsPerKm: number | null;
+    avgPace: string | null;
     avgHeartRate: number | null;
   } | null;
   paceChangePercent: number | null;
@@ -223,7 +223,7 @@ export function enduranceDigest(input: {
   return {
     distanceKm: metrics.distanceMeters ? round(metrics.distanceMeters / 1000, 2) : null,
     durationMinutes: input.durationMinutes,
-    avgPaceSecondsPerKm: pace,
+    avgPace: pace ? pacePerKm(pace) : null,
     avgHeartRate: metrics.avgHeartRate ?? null,
     maxHeartRate: metrics.maxHeartRate ?? null,
     elevationGainMeters: metrics.elevationGainMeters ?? null,
@@ -239,7 +239,7 @@ export function enduranceDigest(input: {
           distanceKm: previous.metrics.distanceMeters
             ? round(previous.metrics.distanceMeters / 1000, 2)
             : null,
-          avgPaceSecondsPerKm: beforePace,
+          avgPace: beforePace ? pacePerKm(beforePace) : null,
           avgHeartRate: previous.metrics.avgHeartRate ?? null,
         }
       : null,

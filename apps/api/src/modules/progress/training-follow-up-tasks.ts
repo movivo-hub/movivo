@@ -12,8 +12,8 @@ import {
   openCommitmentSchema,
 } from '../student-state/commitments';
 import { loadMetricsViewSchema } from './analyst-tasks';
-import type { SessionPerformance } from './session-snapshot';
-import { toneViolations } from './tasks';
+import type { PerformanceView } from './session-snapshot';
+import { readingWithReasonsTold, toneViolations, WEEKS_GUIDE } from './tasks';
 
 export const trainingFollowUpInputSchema = z.object({
   goalDirection: z.enum(['LOSE', 'GAIN', 'MAINTAIN', 'NONE']),
@@ -63,7 +63,7 @@ export const trainingFollowUpInputSchema = z.object({
           reportedBefore: z.boolean(),
           agentAdjusted: z.string().nullable(),
         }),
-        performance: z.custom<SessionPerformance>(),
+        performance: z.custom<PerformanceView>(),
       }),
     )
     .max(8),
@@ -104,6 +104,8 @@ export const trainingFollowUpSchema = z.object({
 });
 export type TrainingFollowUp = z.infer<typeof trainingFollowUpSchema>;
 
+const TEMPORARY_EVENT = /\b(viagem|viaja(r|ndo)?|ferias|semana de provas?)\b/;
+
 export const trainingFollowUpValidators: Validator<TrainingFollowUpInput, TrainingFollowUp>[] = [
   (input, output) => {
     const violations: Violation[] = [];
@@ -121,6 +123,16 @@ export const trainingFollowUpValidators: Validator<TrainingFollowUpInput, Traini
             'o protocolo mudou há menos de 10 dias: deixe o aluno sentir antes de mexer de novo',
         });
       }
+    }
+    if (
+      output.adjustment.kind === 'ADJUST_PROTOCOL' &&
+      TEMPORARY_EVENT.test(fold(output.adjustment.instruction))
+    ) {
+      violations.push({
+        path: 'adjustment',
+        message:
+          'viagem, férias ou semana de provas acaba: o protocolo fica como está (NONE) e a semana diferente vai no "nextStep"',
+      });
     }
     if (output.status === 'NEEDS_DATA' && output.adjustment.kind !== 'NONE') {
       violations.push({
@@ -158,6 +170,7 @@ export const trainingFollowUpValidators: Validator<TrainingFollowUpInput, Traini
         { path: 'nextStep', text: output.nextStep },
       ]),
     ),
+  readingWithReasonsTold,
 ];
 
 export const trainingFollowUpTask = defineAgentTask<TrainingFollowUpInput, TrainingFollowUp>({
@@ -166,15 +179,17 @@ export const trainingFollowUpTask = defineAgentTask<TrainingFollowUpInput, Train
   instructions: `Faça o acompanhamento de treino da semana do aluno.
 
 Como ler:
-- "weeks": planejado × feito, sessões-chave, carga (sRPE), esforço médio, dor e o que ele contou no check-in. "loadMetrics": razão aguda:crônica (0,8 a 1,3 é a zona segura), monotonia, strain e prontidão comparada ao normal dele.
+- "weeks": planejado × feito, sessões-chave, carga (sRPE), esforço médio, dor e o que ele contou no check-in. ${WEEKS_GUIDE} "loadMetrics": razão aguda:crônica (0,8 a 1,3 é a zona segura), monotonia, strain e prontidão comparada ao normal dele.
 - "progression": a evolução das últimas sessões dos exercícios principais (carga de topo, repetições, repetições em reserva). Carga e repetições subindo com RIR estável é progressão saudável; repetições caindo com RIR zerando é fadiga ou carga alta demais; tudo parado há 3 sessões pede mudança de estímulo.
 - "sessionHistory": as últimas sessões lado a lado com a disposição do dia. Leia o desempenho DENTRO do contexto: queda de volume ou ritmo com sono ruim, estresse alto ou o treinador tendo ajustado a sessão é esperada e não pede mexer no protocolo; queda com a disposição boa, repetida em mais de uma sessão, pede atenção; manter ou subir o rendimento com disposição baixa é sinal de boa adaptação. Use "pattern" como pista, confirme nos números.
 - "observations", "dayDigests" (estado do aluno): o que ele contou no chat e o estudo dos últimos dias (sono, estresse, alimentação, treino, peso). Cruze com a semana.
+- "followUp" (estado do aluno): a leitura da semana que a equipe acabou de fazer. "adjustments" já foram aplicados às próximas sessões: conte ao aluno o que mudou e por quê, e não ajuste a mesma coisa de novo. "toTell" é o que falta perguntar ou dizer a ele: se for de treino, rotina ou recuperação e ainda não estiver na conversa, leve em "question" ou "nextStep" com as suas palavras; alimentação e peso ficam com a nutricionista.
 - "protocol.plannedDeloadWeek": a semana de recuperação só existe quando o protocolo a previu. Fora dela, NÃO crie semana leve.
 
 O que você pode fazer:
 1. ADJUST_PROTOCOL: pedir o ajuste do protocolo com uma "instruction" objetiva (ex.: "subir o volume de costas em 2 séries por semana e trocar o remo máquina por remo curvado; manter o restante"). Pode mexer em volume, seleção de exercícios, estrutura da semana e progressão, sempre dentro da zona segura (razão aguda:crônica até 1,3, aumento semanal de carga total de até cerca de 10%, respeitando dor e restrições). Só quando há padrão claro em pelo menos 2 semanas.
 2. "progressionTry": uma tentativa para a semana ("tenta +2 kg no agachamento; se as repetições caírem abaixo de 6, volta à carga de hoje"). É sugestão que o aluno testa, não obrigação.
+O que tem data para acabar (viagem, férias, semana de provas, academia fechada) não é ADJUST_PROTOCOL: o protocolo atual vale de novo na volta, e a semana diferente se resolve no "nextStep" (quantos treinos curtos, quais priorizar, o que fazer sem academia).
 3. NONE quando está bom ou falta dado. Com NEEDS_DATA, converse e entenda a rotina.
 
 Compromissos: "openCommitments" são os passos pequenos combinados com o aluno na semana anterior. Para CADA um, preencha "commitmentReview" com o veredito (KEPT, PARTIAL ou NOT_KEPT) e a evidência nos dados (sessões feitas, cargas, adesão). Sem compromissos, devolva a lista vazia. O "nextStep" novo é o próximo compromisso: um passo que dê para verificar nos dados da semana seguinte.
@@ -199,6 +214,7 @@ Regras: leituras específicas, com números. "nextStep" é UM passo pequeno. Sem
     'conversation',
     'observations',
     'dayDigests',
+    'followUp',
   ],
   input: trainingFollowUpInputSchema,
   output: trainingFollowUpSchema,
@@ -247,7 +263,8 @@ Regras:
 2. Explique o que o especialista viu em linguagem simples. Se "protocolChange" existir, conte que o treino vai mudar e por quê, e que ele recebe o protocolo atualizado.
 2b. Se "followUp.commitmentReview" tiver itens, reconheça o que foi cumprido (KEPT) com um fato dos dados e trate o resto sem cobrança: o que atrapalhou e o que dá para ajustar.
 3. Se houver "progressionTry", passe como tentativa da semana, com o critério para voltar atrás. Termine com o "nextStep" e, se houver, a "question" (uma só).
-4. Sem culpa, sem diagnóstico, sem remédio, sem promessa de resultado.`,
+4. Sem culpa, sem diagnóstico, sem remédio, sem promessa de resultado.
+5. Se a conversa já traz outro retorno seu de hoje, este é a continuação: sem cumprimentar nem usar o nome de novo, sem repetir fato ou pergunta que já está lá, direto ao assunto novo.`,
     tier: 'STANDARD',
     methodology: ['COMMUNICATION'],
     state: ['identity', 'memory', 'conversation'],

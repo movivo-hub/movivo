@@ -23,9 +23,10 @@ export const screenshotCases: EvalCase[] = [
     id: 'corrida-em-portugues',
     title: 'Resumo de corrida em português (vírgula decimal, ritmo em min/km)',
     minScore: 1,
-    input: { expectedModality: 'RUNNING' },
+    input: { expectedModality: 'RUNNING', today: '2026-11-03' },
     images: png(CORRIDA_PT_BR),
     assertions: [
+      path('date', 'eq', '2026-11-02', 'o dia que aparece na tela, com o ano de hoje'),
       path('kind', 'eq', 'RUNNING', 'reconhece corrida'),
       path('metrics.distanceMeters', 'eq', 5_020, 'distância em metros (5,02 km)'),
       path('metrics.movingSeconds', 'eq', 1_694, 'tempo em segundos (28:14)'),
@@ -40,7 +41,7 @@ export const screenshotCases: EvalCase[] = [
     id: 'ciclismo-em-ingles',
     title: 'Resumo de ciclismo em inglês (ponto decimal, km/h não é ritmo)',
     minScore: 1,
-    input: { expectedModality: null },
+    input: { expectedModality: null, today: '2026-11-03' },
     images: png(CICLISMO_INGLES),
     assertions: [
       path('kind', 'eq', 'CYCLING', 'reconhece ciclismo'),

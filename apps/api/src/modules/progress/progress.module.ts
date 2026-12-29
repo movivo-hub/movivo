@@ -10,6 +10,7 @@ import { PlanningModule } from '../planning/planning.module';
 import { JobsModule } from '../jobs/jobs.module';
 import { PublishedMethodologyModule } from '../methodology/published-methodology.module';
 import { StudentStateModule } from '../student-state/student-state.module';
+import { WhatsappModule } from '../whatsapp/whatsapp.module';
 import { AgentMessenger } from './agent-messenger';
 import { CareScheduler } from './care.scheduler';
 import { CareService } from './care.service';
@@ -19,6 +20,7 @@ import { MessageQualityController } from './message-quality.controller';
 import { MessageQualityService } from './message-quality.service';
 import { SessionSnapshotService } from './session-snapshot.service';
 import { FollowUpWorker } from './follow-up.worker';
+import { FormMessageService } from './form-message.service';
 import { GoalProgressService } from './goal-progress.service';
 import { MonthlyReportController, MonthlyReportService } from './monthly-report.service';
 import { MealRoutineService } from './meal-routine.service';
@@ -47,6 +49,7 @@ import { WeeklyReviewService } from './weekly-review.service';
     PlanningModule,
     PublishedMethodologyModule,
     StudentStateModule,
+    WhatsappModule,
   ],
   controllers: [MonthlyReportController, StudentEvolutionController, MessageQualityController],
   providers: [
@@ -61,6 +64,7 @@ import { WeeklyReviewService } from './weekly-review.service';
     StudentEvolutionService,
     GoalProgressService,
     FollowUpWorker,
+    FormMessageService,
     PainGuidanceService,
     WorkoutFeedbackService,
     MealRoutineService,
@@ -77,6 +81,7 @@ import { WeeklyReviewService } from './weekly-review.service';
   ],
   exports: [
     AgentMessenger,
+    FormMessageService,
     GoalProgressService,
     WeeklyReviewService,
     PreferenceExtractionService,

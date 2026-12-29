@@ -1,16 +1,21 @@
+import { FOOD_AI_CATEGORY } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
 import {
   buildOption,
+  candidateOf,
   dailyCost,
   groupOf,
+  mealTarget,
+  menuDayKcal,
+  menuKcal,
   rescaleOption,
   selectFoodCandidates,
-  singular,
   tokensOf,
   type FoodCandidate,
   type FoodRow,
 } from './menu';
+import { singular } from '../../catalog/foods/food-totals';
 import { at } from './util';
 
 const candidate = (
@@ -194,6 +199,79 @@ describe('buildOption', () => {
   });
 });
 
+describe('quantidade das trocas', () => {
+  const foods = new Map(FOODS);
+  for (const extra of [
+    candidate('cenoura', 'Cenoura, cozida', 'Verduras, hortaliças e derivados', 30, 0.8, 6.7, 0.2),
+    candidate('sobrecoxa', 'Sobrecoxa, assada', 'Carnes e derivados', 233, 29.2, 0, 12),
+    candidate('queijo', 'Queijo, minas', 'Leite e derivados', 264, 17.4, 3.2, 20.2),
+    candidate('iogurte', 'Iogurte, natural', 'Leite e derivados', 51, 4.1, 1.9, 3),
+    candidate('leite-coco', 'Bebida de coco', 'Leite e derivados', 40, 0, 6, 1),
+  ]) {
+    foods.set(extra.id, extra);
+  }
+  const swapOf = (foodId: string, grams: number, swap: string) => {
+    const { option } = buildOption(
+      { title: 'A', estimatedCostBrl: 5, items: [{ foodId, grams, swaps: [{ foodId: swap }] }] },
+      { energyKcal: 500, proteinG: 30 },
+      foods,
+      'm',
+      false,
+    );
+    return at(option.items, 0).swaps[0];
+  };
+
+  it('legume troca pela mesma quantidade, não por meio quilo do mais leve', () => {
+    expect(swapOf('cenoura', 100, 'alface')?.grams).toBe(100);
+  });
+
+  it('carne troca perto da mesma proteína, com a energia a no máximo 20%', () => {
+    const swap = swapOf('frango', 120, 'sobrecoxa');
+    expect(swap?.grams).toBe(100);
+    expect(swap?.energyKcal).toBe(233);
+    expect(swapOf('ovo', 150, 'frango')?.grams).toBe(110);
+  });
+
+  it('ovo troca com queijo e iogurte; carne não', () => {
+    expect(swapOf('ovo', 100, 'queijo')?.grams).toBe(65);
+    expect(swapOf('iogurte', 200, 'ovo')?.grams).toBe(60);
+    expect(swapOf('frango', 100, 'queijo')).toBeUndefined();
+  });
+
+  it('sem proteína para comparar, vale a energia', () => {
+    expect(swapOf('iogurte', 200, 'leite-coco')?.grams).toBe(255);
+  });
+});
+
+describe('energia do cardápio', () => {
+  const days = {
+    trainingDay: { energyKcal: { min: 2_300, max: 2_500 } },
+    restDay: { energyKcal: { min: 1_900, max: 2_100 } },
+  };
+
+  it('com a orientação dos dias sem treino, o cardápio é o do dia de treino; sem ela, a média', () => {
+    expect(menuDayKcal(days)).toBe(2_200);
+    expect(menuDayKcal({ ...days, restDayNote: 'Nos dias sem treino, pule o pré-treino.' })).toBe(
+      2_400,
+    );
+    expect(mealTarget({ energyShare: 0.25, proteinG: 30 }, 2_400)).toEqual({
+      energyKcal: 600,
+      proteinG: 30,
+    });
+  });
+
+  it('soma a média das opções de cada refeição; refeição sem opção não conta', () => {
+    const option = (energyKcal: number) => ({ totals: { energyKcal } }) as never;
+    expect(
+      menuKcal([
+        { slot: 'LUNCH', options: [option(600), option(700)] },
+        { slot: 'DINNER', options: [option(500)] },
+        { slot: 'SUPPER' },
+      ]),
+    ).toBe(1_150);
+  });
+});
+
 describe('rescaleOption e custo', () => {
   it('escala quantidades e totais com a meta de energia', () => {
     const { option } = buildOption(
@@ -246,6 +324,11 @@ describe('selectFoodCandidates', () => {
   ];
   const names = (list: FoodCandidate[]) => list.map((f) => f.name);
 
+  it('alimento sem fibra informada entra com zero', () => {
+    const plain = row('10', 'Leite, integral', 'Leite e derivados', 61);
+    expect(candidateOf({ ...plain, per100g: { ...plain.per100g, fiberG: null } }).fiberG).toBe(0);
+  });
+
   it('tira cru, ultraprocessado e bebida; mantém o resto', () => {
     const picked = names(
       selectFoodCandidates(rows, { dietaryRestrictions: [], allergenTerms: [] }),
@@ -270,6 +353,76 @@ describe('selectFoodCandidates', () => {
     expect(picked).not.toContain('Pasta de amendoim');
     expect(picked).not.toContain('Maçã, fuji');
     expect(picked).toContain('Banana prata');
+  });
+
+  const table = [
+    row('30', 'Banana, prata, crua', 'Frutas e derivados', 98),
+    row('31', 'Banana, figo, crua', 'Frutas e derivados', 105),
+    row('32', 'Maçã, Fuji, com casca, crua', 'Frutas e derivados', 56),
+    row('33', 'Laranja, pêra, crua', 'Frutas e derivados', 37),
+    row('34', 'Mamão, Papaia, cru', 'Frutas e derivados', 40),
+    row('35', 'Melancia, crua', 'Frutas e derivados', 33),
+    row('36', 'Abacaxi, cru', 'Frutas e derivados', 48),
+    row('37', 'Jamelão, cru', 'Frutas e derivados', 41),
+    row('40', 'Batata, inglesa, crua', 'Verduras, hortaliças e derivados', 64),
+    row('41', 'Batata, doce, cozida', 'Verduras, hortaliças e derivados', 77),
+    row('42', 'Pão, de queijo, cru', 'Verduras, hortaliças e derivados', 295),
+    row('50', 'Porco, lombo, assado', 'Carnes e derivados', 210),
+    row('51', 'Carne, bovina, patinho, sem gordura, grelhado', 'Carnes e derivados', 219),
+    row('52', 'Frango, peito, sem pele, grelhado', 'Carnes e derivados', 159),
+    row('60', 'Cuscuz, de milho, cozido com sal', 'Alimentos preparados', 113),
+    row('61', 'Feijoada', 'Alimentos preparados', 117),
+    row('62', 'Macarrão de trigo cozido', FOOD_AI_CATEGORY, 158),
+    row('63', 'Pizza', FOOD_AI_CATEGORY, 270),
+  ];
+  const pickedFrom = (filter: { likedFoods?: string; dislikedFoods?: string }) =>
+    names(selectFoodCandidates(table, { dietaryRestrictions: [], allergenTerms: [], ...filter }));
+
+  it('oferece o que se acha no mercado, pronto para comer, e deixa a variedade rara de fora', () => {
+    const picked = pickedFrom({});
+    expect(picked).toEqual(
+      expect.arrayContaining([
+        'Banana prata crua',
+        'Maçã Fuji crua com casca',
+        'Batata doce cozida',
+        'Cuscuz de milho cozido com sal',
+        'Macarrão de trigo cozido',
+      ]),
+    );
+    expect(picked.join(' | ')).not.toMatch(/figo|Jamelão|inglesa crua|queijo cru|Feijoada|Pizza/);
+  });
+
+  it('a variedade rara só entra quando é dela que o aluno gosta', () => {
+    expect(pickedFrom({ likedFoods: 'banana' })).not.toContain('Banana figo crua');
+    expect(pickedFrom({ likedFoods: 'jamelão e banana' })).toContain('Jamelão cru');
+    expect(pickedFrom({ likedFoods: 'melancia' }).find((name) => /crua?$/.test(name))).toBe(
+      'Melancia crua',
+    );
+  });
+
+  it('a aversão vale para o alimento dito, sem levar junto o resto do grupo', () => {
+    const withoutPork = pickedFrom({ dislikedFoods: 'carne de porco e maçã' });
+    expect(withoutPork).not.toContain('Lombo de porco assado');
+    expect(withoutPork).not.toContain('Maçã Fuji crua com casca');
+    expect(withoutPork).toEqual(
+      expect.arrayContaining([
+        'Patinho bovino grelhado sem gordura',
+        'Macarrão de trigo cozido',
+        'Banana prata crua',
+      ]),
+    );
+    expect(pickedFrom({ dislikedFoods: 'carne vermelha' }).join(' | ')).not.toMatch(
+      /Patinho|Lombo/,
+    );
+    expect(pickedFrom({ dislikedFoods: 'jiló' })).toEqual(pickedFrom({}));
+  });
+
+  it('cuscuz e macarrão trocam com arroz; prato pronto não vira troca de amido', () => {
+    const carb = (name: string, category: string): FoodCandidate => ({
+      ...candidate('x', name, category, 113, 2, 25, 1),
+    });
+    expect(groupOf(carb('Cuscuz de milho cozido com sal', 'Alimentos preparados'))).toBe('STARCH');
+    expect(groupOf(carb('Brigadeiro', FOOD_AI_CATEGORY))).toBe('OTHER');
   });
 
   it('extrai palavras do texto livre do aluno', () => {

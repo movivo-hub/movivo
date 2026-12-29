@@ -1,7 +1,7 @@
 import type { PlanRead } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
-import { buildOption, quantityLabel, type FoodCandidate } from './calc/menu';
+import { buildOption, type FoodCandidate } from './calc/menu';
 import { pdfText, referenceNote, sessionLines } from './plan-pdf';
 import {
   howItWorks,
@@ -171,6 +171,12 @@ describe('plan-pdf', () => {
     if (!strength || !running) throw new Error('fixture');
     strength.weekdays = ['MON', 'THU'];
     running.weekdays = ['THU'];
+    week.training?.structure.phases.push({
+      name: 'Construção',
+      focus: 'Mais volume.',
+      weeks: 2,
+      endsWithDeload: false,
+    });
     const buffer = await trainingPlanPdf(week, {
       fullName: 'Ana Souza Lima',
       ageYears: 34,
@@ -188,9 +194,14 @@ describe('plan-pdf', () => {
       'Feminino',
       'Peso inicial',
       'Data final do protocolo',
+      'Fases do treino',
+      'Semanas 1 a 4',
+      'Técnica e volume baixo.',
+      'Semanas 5 a 6',
     ]) {
       expect(text).toContain(expected);
     }
+    expect(text.match(/é mais leve/g)).toHaveLength(1);
     const compact = text.replace(/\s+/g, '');
     expect(compact).toContain('SEGUNDA');
     expect(compact).toContain('QUINTA');
@@ -260,7 +271,7 @@ describe('plan-pdf', () => {
     expect(text).toContain('Caloria do dia');
     expect(text).not.toMatch(/Energia do dia/);
     expect(text).toContain('Ovo de galinha cozido');
-    expect(text).toContain('Pão francês');
+    expect(text).toContain('Troque por: 50 g de pão francês');
     expect(text).not.toContain('Ovo, de galinha');
   });
 
@@ -555,6 +566,14 @@ describe('protocol-pdf com cardápio', () => {
 
     const structure = withMenu.nutrition?.structure;
     if (!structure || !withMenu.nutrition) throw new Error('fixture sem plano alimentar');
+    const withRestDay = await nutritionPlanPdf({
+      ...withMenu,
+      nutrition: {
+        ...withMenu.nutrition,
+        structure: { ...structure, restDayNote: 'Nos dias sem treino, pule o pré-treino.' },
+      },
+    });
+    expect(withRestDay.length).toBeGreaterThan(pdf.length);
     const withFree = await nutritionPlanPdf({
       ...withMenu,
       nutrition: {
@@ -590,19 +609,31 @@ describe('protocol-pdf com cardápio', () => {
     });
     expect(withFree.subarray(0, 5).toString()).toBe('%PDF-');
     expect(withFree.length).toBeGreaterThan(pdf.length);
-  });
-
-  it('descreve a quantidade com a medida caseira quando há', () => {
-    expect(quantityLabel({ grams: 100, unit: { singular: 'ovo', plural: 'ovos' }, units: 2 })).toBe(
-      '2 ovos',
-    );
-    expect(
-      quantityLabel({ grams: 50, unit: { singular: 'fatia', plural: 'fatias' }, units: 1 }),
-    ).toBe('1 fatia');
-    expect(quantityLabel({ grams: 120 })).toBe('120 g');
-    expect(quantityLabel({ grams: 250, name: 'Leite, de vaca, integral' })).toBe('250 ml');
-    expect(
-      quantityLabel({ grams: 175, unit: { singular: 'ovo', plural: 'ovos' }, units: 3.5 }),
-    ).toBe('175 g');
+    const { extractText, getDocumentProxy } = await import('unpdf');
+    const unguided = await nutritionPlanPdf({
+      ...withMenu,
+      nutrition: {
+        ...withMenu.nutrition,
+        structure: {
+          ...structure,
+          freeMeals: {
+            perWeek: 1,
+            options: [
+              {
+                title: 'Pizza',
+                description: '3 fatias',
+                energyKcal: 850,
+                fitTip: 'Jantar simples depois.',
+              },
+            ],
+            guidance: ' ',
+          },
+        },
+      },
+    });
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(unguided)), {
+      mergePages: true,
+    });
+    expect(text).toContain('Tudo bem escolher outra refeição livre.');
   });
 });

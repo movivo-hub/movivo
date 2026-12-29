@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SessionContent } from '@movivo/shared';
 
-import { applyAdjustment, shortenFactor } from './session-adjustment';
+import { adjustedSession, applyAdjustment, shortenedTo, shortenFactor } from './session-adjustment';
 
 const exercise = (id: string, sets = 4) => ({
   exerciseId: id,
@@ -36,6 +36,41 @@ describe('applyAdjustment', () => {
     expect(shortened.exercises.length).toBeLessThan(6);
     expect(shortened.exercises[0]?.exerciseId).toBe('a');
     expect(shortened.exercises.every((e) => e.sets >= 1 && e.sets < 4)).toBe(true);
+  });
+
+  it('semana leve mantém os exercícios, reduz as séries e deixa mais folga', () => {
+    const content: SessionContent = {
+      modality: 'STRENGTH',
+      focus: 'Corpo todo',
+      exercises: [
+        { ...exercise('a', 3), rir: 1, technique: 'DROP_SET' },
+        { ...exercise('b', 4), rir: 5, technique: 'SUPERSET', group: 'A' },
+        exercise('c', 1),
+      ],
+    };
+    const light = applyAdjustment(content, {
+      shorten: { targetMinutes: 36, factor: 0.6 },
+      recovery: { minRir: 4 },
+    });
+    if (light.modality !== 'STRENGTH') throw new Error('modalidade');
+    expect(light.exercises.map((e) => [e.exerciseId, e.sets, e.rir, e.technique])).toEqual([
+      ['a', 2, 4, undefined],
+      ['b', 2, 5, 'SUPERSET'],
+      ['c', 1, undefined, undefined],
+    ]);
+  });
+
+  it('encurtar não apaga a troca de exercício nem devolve volume à semana leve', () => {
+    const substitutions = [{ fromExerciseId: 'a', toExerciseId: 'z', toName: 'Z' }];
+    const asked = { targetMinutes: 45, factor: 0.75 };
+    expect(shortenedTo({ substitutions }, asked)).toEqual({ substitutions, shorten: asked });
+    expect(shortenedTo(null, asked)).toEqual({ shorten: asked });
+    expect(shortenedTo({ shorten: { targetMinutes: 30, factor: 0.5 } }, asked).shorten).toEqual(
+      asked,
+    );
+    const light = { shorten: { targetMinutes: 36, factor: 0.6 }, recovery: { minRir: 4 } };
+    expect(shortenedTo(light, asked)).toEqual(light);
+    expect(shortenedTo(light, { targetMinutes: 20, factor: 0.33 }).shorten?.factor).toBe(0.33);
   });
 
   it('troca exercício só nesta sessão, sem tocar nos demais', () => {
@@ -108,5 +143,41 @@ describe('applyAdjustment', () => {
     expect(grown.segments[3]?.distanceMeters).toBe(4_800);
     expect(grown.segments[4]?.durationSeconds).toBe(600);
     expect(applyAdjustment(running, { progress: { factor: 1 } })).toEqual(running);
+  });
+});
+
+describe('sessão prevista já com o ajuste do dia', () => {
+  const strength = { content: STRENGTH, minutes: 40, load: 280 };
+
+  it('sem ajuste, devolve o que estava no plano', () => {
+    expect(adjustedSession(strength, null)).toBe(strength);
+  });
+
+  it('encurtada pela equipe, minutos, carga e séries encolhem juntos', () => {
+    const session = adjustedSession(strength, { shorten: { targetMinutes: 16, factor: 0.4 } });
+    expect(session).toMatchObject({ minutes: 16, load: 112 });
+    expect(session.content).toEqual(
+      applyAdjustment(STRENGTH, { shorten: { targetMinutes: 16, factor: 0.4 } }),
+    );
+  });
+
+  it('progressão de corrida cresce minutos e carga; em força ela não muda nada', () => {
+    const run = {
+      content: {
+        modality: 'RUNNING' as const,
+        kind: 'EASY' as const,
+        segments: [{ type: 'EASY' as const, durationSeconds: 1_200, zone: 'Z2' as const }],
+      },
+      minutes: 20,
+      load: 80,
+    } as unknown as Parameters<typeof adjustedSession>[0];
+    expect(adjustedSession(run, { progress: { factor: 1.2 } })).toMatchObject({
+      minutes: 24,
+      load: 96,
+    });
+    expect(adjustedSession(strength, { progress: { factor: 1.2 } })).toMatchObject({
+      minutes: 40,
+      load: 280,
+    });
   });
 });

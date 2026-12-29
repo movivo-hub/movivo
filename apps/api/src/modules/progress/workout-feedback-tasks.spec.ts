@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ValidationContext } from '../../core/agents/agent-task';
+import { isBlocking, type ValidationContext } from '../../core/agents/agent-task';
 import {
+  requestAsWritten,
   workoutFeedbackValidators,
   workoutReviewValidators,
   type WorkoutFeedback,
@@ -20,7 +21,7 @@ const input = (over: Partial<WorkoutReviewInput> = {}): WorkoutReviewInput => ({
   durationMinutes: 55,
   load: 440,
   enjoyment: 4,
-  planned: { minutes: 55, load: 420, kind: null },
+  planned: { minutes: 55, load: 420, kind: null, details: null, shortenedByTeam: false },
   strength: {
     exercises: [
       {
@@ -68,6 +69,7 @@ const review = (over: Partial<WorkoutReview> = {}): WorkoutReview => ({
   nextFocus:
     'Se as repetições fecharem com folga em todas as séries, vale subir um pouco na próxima.',
   recoveryNote: null,
+  request: null,
   ...over,
 });
 
@@ -85,6 +87,28 @@ describe('workoutReviewValidators', () => {
       review({ verdict: 'ABOVE_PLAN' }),
     );
     expect(violations.map((v) => v.path)).toContain('verdict');
+  });
+});
+
+describe('pedido escrito no comentário do treino', () => {
+  const comment = 'Treino bom.  Dá pra trocar o leg press? Não gosto dele.';
+  const asked = (feedback: string | null, request: string | null) =>
+    requestAsWritten(input({ feedback }), review({ request })).request;
+
+  it('segue com as palavras do aluno', () => {
+    expect(asked(comment, ' Dá pra trocar o leg press? ')).toBe('Dá pra trocar o leg press?');
+  });
+
+  it('trecho reescrito volta a ser o comentário inteiro', () => {
+    expect(asked(comment, 'O aluno quer trocar o leg press')).toBe(
+      'Treino bom. Dá pra trocar o leg press? Não gosto dele.',
+    );
+  });
+
+  it('sem comentário ou sem pedido, nada segue para a conversa', () => {
+    expect(asked(null, 'Quero trocar')).toBeNull();
+    expect(asked(comment, null)).toBeNull();
+    expect(asked(comment, '')).toBeNull();
   });
 });
 
@@ -112,6 +136,15 @@ describe('workoutFeedbackValidators', () => {
         'Na próxima, tenta 2 kg a mais; se as repetições caírem muito, volta à carga de hoje.',
       ]),
     ).toEqual([]);
+  });
+
+  it('avisa quando promete levar o pedido à equipe, sem travar o envio', async () => {
+    const found = await run([
+      'Ana, 62,5 kg no agachamento com 8 repetições é força nova.',
+      'Vou levar seu pedido de troca para a equipe.',
+    ]);
+    expect(found).toHaveLength(1);
+    expect(found.some(isBlocking)).toBe(false);
   });
 
   it('recusa promessa de resultado e remédio', async () => {

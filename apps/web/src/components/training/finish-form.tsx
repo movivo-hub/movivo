@@ -1,8 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import {
+  formatRaceTime,
+  paceClock,
   withoutEmDash,
   type EnduranceMetrics,
   type ExecutionView,
@@ -12,7 +14,7 @@ import {
 } from '@movivo/shared';
 
 import { CHOICE_CLASS, choiceState } from './check-in-fields';
-import { paceLabel } from './format';
+import { clockSeconds, maskClock, workoutSeconds } from './clock-input';
 import { INPUT_CLASS, NEUTRAL_INPUT_CLASS, strengthProgress } from './strength-session';
 import { StudentAlert } from './student-nav';
 import { useTrainingApi } from './training-api-context';
@@ -48,15 +50,6 @@ const OUTCOMES: ReadonlyArray<{ value: Outcome; label: string }> = [
   { value: 'ABANDONED', label: 'Não consegui' },
 ];
 
-export function parseClock(text: string): number | null {
-  const parts = text.trim().split(':');
-  if (parts.length < 2 || parts.length > 3) return null;
-  const numbers = parts.map((part) => (/^\d{1,2}$/.test(part) ? Number(part) : NaN));
-  if (numbers.some((n) => !Number.isFinite(n))) return null;
-  if (numbers.slice(1).some((n) => n >= 60)) return null;
-  return numbers.reduce((total, n) => total * 60 + n, 0);
-}
-
 function clockText(seconds: number | undefined): string {
   if (seconds === undefined) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -89,7 +82,7 @@ function numbersFrom(metrics: EnduranceMetrics | null): Numbers {
       metrics?.distanceMeters !== undefined
         ? (metrics.distanceMeters / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
         : '',
-    pace: metrics?.avgPaceSecondsPerKm ? paceLabel(metrics.avgPaceSecondsPerKm) : '',
+    pace: metrics?.avgPaceSecondsPerKm ? paceClock(metrics.avgPaceSecondsPerKm) : '',
     avgHeartRate: metrics?.avgHeartRate?.toString() ?? '',
     maxHeartRate: metrics?.maxHeartRate?.toString() ?? '',
   };
@@ -101,17 +94,17 @@ export function metricsFrom(
 ): { metrics: EnduranceMetrics | null } | { error: string } {
   const blank = (value: string) => value.trim() === '';
   if (Object.values(numbers).every(blank)) return { metrics: null };
-  const seconds = blank(numbers.clock) ? null : parseClock(numbers.clock);
-  if (!blank(numbers.clock) && (seconds === null || seconds <= 0)) {
-    return { error: 'Informe o tempo total como 00:45:00 (horas:minutos:segundos).' };
+  const seconds = blank(numbers.clock) ? null : workoutSeconds(numbers.clock);
+  if (!blank(numbers.clock) && !seconds) {
+    return { error: 'Confira o tempo total: 45 para 45 minutos ou 1:05:30 com horas.' };
   }
   const km = blank(numbers.distanceKm) ? null : Number(numbers.distanceKm.replace(',', '.'));
   if (km !== null && (!Number.isFinite(km) || km <= 0 || km > 300)) {
     return { error: 'Informe a distância em km, por exemplo 5,2.' };
   }
-  const typedPace = blank(numbers.pace) ? null : parseClock(numbers.pace);
+  const typedPace = blank(numbers.pace) ? null : clockSeconds(numbers.pace);
   if (!blank(numbers.pace) && (typedPace === null || typedPace < 100 || typedPace > 1_800)) {
-    return { error: 'Informe o ritmo médio por km como 5:30 (minutos:segundos).' };
+    return { error: 'Confira o ritmo médio: 5:30 para 5 minutos e 30 segundos por km.' };
   }
   const heart = (value: string, label: string) => {
     if (blank(value)) return { value: null };
@@ -138,6 +131,33 @@ export function metricsFrom(
       ...(max.value !== null ? { maxHeartRate: max.value } : {}),
     },
   };
+}
+
+function NumberField({
+  label,
+  hint,
+  className,
+  ...input
+}: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string | null }) {
+  const id = useId();
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="text-label text-muted-foreground">
+        {label}
+      </label>
+      <input
+        id={id}
+        aria-describedby={hint ? `${id}-leitura` : undefined}
+        className={INPUT_CLASS}
+        {...input}
+      />
+      {hint ? (
+        <p id={`${id}-leitura`} className="mt-1 text-label text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 export function FinishForm({
@@ -174,8 +194,14 @@ export function FinishForm({
   const [error, setError] = useState('');
 
   const abandoned = outcome === 'ABANDONED';
-  const setNumber = (key: keyof Numbers) => (event: React.ChangeEvent<HTMLInputElement>) =>
-    setNumbers((current) => ({ ...current, [key]: event.target.value }));
+  const typed = (key: keyof Numbers, clockDigits?: number) => ({
+    value: numbers[key],
+    onChange: ({ target }: React.ChangeEvent<HTMLInputElement>) =>
+      setNumbers((current) => ({
+        ...current,
+        [key]: clockDigits ? maskClock(target.value, clockDigits) : target.value,
+      })),
+  });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -220,11 +246,12 @@ export function FinishForm({
     }
   }
 
+  const clockRead = workoutSeconds(numbers.clock);
   const derivedPace = (() => {
     if (numbers.pace.trim()) return null;
     const read = metricsFrom({ ...numbers, avgHeartRate: '', maxHeartRate: '' }, null);
     return 'metrics' in read && read.metrics?.avgPaceSecondsPerKm
-      ? paceLabel(read.metrics.avgPaceSecondsPerKm)
+      ? paceClock(read.metrics.avgPaceSecondsPerKm)
       : null;
   })();
 
@@ -267,61 +294,39 @@ export function FinishForm({
               : 'Do relógio ou do app. Preencha o que tiver.'}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3">
-            <label className="text-label text-muted-foreground">
-              Tempo total
-              <input
-                inputMode="numeric"
-                placeholder="00:45:00"
-                value={numbers.clock}
-                onChange={setNumber('clock')}
-                className={INPUT_CLASS}
-              />
-            </label>
-            <label className="text-label text-muted-foreground">
-              Distância (km)
-              <input
-                inputMode="decimal"
-                placeholder="7,5"
-                value={numbers.distanceKm}
-                onChange={setNumber('distanceKm')}
-                className={INPUT_CLASS}
-              />
-            </label>
-            <label className="col-span-2 text-label text-muted-foreground">
-              Ritmo médio (min/km)
-              <input
-                inputMode="numeric"
-                placeholder={derivedPace ?? '5:30'}
-                value={numbers.pace}
-                onChange={setNumber('pace')}
-                className={INPUT_CLASS}
-              />
-              {derivedPace ? (
-                <span className="mt-1 block text-label">
-                  Pela distância e o tempo: {derivedPace} /km.
-                </span>
-              ) : null}
-            </label>
-            <label className="text-label text-muted-foreground">
-              FC média (bpm)
-              <input
-                inputMode="numeric"
-                placeholder="—"
-                value={numbers.avgHeartRate}
-                onChange={setNumber('avgHeartRate')}
-                className={INPUT_CLASS}
-              />
-            </label>
-            <label className="text-label text-muted-foreground">
-              FC máxima (bpm)
-              <input
-                inputMode="numeric"
-                placeholder="—"
-                value={numbers.maxHeartRate}
-                onChange={setNumber('maxHeartRate')}
-                className={INPUT_CLASS}
-              />
-            </label>
+            <NumberField
+              label="Tempo total"
+              inputMode="numeric"
+              placeholder="45:00"
+              hint={clockRead ? `Lido como ${formatRaceTime(clockRead)}.` : null}
+              {...typed('clock', 6)}
+            />
+            <NumberField
+              label="Distância (km)"
+              inputMode="decimal"
+              placeholder="7,5"
+              {...typed('distanceKm')}
+            />
+            <NumberField
+              label="Ritmo médio (min/km)"
+              className="col-span-2"
+              inputMode="numeric"
+              placeholder={derivedPace ?? '5:30'}
+              hint={derivedPace ? `Pela distância e o tempo: ${derivedPace} /km.` : null}
+              {...typed('pace', 4)}
+            />
+            <NumberField
+              label="FC média (bpm)"
+              inputMode="numeric"
+              placeholder="—"
+              {...typed('avgHeartRate')}
+            />
+            <NumberField
+              label="FC máxima (bpm)"
+              inputMode="numeric"
+              placeholder="—"
+              {...typed('maxHeartRate')}
+            />
           </div>
         </fieldset>
       ) : null}

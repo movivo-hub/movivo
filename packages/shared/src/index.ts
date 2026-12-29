@@ -11,6 +11,7 @@ export * from './types';
 export * from './agent-failure';
 export * from './audit-labels';
 export * from './attribution';
+export * from './link-destinations';
 export * from './system-text';
 export * from './punctuation';
 export * from './whatsapp-bubbles';

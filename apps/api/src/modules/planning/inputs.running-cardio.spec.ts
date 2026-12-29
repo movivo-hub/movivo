@@ -4,9 +4,11 @@ import type { ModalityExperience } from '@movivo/shared';
 
 import { runningRules } from './calc/params';
 import { devMethodologyParameters } from '../../core/database/seed-methodology';
+import { shiftDate } from '../../core/time/student-clock';
 import { EVAL_TODAY, persona, view } from './cases/personas';
 import {
   combinedSlotOf,
+  hyroxInputOf,
   plausibleTarget,
   runningInputOf,
   selectCardioCandidates,
@@ -139,6 +141,39 @@ describe('treino de corrida estruturado', () => {
         'VO2MAX_INTERVALS',
       ]),
     );
+  });
+
+  it('o volume parte do que ele correu nas últimas três semanas, não do que declarou no início', () => {
+    const run = (performedOn: string, extra: object) => ({
+      performedOn,
+      modality: 'RUNNING',
+      status: 'COMPLETED',
+      load: null,
+      ...extra,
+    });
+    const base = rodrigo([strength, running()]);
+    const training = {
+      ...base.training,
+      executions: [
+        run(shiftDate(EVAL_TODAY, -1), { numbers: { distanceKm: 10 } }),
+        run(shiftDate(EVAL_TODAY, -3), { plannedKm: 8 }),
+        run(shiftDate(EVAL_TODAY, -4), {}),
+        run(shiftDate(EVAL_TODAY, -9), { numbers: { distanceKm: 18 } }),
+        run(shiftDate(EVAL_TODAY, -16), { numbers: { distanceKm: 15 } }),
+        { ...run(shiftDate(EVAL_TODAY, -2), { numbers: { distanceKm: 40 } }), modality: 'HYROX' },
+      ],
+    };
+    const options = { sessions: 3, priority: 2, today: EVAL_TODAY, params: RUNNING_PARAMS };
+    expect(runningInputOf({ ...base, training }, options)?.currentWeeklyKm).toBe(17);
+    expect(input()?.currentWeeklyKm).toBe(9);
+
+    const hyrox = (view: Parameters<typeof hyroxInputOf>[0]) =>
+      hyroxInputOf(view, { taperWeeks: 1, simulationEveryWeeks: null }, options)?.currentWeeklyKm;
+    expect(hyrox({ ...base, training })).toBe(17);
+    expect(hyrox(base)).toBe(9);
+    expect(
+      hyrox(rodrigo([{ modality: 'HYROX', level: 'BEGINNER', wantsToStart: true, weeklyKm: 6 }])),
+    ).toBe(6);
   });
 
   it('quem está começando a correr faz só base aeróbia, sem treino intenso', () => {

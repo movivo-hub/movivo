@@ -14,7 +14,7 @@ import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { BehaviorFlagsReader } from '../../core/behavior-flags/behavior-flags.reader';
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
-import { mealTarget } from '../planning/calc/menu';
+import { mealTarget, menuDayKcal } from '../planning/calc/menu';
 import { FoodCandidatesService } from '../nutrition/food-candidates.service';
 import { FoodLogService } from '../nutrition/food-log.service';
 import {
@@ -24,6 +24,7 @@ import {
 } from '../nutrition/meal-adapt-task';
 import { mealAdaptTaskFor } from '../nutrition/meal-adapt-variants';
 import { trackedSlots } from '../nutrition/meal-routine';
+import { shoppingListMessage, type ShoppingRequest } from '../nutrition/shopping-list';
 import { type RecipeInput, type RecipeOutput } from '../nutrition/recipe-task';
 import { recipeTaskFor } from '../nutrition/recipe-variants';
 import { StudentStateReader } from '../student-state/student-state.reader';
@@ -113,7 +114,7 @@ export class MealCoachService {
     const task = mealAdaptTaskFor((await this.flags.current()).conversationQuality);
     let fallback: MealCoachReply = {
       status: 'INFORMED',
-      reply: msg.MEAL_SUGGESTION_FAILED_MESSAGE,
+      reply: msg.mealFromPlanMessage(input.meal.label, input.meal.options),
     };
     for (let attempt = 0; attempt < ADAPT_ATTEMPTS; attempt += 1) {
       let output: MealAdaptOutput;
@@ -233,6 +234,16 @@ export class MealCoachService {
     return { status: 'INFORMED', reply: msg.RECIPE_FAILED_MESSAGE };
   }
 
+  async shoppingList(userId: string, request: ShoppingRequest): Promise<MealCoachReply | null> {
+    const plan = await this.foods.activePlan(userId);
+    if (!plan) return { status: 'INFORMED', reply: msg.NO_NUTRITION_PLAN_MESSAGE };
+    const items = plan.meals.flatMap(({ options = [] }) => options.flatMap((o) => o.items));
+    const foods = await this.candidates.byIds(items.map((item) => item.foodId));
+    const categories = new Map(foods.map((food) => [food.id, food.category]));
+    const reply = shoppingListMessage(plan.meals, categories, request);
+    return reply ? { status: 'INFORMED', reply } : null;
+  }
+
   private async context(request: MealCoachRequest | RecipeRequest): Promise<
     | MealCoachReply
     | {
@@ -268,7 +279,7 @@ export class MealCoachService {
     return {
       plan,
       meal,
-      target: mealTarget(meal, plan),
+      target: mealTarget(meal, menuDayKcal(plan)),
       day: {
         dayType: foodDay.dayType,
         strategy: plan.strategy,

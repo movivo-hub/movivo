@@ -6,16 +6,12 @@ import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { StudentStateReader } from '../student-state/student-state.reader';
-import {
-  deloadAdjustment,
-  horizonWeeks,
-  isDeloadWeek,
-  runningProgressionAdjustment,
-  weekIndexOf,
-} from './calc/rollover';
+import { recoveryDose } from './calc/params';
+import { horizonWeeks, weekAdjustment, weekIndexOf } from './calc/rollover';
 import { scheduleContextOf } from './inputs';
 import { PLAN_STATE_SLICES, todayIn } from './plan-generation.service';
 import { scheduleWeek } from './plan-publisher.service';
+import { trainedAround } from './plan-start';
 import { parseStateView } from './state-view';
 
 @Injectable()
@@ -35,10 +31,12 @@ export class PlanRolloverService {
     const view = parseStateView(state.slices as Record<string, unknown>);
     const timezone = (state.slices.identity as { timezone?: string | null } | undefined)?.timezone;
     const today = todayIn(timezone ?? null, now);
-    const [hybrid, running] = await Promise.all([
+    const [hybrid, running, strength] = await Promise.all([
       this.methodology.publishedOf('HYBRID'),
       this.methodology.publishedOf('RUNNING'),
+      this.methodology.publishedOf('STRENGTH'),
     ]);
+    const dose = recoveryDose(strength?.parameters);
     const schedule = scheduleContextOf(view, hybrid?.parameters, running?.parameters);
 
     return this.db.runAsSystem(async (tx) => {
@@ -57,12 +55,12 @@ export class PlanRolloverService {
         .from(planSessions)
         .where(eq(planSessions.planId, plan.id));
       const idByKey = new Map(models.map((row) => [row.key, row.id]));
-      const minutesByKey = new Map(plan.structure.sessions.map((s) => [s.key, s.estimatedMinutes]));
       const sessionByKey = new Map(plan.structure.sessions.map((s) => [s.key, s]));
 
       let scheduled = 0;
       let weeks = 0;
-      for (const [index, weekStart] of horizonWeeks(today).entries()) {
+      const from = plan.startsOn > today ? plan.startsOn : today;
+      for (const [index, weekStart] of horizonWeeks(from).entries()) {
         const existing = await tx
           .select({ id: scheduledSessions.id })
           .from(scheduledSessions)
@@ -79,17 +77,16 @@ export class PlanRolloverService {
           plan.structure,
           schedule,
           weekStart,
-          index === 0 ? today : weekStart,
+          index === 0 ? from : weekStart,
+          index === 0 ? await trainedAround(tx, userId, { weekStart, today, from }) : [],
         );
         const weekIndex = weekIndexOf(plan.startsOn, weekStart);
-        const deload = isDeloadWeek(plan.structure.phases, weekIndex);
         const rows = week.assignments.flatMap((assignment) => {
           const planSessionId = idByKey.get(assignment.planSessionKey);
           if (!planSessionId) return [];
           const session = sessionByKey.get(assignment.planSessionKey);
-          const progression = session
-            ? runningProgressionAdjustment(session, weekIndex, deload)
-            : undefined;
+          const adjustment =
+            session && weekAdjustment(session, plan.structure.phases, weekIndex, dose);
           return [
             {
               userId,
@@ -101,13 +98,7 @@ export class PlanRolloverService {
               slot: assignment.slot,
               changeSource: 'PLANNER' as const,
               decisionId: null,
-              ...(deload
-                ? {
-                    adjustment: deloadAdjustment(minutesByKey.get(assignment.planSessionKey) ?? 40),
-                  }
-                : progression
-                  ? { adjustment: progression }
-                  : {}),
+              ...(adjustment ? { adjustment } : {}),
             },
           ];
         });

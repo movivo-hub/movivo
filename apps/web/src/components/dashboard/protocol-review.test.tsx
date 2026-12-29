@@ -744,6 +744,33 @@ describe('ProtocolReview — plano alimentar (emenda)', () => {
     expect(screen.getByText('Beba água ao longo do dia.')).toBeInTheDocument();
   });
 
+  it('mostra e deixa editar o que muda no cardápio dos dias sem treino', async () => {
+    const note = 'Nos dias sem treino, pule o pré-treino.';
+    getActiveProtocol.mockResolvedValue({
+      ...nutrition,
+      structure: { ...nutrition.structure, restDayNote: note },
+    });
+    render(
+      <ProtocolReview
+        amend={{ studentId: 'aluno', kind: 'NUTRITION' }}
+        canAct
+        onChanged={vi.fn()}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Dias sem treino/ }));
+    expect(screen.getByText(note)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const field = screen.getByRole('textbox', {
+      name: 'O que muda no cardápio nos dias sem treino',
+    });
+    expect(field).toHaveValue(note);
+    await userEvent.clear(field);
+    expect(field).toHaveValue('');
+    await userEvent.type(field, 'Siga o mesmo cardápio.');
+    expect(field).toHaveValue('Siga o mesmo cardápio.');
+  });
+
   it('mostra o nome do alimento como se fala, mesmo com o nome da TACO salvo no plano', async () => {
     const withTacoNames = structuredClone(nutrition);
     const firstMeal = withTacoNames.structure.meals[0];
@@ -768,7 +795,7 @@ describe('ProtocolReview — plano alimentar (emenda)', () => {
     );
     const breakfast = await screen.findByRole('article', { name: 'Café da manhã' });
     expect(breakfast).toHaveTextContent('Ovo de galinha cozido');
-    expect(breakfast).toHaveTextContent('Pão francês');
+    expect(breakfast).toHaveTextContent('50 g de pão francês');
     expect(breakfast.textContent).not.toMatch(/Ovo, de galinha|Pão, trigo/);
   });
 

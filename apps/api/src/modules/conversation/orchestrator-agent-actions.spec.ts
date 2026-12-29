@@ -8,6 +8,7 @@ import * as msg from './messages';
 import { ConversationOrchestrator } from './orchestrator.service';
 import type { ScheduleRequestOutput } from './schedule-request-task';
 import type { WeekSession } from './session-move';
+import type { LoggedWorkout, WorkoutReport } from '../training/workout-log';
 
 const NOW = new Date('2026-12-21T12:00:00Z');
 const AGENT_ON = {
@@ -55,6 +56,27 @@ const PLAN_SESSION = {
   estimatedLoad: 300,
   content: { modality: 'STRENGTH', exercises: [] },
 };
+const REPORT: WorkoutReport = {
+  performedOn: '2026-12-20',
+  plannedOn: '2026-12-22',
+  modality: 'STRENGTH',
+  partial: false,
+  minutes: 50,
+  rpe: null,
+  metrics: null,
+  said: 'treinei ontem',
+};
+const LOGGED: LoggedWorkout = {
+  title: 'Inferiores',
+  performedOn: '2026-12-20',
+  partial: false,
+  minutes: 50,
+  rpe: null,
+  metrics: null,
+  known: false,
+  moved: null,
+  stillPlanned: null,
+};
 const ADD: ScheduleRequestOutput = {
   decision: 'ADD_THIS_WEEK',
   move: null,
@@ -78,6 +100,7 @@ function build(options: {
     }),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
     del: vi.fn(async (key: string) => Number(store.delete(key))),
+    exists: vi.fn(async (...keys: string[]) => keys.filter((key) => store.has(key)).length),
   };
   const taskIds: string[] = [];
   const runner = {
@@ -109,6 +132,8 @@ function build(options: {
   const decideAndRun = vi.fn(async () => ({ verdict: 'EXECUTE', reasons: [] }));
   const openCase = vi.fn(async () => undefined);
   const recordWeight = vi.fn(async () => ({ status: 'EXECUTED', reply: 'Peso de hoje: 82 kg' }));
+  const recordWorkout = vi.fn(async (): Promise<LoggedWorkout | null> => LOGGED);
+  const shoppingList = vi.fn(async () => ({ status: 'INFORMED', reply: '14 ovos' }));
   const foodChat = {
     answerPhotoCheck: vi.fn(async () => null),
     answerMealQuestion: vi.fn(async () => null),
@@ -135,6 +160,8 @@ function build(options: {
     schedule: { extraSessionsInWeek: vi.fn(async () => 0) },
     executor: { decideAndRun },
     records: { recordWeight },
+    workouts: { record: recordWorkout },
+    mealCoach: { shoppingList },
     foodChat,
     queues: { enqueue: vi.fn() },
     openCase,
@@ -173,6 +200,8 @@ function build(options: {
     decideAndRun,
     openCase,
     recordWeight,
+    recordWorkout,
+    shoppingList,
     foodChat,
   };
 }
@@ -236,6 +265,27 @@ describe('ações do agente pelos serviços da conversa', () => {
     expect(empty.decideAndRun).not.toHaveBeenCalled();
   });
 
+  it('adianta para hoje um treino da semana que vem, se o dia está livre', async () => {
+    const next = session('n', 'Posterior', '2026-12-28');
+    const chat = build({ planned: [next], act: moving('2026-12-28', '2026-12-27') });
+    await chat.say('quero adiantar o treino de segunda para domingo');
+    expect(chat.acted()).toMatchObject({
+      status: 'EXECUTED',
+      reply: msg.sessionMovedMessage({ title: 'Posterior', day: 'domingo' }, null),
+    });
+    expect(chat.decideAndRun.mock.calls.at(0)?.at(2)).toMatchObject({
+      action: { weekStart: '2026-12-28', assignments: [{ date: '2026-12-27' }] },
+    });
+
+    const busy = build({ planned: [LEGS, next], act: moving('2026-12-28', LEGS.date) });
+    await busy.say('quero adiantar o treino de segunda para amanhã');
+    expect(busy.acted()).toMatchObject({
+      status: 'ANSWERED',
+      reply: msg.dayTakenMessage('Inferiores', 'amanhã'),
+    });
+    expect(busy.decideAndRun).not.toHaveBeenCalled();
+  });
+
   it('treino que tinha ficado de fora volta para a semana', async () => {
     const chat = build({
       skipped: [session('c', 'Corrida', '2026-12-21')],
@@ -273,6 +323,32 @@ describe('ações do agente pelos serviços da conversa', () => {
     expect(chat.foodChat.logText).toHaveBeenCalledWith('u1', 'comi paçoca', NOW, {
       factsOnly: true,
     });
+  });
+
+  it('treino contado vira registro, e sem treino no dia o agente fica sabendo', async () => {
+    const chat = build({ act: (ports) => ports.recordWorkout(REPORT) });
+    await chat.say('treinei ontem, 50 minutos');
+    expect(chat.recordWorkout).toHaveBeenCalledWith(
+      'u1',
+      REPORT,
+      expect.objectContaining({ now: NOW, today: '2026-12-21' }),
+    );
+    expect(chat.acted()).toEqual({
+      status: 'EXECUTED',
+      reply:
+        'Registrei o seu treino de ontem (Inferiores): 50 minutos. De 0 a 10, quanto foi puxado?',
+    });
+    chat.recordWorkout.mockResolvedValue(null);
+    await chat.say('treinei ontem, 50 minutos');
+    expect(chat.acted()).toBeNull();
+  });
+
+  it('a lista de compras sai do cardápio de quem pediu', async () => {
+    const week = { days: 7, everyOption: false };
+    const chat = build({ act: (ports) => ports.shoppingList(week) });
+    await chat.say('me passa a lista do mercado');
+    expect(chat.shoppingList).toHaveBeenCalledWith('u1', week);
+    expect(chat.acted()).toEqual({ status: 'INFORMED', reply: '14 ovos' });
   });
 
   it('o que não é ação volta como informação, sem outra voz', async () => {

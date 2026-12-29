@@ -6,6 +6,7 @@ export interface PortionFood {
 export interface PortionDraft {
   grams: number;
   food: PortionFood;
+  fixed?: boolean;
 }
 
 export interface PortionTarget {
@@ -20,6 +21,8 @@ export interface PortionFit {
 
 export const PROTEIN_SOURCE_ENERGY_SHARE = 0.3;
 export const PORTION_SCALE = { min: 0.25, max: 4 };
+const COMFORTABLE_SCALE = { min: 0.4, max: 2.5 };
+const PROTEIN_MISS = 0.15;
 
 const clampScale = (value: number) =>
   Math.min(PORTION_SCALE.max, Math.max(PORTION_SCALE.min, value));
@@ -54,6 +57,27 @@ function uniformFit(items: readonly PortionDraft[], target: PortionTarget): Port
 }
 
 export function fitPortions(items: readonly PortionDraft[], target: PortionTarget): PortionFit {
+  const fixed = totalsOf(items.filter((item) => item.fixed));
+  const free = items.filter((item) => !item.fixed);
+  const fit = scalePortions(free, {
+    energyKcal: target.energyKcal - fixed.energyKcal,
+    proteinG: target.proteinG - fixed.proteinG,
+  });
+  const comfortable = fit.factors.every(
+    (factor) => factor >= COMFORTABLE_SCALE.min && factor <= COMFORTABLE_SCALE.max,
+  );
+  const factorOf = new Map(free.map((item, index) => [item, fit.factors[index] ?? 1]));
+  const factors = items.map((item) => factorOf.get(item) ?? 1);
+  const reachedG = totalsOf(
+    items.map((item, index) => ({ ...item, grams: item.grams * (factors[index] ?? 1) })),
+  ).proteinG;
+  const balanced = Math.abs(reachedG - target.proteinG) <= target.proteinG * PROTEIN_MISS;
+  return free.length > 0 && fit.reached && comfortable && balanced
+    ? { reached: true, factors }
+    : scalePortions(items, target);
+}
+
+function scalePortions(items: readonly PortionDraft[], target: PortionTarget): PortionFit {
   const sources = items.filter(({ food }) => isProteinSource(food));
   const rest = items.filter(({ food }) => !isProteinSource(food));
   if (target.proteinG <= 0 || sources.length === 0 || rest.length === 0) {

@@ -408,6 +408,11 @@ export function FoodDayView() {
             <Progress label="Fibras" value={day.totals.fiberG} target={target.fiberG} />
           </div>
         ) : null}
+        {day.restDayNote ? (
+          <p className="border-t border-border px-5 py-4 text-label text-foreground">
+            {day.restDayNote}
+          </p>
+        ) : null}
       </section>
 
       {draft ? (

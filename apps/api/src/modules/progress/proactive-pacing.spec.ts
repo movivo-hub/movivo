@@ -6,6 +6,7 @@ import {
   pace,
   PROACTIVE_WINDOW_MS,
   withoutQuestions,
+  withoutRepeats,
 } from './proactive-pacing';
 
 const NOW = new Date('2026-12-13T22:15:00Z');
@@ -51,12 +52,14 @@ describe('ritmo das mensagens por iniciativa dos agentes', () => {
 
   it('com 3 mensagens nas últimas 3 horas, a próxima espera a janela abrir', () => {
     const sends = [minutesAgo(170), minutesAgo(60), minutesAgo(10)].map((d) => d.getTime());
-    expect(pace(['oi'], { recentSends: sends, openQuestion: false }, NOW)).toEqual({
-      verdict: 'DEFER',
-      delayMs: 11 * 60_000,
-    });
+    expect(pace(['oi'], { recentSends: sends, openQuestion: false, alreadySaid: [] }, NOW)).toEqual(
+      {
+        verdict: 'DEFER',
+        delayMs: 11 * 60_000,
+      },
+    );
     const old = [minutesAgo(200).getTime(), ...sends.slice(1)];
-    expect(pace(['oi'], { recentSends: old, openQuestion: false }, NOW)).toEqual({
+    expect(pace(['oi'], { recentSends: old, openQuestion: false, alreadySaid: [] }, NOW)).toEqual({
       verdict: 'SEND',
       messages: ['oi'],
     });
@@ -65,10 +68,45 @@ describe('ritmo das mensagens por iniciativa dos agentes', () => {
 
   it('com pergunta em aberto, só vai o que não for pergunta; se nada sobrar, não manda', () => {
     expect(
-      pace(['Boa semana!', 'Como foi?'], { recentSends: [], openQuestion: true }, NOW),
+      pace(
+        ['Boa semana!', 'Como foi?'],
+        { recentSends: [], openQuestion: true, alreadySaid: [] },
+        NOW,
+      ),
     ).toEqual({ verdict: 'SEND', messages: ['Boa semana!'] });
-    expect(pace(['Como foi?'], { recentSends: [], openQuestion: true }, NOW)).toEqual({
+    expect(
+      pace(['Como foi?'], { recentSends: [], openQuestion: true, alreadySaid: [] }, NOW),
+    ).toEqual({
       verdict: 'DROP',
     });
+  });
+
+  it('frase que outra mensagem do dia já trouxe não vai de novo; o resto da mensagem vai', () => {
+    const said = [
+      'Ana, você registrou a alimentação quase todos os dias e comeu mais proteína. Isso conta.\n---\nAmanhã tem força.',
+    ];
+    expect(
+      withoutRepeats(
+        [
+          'Ana, você registrou a alimentação quase todos os dias e comeu mais proteína.',
+          'A energia ficou um pouco acima da meta. Amanhã tem força.',
+        ],
+        said,
+      ),
+    ).toEqual(['A energia ficou um pouco acima da meta. Amanhã tem força.']);
+    expect(withoutRepeats(['Oi, Ana!'], [])).toEqual(['Oi, Ana!']);
+  });
+
+  it('frase parecida com outro número é informação nova', () => {
+    const said = ['A proteína ficou em 90 g na média dos dias completos.'];
+    const next = ['A proteína ficou em 110 g na média dos dias completos.'];
+    expect(withoutRepeats(next, said)).toEqual(next);
+  });
+
+  it('se a mensagem só repete o que já foi dito, não manda', () => {
+    const text = 'Você fez as quatro sessões previstas e segurou a carga do agachamento.';
+    expect(
+      pace([text], { recentSends: [], openQuestion: false, alreadySaid: [text] }, NOW),
+    ).toEqual({ verdict: 'DROP' });
   });
 });

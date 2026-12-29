@@ -19,6 +19,7 @@ import {
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { ConsentService, type ConsentOrigin } from '../anamnesis/consent.service';
 import { MAX_PHOTO_BYTES } from '../anamnesis/body-photo.service';
+import { PhysiqueAssessmentService } from '../body-assessment/physique-assessment.service';
 import { sniffImage, type ImageMediaType } from '../nutrition/image-guard';
 import { photoComparisonTask, type PhotoComparison } from './photo-tasks';
 
@@ -45,6 +46,7 @@ export class ReassessmentPhotosService {
     private readonly consents: ConsentService,
     private readonly healthConsent: HealthConsentService,
     private readonly runner: AgentRunner,
+    private readonly physique: PhysiqueAssessmentService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(ReassessmentPhotosService.name);
@@ -204,7 +206,26 @@ export class ReassessmentPhotosService {
     galleryIds: readonly string[],
   ): Promise<PhotoComparison | null> {
     const images = await this.imagesFor(userId, reassessmentId);
-    if (!images) return null;
+    if (images.now.length === 0) return null;
+    const comparison = images.paired
+      ? await this.compared(userId, images, { biologicalSex, today, galleryIds })
+      : null;
+    if (!comparison?.comparable) {
+      await this.physique.assess(userId, {
+        photos: images.now,
+        photoIds: galleryIds,
+        assessedOn: today,
+      });
+    }
+    return comparison;
+  }
+
+  private async compared(
+    userId: string,
+    images: Awaited<ReturnType<ReassessmentPhotosService['imagesFor']>>,
+    context: { biologicalSex: string | null; today: string; galleryIds: readonly string[] },
+  ): Promise<PhotoComparison | null> {
+    const { biologicalSex, today, galleryIds } = context;
     try {
       const run = await this.runner.run(
         photoComparisonTask,
@@ -272,14 +293,15 @@ export class ReassessmentPhotosService {
     });
     const order: Array<{ angle: PhotoAngle; when: 'START' | 'NOW' }> = [];
     const parts: Array<{ type: 'image'; mediaType: ImageMediaType; base64: string }> = [];
-    let earliest: Date | null = null;
+    const taken: number[] = [];
     for (const photo of loaded.now) {
       const before = loaded.start.find((s) => s.angle === photo.angle);
-      if (!before) continue;
+      if (before) taken.push(before.createdAt.getTime());
       for (const [row, when] of [
         [before, 'START'],
         [photo, 'NOW'],
       ] as const) {
+        if (!row) continue;
         parts.push({
           type: 'image',
           mediaType: MEDIA_OF[row.format as keyof typeof MEDIA_OF],
@@ -287,14 +309,13 @@ export class ReassessmentPhotosService {
         });
         order.push({ angle: photo.angle as PhotoAngle, when });
       }
-      if (!earliest || before.createdAt < earliest) earliest = before.createdAt;
     }
-    if (parts.length === 0) return null;
+    const paired = taken.length > 0;
     const daysBetween =
-      earliest && loaded.sentAt
-        ? Math.round((loaded.sentAt.getTime() - earliest.getTime()) / 86_400_000)
+      paired && loaded.sentAt
+        ? Math.round((loaded.sentAt.getTime() - Math.min(...taken)) / 86_400_000)
         : null;
-    return { order, parts, daysBetween };
+    return { now: loaded.now, paired, order, parts, daysBetween };
   }
 
   private async allowed(userId: string): Promise<boolean> {

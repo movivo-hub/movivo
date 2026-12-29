@@ -41,6 +41,7 @@ import {
   type RaceInboundResult,
 } from '../../core/event-bus/events';
 import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
+import { daysBetween } from '../../core/time/student-clock';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { OutboxRelay } from '../domain-events/outbox-relay';
 import { QUEUE } from '../jobs/jobs.config';
@@ -48,7 +49,7 @@ import { QueueManager } from '../jobs/queue-manager.service';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { todayIn } from '../planning/plan-generation.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
-import { assessRace, daysBetween } from './feasibility';
+import { assessRace } from './feasibility';
 import { feasibilityInputOf, measuredByTrials, pastResults, readAthlete } from './race-data';
 import { applyRaceToGoal, targetEventOf, updateRunningProfile } from './race-goal';
 import {

@@ -173,6 +173,7 @@ export const sessionAdjustmentSchema = z.object({
       factor: z.number().min(0.2).max(1),
     })
     .optional(),
+  recovery: z.object({ minRir: z.number().int().min(0).max(5) }).optional(),
   progress: z.object({ factor: z.number().min(1).max(1.5) }).optional(),
   substitutions: z
     .array(

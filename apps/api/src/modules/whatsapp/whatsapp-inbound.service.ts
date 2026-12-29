@@ -32,6 +32,7 @@ import { QueueManager } from '../jobs/queue-manager.service';
 import { WhatsappMirrorService } from './whatsapp-mirror.service';
 import { EVOLUTION_TRANSPORT, type EvolutionTransport } from './evolution-transport';
 import { parseFeedback } from './feedback';
+import { StudentMessageQueue } from './student-message-queue';
 import { type NormalizedInbound, type RawDelivery } from './inbound/inbound-message';
 import {
   type InboundProvider,
@@ -39,8 +40,6 @@ import {
   type WhatsappInboundEdges,
 } from './inbound/whatsapp-inbound-edge';
 
-const DEBOUNCE_MS = 15_000;
-const BATCH_TTL_SECONDS = 120;
 const NONCE_TTL_SECONDS = 86_400;
 
 const USER_RATE_LIMIT = 30;
@@ -76,13 +75,6 @@ function hasSignature(bytes: Buffer, mediaType: InboundMediaEvent['mediaType']):
   }
 }
 
-export interface AiResponseJob {
-  readonly userId: string;
-  readonly batchKey: string;
-  readonly correlationId: string;
-  readonly enqueuedAt: number;
-}
-
 export interface IngestInput extends RawDelivery {
   readonly provider: InboundProvider;
 }
@@ -104,6 +96,7 @@ export class WhatsappInboundService {
     private readonly attendance: AttendanceService,
     private readonly conversationEvents: ConversationEventsService,
     private readonly mirror: WhatsappMirrorService,
+    private readonly studentMessages: StudentMessageQueue,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(WhatsappInboundService.name);
@@ -157,15 +150,31 @@ export class WhatsappInboundService {
     provider: InboundProvider,
     correlationId: string,
   ): Promise<void> {
-    const startedAt = Date.now();
-    const { messageId, from } = message;
-
-    const nonceKey = this.keys.global('wa-nonce', provider.toLowerCase(), this.hash(messageId));
+    const nonceKey = this.keys.global(
+      'wa-nonce',
+      provider.toLowerCase(),
+      this.hash(message.messageId),
+    );
     const fresh = await this.redis.set(nonceKey, '1', 'EX', NONCE_TTL_SECONDS, 'NX');
     if (fresh !== 'OK') {
       this.reject('replay', correlationId, provider);
       return;
     }
+    try {
+      await this.receive(message, provider, correlationId);
+    } catch (error) {
+      await this.redis.del(nonceKey);
+      throw error;
+    }
+  }
+
+  private async receive(
+    message: NormalizedInbound,
+    provider: InboundProvider,
+    correlationId: string,
+  ): Promise<void> {
+    const startedAt = Date.now();
+    const { messageId, from } = message;
 
     const userId = await this.resolveUser(from);
     if (!userId) {
@@ -279,27 +288,13 @@ export class WhatsappInboundService {
       return;
     }
 
-    const batchKey = this.keys.forUser(userId, 'ai-response', 'batch');
     const { replyTo } = message;
-    await this.redis.rpush(batchKey, JSON.stringify({ text, ts: startedAt, messageId, replyTo }));
-    await this.redis.expire(batchKey, BATCH_TTL_SECONDS);
-
-    const debounceKey = this.keys.forUser(userId, 'ai-response', 'debounce');
-    const isFirstOfWindow = await this.redis.set(
-      debounceKey,
-      '1',
-      'EX',
-      Math.ceil(DEBOUNCE_MS / 1000),
-      'NX',
+    const queued = await this.studentMessages.push(
+      userId,
+      { text, ts: startedAt, messageId, replyTo },
+      correlationId,
     );
-    if (isFirstOfWindow === 'OK') {
-      const job: AiResponseJob = {
-        userId,
-        batchKey,
-        correlationId,
-        enqueuedAt: startedAt,
-      };
-      await this.queues.enqueue(QUEUE.aiResponse, 'agent-response', job, { delay: DEBOUNCE_MS });
+    if (queued === 'ENQUEUED') {
       this.logger.info(
         {
           event: 'webhook_enqueued',

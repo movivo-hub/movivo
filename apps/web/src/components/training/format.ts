@@ -1,5 +1,6 @@
 import {
   HYROX_STATION_LABELS,
+  paceClock,
   paceReferenceParts,
   runningSessionLabel,
   type EnduranceTarget,
@@ -18,18 +19,12 @@ const SEGMENT_LABELS: Record<RunningSegment['type'], string> = {
   COOLDOWN: 'Desaquecimento',
 };
 
-export function paceLabel(secondsPerKm: number): string {
-  const minutes = Math.floor(secondsPerKm / 60);
-  const seconds = Math.round(secondsPerKm % 60);
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
 export function targetLabel(target: EnduranceTarget): string {
   switch (target.by) {
     case 'ZONE':
       return `zona ${target.zone.slice(1)}`;
     case 'PACE':
-      return `ritmo ${paceLabel(target.secondsPerKm.min)}–${paceLabel(target.secondsPerKm.max)} /km`;
+      return `ritmo ${paceClock(target.secondsPerKm.min)}–${paceClock(target.secondsPerKm.max)} /km`;
     case 'HEART_RATE':
       return `FC ${target.bpm.min}–${target.bpm.max} bpm`;
     case 'RPE':

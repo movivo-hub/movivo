@@ -16,7 +16,13 @@ const ctx: ValidationContext = { state: {}, methodology: {} };
 
 const input = (over: Partial<PainAssessmentInput> = {}): PainAssessmentInput => ({
   reports: [{ region: 'joelho', intensity: 4, during: 'DURING', character: 'JOINT' }],
-  session: { modality: 'STRENGTH', title: 'Pernas', rpe: 8, status: 'COMPLETED' },
+  session: {
+    modality: 'STRENGTH',
+    title: 'Pernas',
+    rpe: 8,
+    status: 'COMPLETED',
+    comment: null,
+  },
   history: [],
   activeSignals: [],
   upcoming: [],

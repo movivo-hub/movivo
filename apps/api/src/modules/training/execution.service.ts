@@ -9,6 +9,7 @@ import type {
   LogExternalRequest,
   SaveMetricsRequest,
   SaveSetsRequest,
+  SessionModality,
   TrainingDay,
 } from '@movivo/shared';
 import { sessionLoad } from '@movivo/shared';
@@ -33,13 +34,15 @@ import { painSignals } from '../coaching/safety/sentinel-rules';
 import { SafetyService } from '../coaching/safety/safety.service';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { OutboxRelay } from '../domain-events/outbox-relay';
+import { planWeekOf } from '../planning/calc/rollover';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { saveDailyCheckIn } from './daily-check-in';
 import { FitParseError, parseFit } from './import/fit-parser';
-import { applyAdjustment } from './session-adjustment';
+import { adjustedSession } from './session-adjustment';
 import { GpxParseError, parseGpx } from './import/gpx-parser';
-import { workoutScreenshotTask } from '../vision/vision-tasks';
+import { readPrintedWorkout, type PrintImage } from './import/screenshot';
+import { readWorkEvidence } from './work-evidence';
 
 const PAIN_HISTORY_DAYS = 21;
 
@@ -112,6 +115,9 @@ export class ExecutionService {
         : [];
       const structureOf = (planId: string, key: string) =>
         plans.find((p) => p.id === planId)?.structure.sessions.find((x) => x.key === key);
+      const current = plans
+        .filter((p) => p.startsOn <= date)
+        .sort((a, b) => b.startsOn.localeCompare(a.startsOn) || b.version - a.version)[0];
 
       const ids = rows.map((r) => r.scheduled.id);
       const executions = ids.length
@@ -143,6 +149,10 @@ export class ExecutionService {
         .filter((r) => r.scheduled.scheduledOn === date)
         .map((r) => {
           const execution = executions.find((e) => e.scheduledSessionId === r.scheduled.id);
+          const { content, minutes } = adjustedSession(
+            { content: r.plan.content, minutes: r.plan.estimatedMinutes, load: 0 },
+            r.scheduled.adjustment,
+          );
           return {
             scheduledSessionId: r.scheduled.id,
             planSessionKey: r.plan.key,
@@ -150,12 +160,12 @@ export class ExecutionService {
             purpose: structureOf(r.scheduled.planId, r.plan.key)?.purpose ?? '',
             modality: r.plan.modality as TrainingDay['selected'][number]['modality'],
             priority: r.plan.priority as TrainingDay['selected'][number]['priority'],
-            estimatedMinutes: r.plan.estimatedMinutes,
+            estimatedMinutes: minutes,
             estimatedRpe: structureOf(r.scheduled.planId, r.plan.key)?.estimatedRpe ?? 0,
             scheduledOn: r.scheduled.scheduledOn,
             slot: r.scheduled.slot as TrainingDay['selected'][number]['slot'],
             status: r.scheduled.status as TrainingDay['selected'][number]['status'],
-            content: applyAdjustment(r.plan.content, r.scheduled.adjustment),
+            content,
             execution: execution ? (views.get(execution.id) ?? null) : null,
           };
         });
@@ -190,6 +200,13 @@ export class ExecutionService {
         week,
         selected,
         hasPlan: rows.length > 0 || Boolean(first?.on),
+        planWeek:
+          (current &&
+            planWeekOf(
+              { startsOn: current.startsOn, phases: current.structure.phases },
+              weekStart,
+            )) ??
+          null,
         firstScheduledOn: first?.on ?? null,
         checkedInToday: Boolean(answered),
       };
@@ -312,36 +329,19 @@ export class ExecutionService {
     });
   }
 
-  async importScreenshot(
-    userId: string,
-    executionId: string,
-    image: { mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string },
-  ) {
-    const modality = await this.db.runAsUser(userId, 'USER', async (tx) => {
-      const execution = await this.open(tx, userId, executionId);
-      return execution.modality;
-    });
-    const expected = ['RUNNING', 'HYROX', 'STRENGTH', 'EXTERNAL_SPORT'].includes(modality)
-      ? (modality as 'RUNNING' | 'HYROX' | 'STRENGTH' | 'EXTERNAL_SPORT')
-      : null;
-    const run = await this.runner.run(
-      workoutScreenshotTask,
-      { expectedModality: expected },
-      {
-        userId,
-        sources: {
-          methodology: async () => ({ text: '', versions: {} }),
-          state: async () => ({ slices: {}, version: 0 }),
-        },
-        images: [{ type: 'image', ...image }],
-      },
+  async importScreenshot(userId: string, executionId: string, image: PrintImage) {
+    const { modality } = await this.db.runAsUser(userId, 'USER', (tx) =>
+      this.open(tx, userId, executionId),
     );
-    const { kind, metrics, confidence } = run.output;
-    if (kind === 'NOT_A_WORKOUT' || Object.keys(metrics).length === 0) {
+    const printed = await readPrintedWorkout(this.runner, userId, image, {
+      expectedModality: modality as SessionModality,
+    });
+    if (!printed) {
       throw new BadRequestException(
         'Não encontramos os números de um treino nessa imagem. Tente outro print ou digite os números.',
       );
     }
+    const { metrics, confidence } = printed;
     return this.db.runAsUser(userId, 'USER', async (tx) => {
       const execution = await this.open(tx, userId, executionId);
       await this.upsertMetrics(tx, userId, execution.id, metrics, false);
@@ -372,12 +372,14 @@ export class ExecutionService {
       const minutes =
         request.durationMinutes ??
         (metrics?.metrics.movingSeconds ? Math.round(metrics.metrics.movingSeconds / 60) : null);
+      const { setsDone } = await readWorkEvidence(tx, execution.id);
+      const status = request.status === 'ABANDONED' && setsDone > 0 ? 'PARTIAL' : request.status;
       const load =
         request.rpe !== null && minutes !== null ? sessionLoad(request.rpe, minutes) : null;
       await tx
         .update(sessionExecutions)
         .set({
-          status: request.status,
+          status,
           rpe: request.rpe,
           durationMinutes: minutes,
           load,
@@ -391,17 +393,12 @@ export class ExecutionService {
         await tx
           .update(scheduledSessions)
           .set({
-            status:
-              request.status === 'COMPLETED'
-                ? 'DONE'
-                : request.status === 'PARTIAL'
-                  ? 'PARTIAL'
-                  : 'SKIPPED',
+            status: status === 'COMPLETED' ? 'DONE' : status === 'PARTIAL' ? 'PARTIAL' : 'SKIPPED',
           })
           .where(eq(scheduledSessions.id, execution.scheduledSessionId));
       }
       await saveDailyCheckIn(tx, userId, execution.performedOn, request.checkIn, 'SESSION');
-      await this.afterClose(tx, userId, { ...execution, load }, request);
+      await this.afterClose(tx, userId, { ...execution, load }, { ...request, status });
       const [updated] = await tx
         .select()
         .from(sessionExecutions)

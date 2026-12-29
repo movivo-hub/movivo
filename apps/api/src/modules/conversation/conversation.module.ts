@@ -15,6 +15,8 @@ import { ConversationStore } from './conversation-store';
 import { FoodChatService } from './food-chat.service';
 import { MealCoachService } from './meal-coach.service';
 import { MealQuestionStore } from './meal-question.store';
+import { MealTrailStore } from './meal-trail.store';
+import { RepeatedMealService } from './repeated-meal.service';
 import { MediaRouterService } from './media-router.service';
 import { ConversationWorker } from './conversation.worker';
 import { DomainCommands } from './domain-commands.service';
@@ -22,6 +24,7 @@ import { ConversationOrchestrator } from './orchestrator.service';
 import { PendingFlows } from './pending-flows';
 import { PhotoConsentRevocationService } from './photo-consent-revocation.service';
 import { RecordUpdateService } from './record-update.service';
+import { WorkoutPrintService } from './workout-print.service';
 
 @Module({
   imports: [
@@ -45,11 +48,20 @@ import { RecordUpdateService } from './record-update.service';
     FoodChatService,
     MealCoachService,
     MealQuestionStore,
+    MealTrailStore,
+    RepeatedMealService,
     MediaRouterService,
     PendingFlows,
     PhotoConsentRevocationService,
     RecordUpdateService,
+    WorkoutPrintService,
   ],
-  exports: [ConversationOrchestrator, ConversationStore, DomainCommands, FoodChatService],
+  exports: [
+    ConversationOrchestrator,
+    ConversationStore,
+    DomainCommands,
+    FoodChatService,
+    RecordUpdateService,
+  ],
 })
 export class ConversationModule {}

@@ -5,6 +5,9 @@ export const weekMetricsSchema = z.object({
   planned: z.number().int().min(0),
   done: z.number().int().min(0),
   missed: z.number().int().min(0),
+  upcoming: z.number().int().min(0).default(0),
+  unfinished: z.number().int().min(0).default(0),
+  ownWorkouts: z.number().int().min(0).default(0),
   keyPlanned: z.number().int().min(0),
   keyDone: z.number().int().min(0),
   load: z.number().min(0),
@@ -86,7 +89,13 @@ export const weeklyReviewRecordSchema = z.object({
   summary: z.string().min(1).max(500),
   hypotheses: z.array(reviewHypothesisSchema.extend({ status: z.literal('HYPOTHESIS') })).max(3),
   interventions: z
-    .array(z.object({ actionType: z.string().min(1).max(40), rationale: z.string().max(400) }))
+    .array(
+      z.object({
+        actionType: z.string().min(1).max(40),
+        rationale: z.string().max(400),
+        executed: z.boolean().optional(),
+      }),
+    )
     .max(2),
   analyses: z
     .object({
@@ -94,5 +103,6 @@ export const weeklyReviewRecordSchema = z.object({
       habits: followUpAnalysisSchema.nullable(),
     })
     .optional(),
+  toTell: z.array(z.string().min(1).max(800)).max(2).optional(),
 });
 export type WeeklyReviewRecord = z.infer<typeof weeklyReviewRecordSchema>;

@@ -121,15 +121,19 @@ describe('enduranceDigest', () => {
     expect(digest.heartRateDriftPercent).toBeGreaterThan(5);
     expect(digest.paceChangePercent).toBe(-4.5);
     expect(digest.previous?.distanceKm).toBe(7);
+    expect(digest.avgPace).toBe('5:15/km');
+    expect(digest.previous?.avgPace).toBe('5:30/km');
   });
 
   it('sem voltas a deriva fica indefinida', () => {
     const digest = enduranceDigest({
       durationMinutes: 30,
       metrics: { distanceMeters: 5000 },
-      previous: null,
+      previous: { date: '2026-10-27', metrics: { distanceMeters: 4000 } },
     });
+    expect(digest.previous).toMatchObject({ distanceKm: 4, avgPace: null });
     expect(digest.paceDriftPercent).toBeNull();
     expect(digest.paceChangePercent).toBeNull();
+    expect(digest.avgPace).toBeNull();
   });
 });

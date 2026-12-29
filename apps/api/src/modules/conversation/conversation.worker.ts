@@ -16,8 +16,8 @@ import type { WhatsappOutboundJob } from '../jobs/whatsapp-outbound.contract';
 import { QueueManager } from '../jobs/queue-manager.service';
 import { WorkerFactory } from '../jobs/worker.factory';
 import { OutreachService } from '../student-state/outreach.service';
+import type { AiResponseJob } from '../whatsapp/student-message-queue';
 import { UserJobLock } from '../whatsapp/user-job-lock';
-import type { AiResponseJob } from '../whatsapp/whatsapp-inbound.service';
 import { ConversationStore } from './conversation-store';
 import { isOnlyAcknowledgements, withoutAcknowledgements } from './inbound-acknowledgement';
 import { chatReplySource, FALLBACK_MESSAGE } from './messages';
@@ -26,13 +26,33 @@ import { ConversationOrchestrator } from './orchestrator.service';
 import { TYPING_KEEP_ALIVE_MS, whileTyping } from './typing-keep-alive';
 
 const MAX_MESSAGE_CHARS = 4000;
-const ORPHAN_BATCH_RETRIGGER_MS = 5_000;
+const PENDING_RETRIGGER_MS = 5_000;
+const NOTICE_AFTER_ATTEMPTS = 2;
+const NOTICE_TTL_SECONDS = 3_600;
 
-interface BatchEntry {
+interface WaitingMessage {
   text: string;
   ts?: number;
   messageId?: string;
   replyTo?: string;
+  turnId?: string;
+}
+
+type Waiting = ReadonlyArray<{ index: number; message: WaitingMessage }>;
+
+function waitingOf(lines: readonly string[]): Waiting {
+  return lines.flatMap((line, index) => {
+    try {
+      const message = JSON.parse(line) as WaitingMessage;
+      return message.text ? [{ index, message }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function joined(texts: readonly string[]): string {
+  return texts.join(' ').slice(0, MAX_MESSAGE_CHARS);
 }
 
 @Injectable()
@@ -58,102 +78,154 @@ export class ConversationWorker implements OnModuleInit {
   onModuleInit(): void {
     const worker = this.workers.create<AiResponseJob>(QUEUE.aiResponse, (job) => this.process(job));
     worker.on('failed', (job, err) => {
-      if (job && isFinalFailure(job)) {
-        void this.handleTerminalFailure(job as Job<AiResponseJob>, err).catch((e: unknown) =>
-          this.logger.error({ jobId: job.id, err: e }, 'fallback de DLQ da resposta falhou'),
-        );
-      }
+      if (!job) return;
+      void this.afterFailure(job, err).catch((e: unknown) =>
+        this.logger.error({ jobId: job.id, err: e }, 'aviso de resposta atrasada falhou'),
+      );
     });
   }
 
   async process(job: Job<AiResponseJob>): Promise<{ status: string }> {
-    const { userId, correlationId } = job.data;
-    const batchKey = this.keys.forUser(userId, 'ai-response', 'batch');
+    const { userId } = job.data;
+    const batchKey = this.batchKey(userId);
 
     const token = await this.lock.acquire(userId);
-    if (!token) return { status: 'LOCKED' };
+    if (!token) {
+      await this.requeuePending(userId);
+      return { status: 'LOCKED' };
+    }
 
+    let status: string;
     try {
-      const entries = await this.drain(batchKey);
-      if (!(await this.consent.hasActiveForUser(userId))) {
-        this.logger.info(
-          { event: 'conversation_discarded_no_consent', userId },
-          'lote descartado: sem consentimento',
-        );
-        return { status: 'CONSENT_REVOKED' };
-      }
-      const texts = entries.map((e) => e.text);
-      const raw = texts.join(' ').slice(0, MAX_MESSAGE_CHARS);
-      if (raw) await this.markResponded(userId);
-
-      if (await this.attendance.isPaused(userId)) {
-        if (raw) await this.store.persistTurn({ userId, direction: 'INBOUND', content: raw });
-        return { status: 'PAUSED' };
-      }
-
-      if (!raw) {
-        if (job.attemptsMade > 0)
-          await this.deliver(userId, `${correlationId}_retry`, FALLBACK_MESSAGE);
-        return { status: 'EMPTY' };
-      }
-
-      if (isOnlyAcknowledgements(texts)) {
-        await this.store.persistTurn({ userId, direction: 'INBOUND', content: raw });
-        return { status: 'ACK_SILENT' };
-      }
-      const kept = withoutAcknowledgements(texts);
-      const message = kept.join(' ').slice(0, MAX_MESSAGE_CHARS);
-
-      const inboundId = await this.store.persistTurn({
-        userId,
-        direction: 'INBOUND',
-        content: message,
-      });
-
-      const privacyReply = await this.photoConsent.handle(userId, message);
-      if (privacyReply) {
-        await this.store.persistTurn({
-          userId,
-          direction: 'OUTBOUND',
-          content: privacyReply,
-          validationPassed: true,
-        });
-        await this.deliver(userId, correlationId, privacyReply);
-        return { status: 'PHOTO_CONSENT_FLOW' };
-      }
-
-      await this.scheduleMemoryCuration(userId);
-      await this.typing(userId);
-
-      const handle = () =>
-        this.orchestrator.handle({
-          userId,
-          text: message,
-          messageIds: entries.flatMap((e) => (e.messageId ? [e.messageId] : [])),
-          replyTo: entries.findLast((e) => e.replyTo)?.replyTo,
-          correlationId,
-          receivedAt: Math.min(...entries.map((e) => e.ts ?? Date.now())),
-        });
-      const result =
-        (await this.flags.current()).conversationQuality === 'v2'
-          ? await whileTyping(handle, () => this.keepAlive(userId, token))
-          : await handle();
-      if (result.reply) {
-        await this.store.persistTurn({
-          userId,
-          direction: 'OUTBOUND',
-          content: result.reply,
-          validationPassed: true,
-          sourceType: result.source ?? chatReplySource(result.reply),
-        });
-        await this.deliver(userId, correlationId, result.reply);
-      }
-      if (result.guarded && inboundId) await this.markGuarded(userId, inboundId);
-      return { status: result.status };
+      const lines = await this.redis.lrange(batchKey, 0, -1);
+      status = await this.answer(job.data, waitingOf(lines), token);
+      await this.redis.ltrim(batchKey, lines.length, -1);
     } finally {
       await this.lock.release(userId, token);
-      await this.requeueOrphanedBatch(userId, batchKey);
     }
+    await this.requeuePending(userId);
+    return { status };
+  }
+
+  private async answer(
+    { userId, correlationId }: AiResponseJob,
+    waiting: Waiting,
+    token: string,
+  ): Promise<string> {
+    if (!(await this.consent.hasActiveForUser(userId))) {
+      this.logger.info(
+        { event: 'conversation_discarded_no_consent', userId },
+        'lote descartado: sem consentimento',
+      );
+      return 'CONSENT_REVOKED';
+    }
+    if (waiting.length === 0) return 'EMPTY';
+    await this.markResponded(userId);
+    const messages = waiting.map(({ message }) => message);
+    const texts = messages.map(({ text }) => text);
+
+    if (await this.attendance.isPaused(userId)) {
+      await this.saveInbound(userId, waiting, joined);
+      return 'PAUSED';
+    }
+    if (isOnlyAcknowledgements(texts)) {
+      await this.saveInbound(userId, waiting, joined);
+      return 'ACK_SILENT';
+    }
+    const withoutThanks = (said: readonly string[]) => joined(withoutAcknowledgements(said));
+    const message = withoutThanks(texts);
+    const inboundId = await this.saveInbound(userId, waiting, withoutThanks);
+
+    const privacyReply = await this.photoConsent.handle(userId, message);
+    if (privacyReply) {
+      await this.reply(userId, correlationId, privacyReply);
+      return 'PHOTO_CONSENT_FLOW';
+    }
+
+    await this.scheduleMemoryCuration(userId);
+    await this.typing(userId);
+
+    const handle = () =>
+      this.orchestrator.handle({
+        userId,
+        text: message,
+        messageIds: messages.flatMap(({ messageId }) => (messageId ? [messageId] : [])),
+        replyTo: messages.findLast(({ replyTo }) => replyTo)?.replyTo,
+        correlationId,
+        receivedAt: Math.min(...messages.map(({ ts }) => ts ?? Date.now())),
+      });
+    const result =
+      (await this.flags.current()).conversationQuality === 'v2'
+        ? await whileTyping(handle, () => this.keepAlive(userId, token))
+        : await handle();
+    if (result.reply) {
+      const source = result.source ?? chatReplySource(result.reply);
+      await this.reply(userId, correlationId, result.reply, source);
+    }
+    if (result.guarded && inboundId) await this.markGuarded(userId, inboundId);
+    return result.status;
+  }
+
+  private batchKey(userId: string): string {
+    return this.keys.forUser(userId, 'ai-response', 'batch');
+  }
+
+  private async saveInbound(
+    userId: string,
+    waiting: Waiting,
+    contentOf: (texts: readonly string[]) => string,
+  ): Promise<string | null> {
+    const unsaved = waiting.filter(({ message }) => !message.turnId);
+    if (unsaved.length === 0) return waiting.at(-1)?.message.turnId ?? null;
+    const turnId = await this.store.persistTurn({
+      userId,
+      direction: 'INBOUND',
+      content: contentOf(unsaved.map(({ message }) => message.text)),
+    });
+    if (!turnId) return null;
+    const saved = this.redis.multi();
+    for (const { index, message } of unsaved) {
+      saved.lset(this.batchKey(userId), index, JSON.stringify({ ...message, turnId }));
+    }
+    await saved.exec();
+    return turnId;
+  }
+
+  private async reply(
+    userId: string,
+    correlationId: string,
+    text: string,
+    sourceType?: string,
+  ): Promise<void> {
+    const recorded = await this.store
+      .persistTurn({
+        userId,
+        direction: 'OUTBOUND',
+        content: text,
+        validationPassed: true,
+        ...(sourceType ? { sourceType } : {}),
+      })
+      .then(
+        () => true,
+        (err: unknown) => {
+          this.logger.warn(
+            { userId, err, event: 'reply_not_recorded' },
+            'resposta fora do histórico: o envio grava',
+          );
+          return false;
+        },
+      );
+    const job: WhatsappOutboundJob = {
+      userId,
+      type: 'CONVERSATION_MESSAGE',
+      text,
+      dedupeId: correlationId,
+      recorded,
+      ...(sourceType ? { sourceType } : {}),
+    };
+    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-message', job, {
+      jobId: `agent-message_${correlationId}`,
+    });
   }
 
   private async keepAlive(userId: string, token: string): Promise<void> {
@@ -161,11 +233,8 @@ export class ConversationWorker implements OnModuleInit {
   }
 
   private async typing(userId: string, typingMs?: number): Promise<void> {
-    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-typing', {
-      userId,
-      type: 'TYPING',
-      ...(typingMs ? { typingMs } : {}),
-    } satisfies WhatsappOutboundJob);
+    const job: WhatsappOutboundJob = { userId, type: 'TYPING', ...(typingMs ? { typingMs } : {}) };
+    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-typing', job, { attempts: 1 });
   }
 
   private async markGuarded(userId: string, turnId: string): Promise<void> {
@@ -200,43 +269,9 @@ export class ConversationWorker implements OnModuleInit {
     }
   }
 
-  private async deliver(userId: string, correlationId: string, text: string): Promise<void> {
-    const job: WhatsappOutboundJob = {
-      userId,
-      type: 'CONVERSATION_MESSAGE',
-      text,
-      dedupeId: correlationId,
-      recorded: true,
-    };
-    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-message', job, {
-      jobId: `agent-message_${correlationId}`,
-    });
-  }
-
-  private async drain(batchKey: string): Promise<BatchEntry[]> {
-    const result = await this.redis.multi().lrange(batchKey, 0, -1).del(batchKey).exec();
-    const items = (result?.[0]?.[1] ?? []) as string[];
-    return items.flatMap((raw) => {
-      try {
-        const parsed = JSON.parse(raw) as BatchEntry;
-        return parsed.text
-          ? [
-              {
-                text: parsed.text,
-                ts: parsed.ts,
-                messageId: parsed.messageId,
-                replyTo: parsed.replyTo,
-              },
-            ]
-          : [];
-      } catch {
-        return [];
-      }
-    });
-  }
-
-  private async requeueOrphanedBatch(userId: string, batchKey: string): Promise<void> {
+  private async requeuePending(userId: string): Promise<void> {
     try {
+      const batchKey = this.batchKey(userId);
       if ((await this.redis.llen(batchKey)) === 0) return;
       const followUp: AiResponseJob = {
         userId,
@@ -245,7 +280,7 @@ export class ConversationWorker implements OnModuleInit {
         enqueuedAt: Date.now(),
       };
       await this.queues.enqueue(QUEUE.aiResponse, 'agent-response', followUp, {
-        delay: ORPHAN_BATCH_RETRIGGER_MS,
+        delay: PENDING_RETRIGGER_MS,
       });
     } catch (err: unknown) {
       this.logger.warn(
@@ -255,21 +290,42 @@ export class ConversationWorker implements OnModuleInit {
     }
   }
 
-  private async handleTerminalFailure(job: Job<AiResponseJob>, err: Error): Promise<void> {
-    const { userId, correlationId } = job.data;
+  private async afterFailure(job: Job<AiResponseJob>, err: Error): Promise<void> {
+    if (job.attemptsMade === NOTICE_AFTER_ATTEMPTS) await this.askToWait(job.data);
+    if (isFinalFailure(job)) await this.handOver(job, err);
+  }
+
+  private async askToWait({ userId, correlationId }: AiResponseJob): Promise<void> {
+    const key = this.keys.forUser(userId, 'ai-response', 'waiting-notice');
+    if ((await this.redis.set(key, '1', 'EX', NOTICE_TTL_SECONDS, 'NX')) !== 'OK') return;
+    const notice: WhatsappOutboundJob = {
+      userId,
+      type: 'CONVERSATION_MESSAGE',
+      text: FALLBACK_MESSAGE,
+      dedupeId: `wait_${correlationId}`,
+      sourceType: chatReplySource(FALLBACK_MESSAGE),
+    };
+    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-message', notice, {
+      jobId: `agent-message_wait_${correlationId}`,
+    });
+  }
+
+  private async handOver(job: Job<AiResponseJob>, err: Error): Promise<void> {
+    const { userId } = job.data;
     this.logger.error(
       { userId, jobId: job.id, err: err.message, event: 'conversation_dlq' },
       'resposta esgotou os retries',
     );
-    const fallback: WhatsappOutboundJob = {
-      userId,
-      type: 'CONVERSATION_MESSAGE',
-      text: FALLBACK_MESSAGE,
-      dedupeId: `dlq_${correlationId}`,
-      sourceType: chatReplySource(FALLBACK_MESSAGE),
-    };
-    await this.queues.enqueue(QUEUE.whatsappOutbound, 'agent-message', fallback, {
-      jobId: `agent-message_dlq_${correlationId}`,
-    });
+    const token = await this.lock.acquire(userId);
+    if (!token) return;
+    try {
+      const lines = await this.redis.lrange(this.batchKey(userId), 0, -1);
+      const tried = waitingOf(lines).findLast(({ message }) => message.turnId);
+      if (!tried) return;
+      await this.orchestrator.leftWithoutAnswer(userId);
+      await this.redis.ltrim(this.batchKey(userId), tried.index + 1, -1);
+    } finally {
+      await this.lock.release(userId, token);
+    }
   }
 }

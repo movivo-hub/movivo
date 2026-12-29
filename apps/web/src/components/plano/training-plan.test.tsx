@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { PlanRead, PlanSession } from '@movivo/shared';
+import type { PlanPhase, PlanRead, PlanSession } from '@movivo/shared';
 
 import { TrainingPlan } from './training-plan';
 
@@ -21,14 +21,25 @@ function session(key: string, content: PlanSession['content'], over: Partial<Pla
   } as PlanSession;
 }
 
-function setup(sessions: PlanSession[], baseWeek: Training['baseWeek'] = []) {
+const BASE_PHASE: PlanPhase = {
+  name: 'Base',
+  focus: 'Adaptação',
+  weeks: 4,
+  endsWithDeload: false,
+};
+
+function setup(
+  sessions: PlanSession[],
+  baseWeek: Training['baseWeek'] = [],
+  phases: PlanPhase[] = [BASE_PHASE],
+) {
   const training: Training = {
     version: 1,
     startsOn: '2026-11-04',
     structure: {
       summary: 'Resumo do protocolo.',
       modalityPriorities: [{ modality: 'STRENGTH', priority: 1 }],
-      phases: [{ name: 'Base', focus: 'Adaptação', weeks: 4, endsWithDeload: false }],
+      phases,
       sessions,
     },
     upcoming: [],
@@ -79,6 +90,26 @@ function rowOf(table: HTMLElement, title: string) {
 }
 
 describe('TrainingPlan', () => {
+  it('mostra as fases com as semanas de cada uma e a semana mais leve', () => {
+    const { plan, training } = setup(
+      [RUN_WITH_REFERENCE],
+      [],
+      [
+        { ...BASE_PHASE, endsWithDeload: true },
+        { name: 'Força', focus: 'Mais carga e menos repetições', weeks: 3, endsWithDeload: false },
+      ],
+    );
+    render(<TrainingPlan plan={plan} training={training} />);
+    const phases = within(screen.getByRole('list', { name: 'Fases do treino' }));
+    const [first, second] = phases.getAllByRole('listitem');
+    expect(first).toHaveTextContent('Semanas 1 a 4');
+    expect(first).toHaveTextContent('A semana 4 é mais leve');
+    expect(second).toHaveTextContent('Semanas 5 a 7');
+    expect(second).toHaveTextContent('Mais carga e menos repetições');
+    expect(second).not.toHaveTextContent('mais leve');
+    expect(screen.getByText(/O que muda em cada fase/)).toBeVisible();
+  });
+
   it('corrida com referência de ritmo explica a zona e mostra ritmo e esteira', () => {
     const { plan, training } = setup([RUN_WITH_REFERENCE]);
     render(<TrainingPlan plan={plan} training={training} />);

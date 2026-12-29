@@ -41,6 +41,7 @@ import {
   type RaceInboundResult,
 } from '../../core/event-bus/events';
 import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
+import { daysBetween } from '../../core/time/student-clock';
 import { AuditService } from '../admin/audit.service';
 import { DecisionPipeline } from '../coaching/decision/decision-pipeline.service';
 import { OutboxRelay } from '../domain-events/outbox-relay';
@@ -54,7 +55,6 @@ import {
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { todayIn } from '../planning/plan-generation.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
-import { daysBetween } from './feasibility';
 import { adaptAfterTrial, scaleTrial } from './fueling-adapt';
 import { fallbackProtocol } from './fueling-fallback';
 import { expectedRaceMinutes, fuelingLimits, raceFuelingRules } from './fueling-limits';

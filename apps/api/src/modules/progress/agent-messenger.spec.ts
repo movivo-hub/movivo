@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AgentMessenger } from './agent-messenger';
+import { AgentMessenger, textOf } from './agent-messenger';
 
 const ANA = '11111111-1111-4111-8111-111111111111';
 const BRUNO = '22222222-2222-4222-8222-222222222222';
 
 const NOW = new Date('2026-12-13T22:15:00Z');
 
-function makeMessenger(options: { sends?: number[]; turns?: object[] } = {}) {
+function makeMessenger(options: { sends?: number[]; turns?: object[]; contact?: object } = {}) {
   const store = {
     persistTurn: vi.fn().mockResolvedValue(undefined),
     recentTurns: vi.fn().mockResolvedValue(options.turns ?? []),
@@ -27,6 +27,9 @@ function makeMessenger(options: { sends?: number[]; turns?: object[] } = {}) {
   const messenger = new AgentMessenger(
     store as never,
     queues as never,
+    {
+      of: vi.fn().mockResolvedValue({ nutrition: true, fewerMessages: false, ...options.contact }),
+    } as never,
     redis as never,
     keys as never,
     logger as never,
@@ -117,6 +120,28 @@ describe('AgentMessenger', () => {
     expect(queues.enqueue).not.toHaveBeenCalled();
   });
 
+  it('a frase que o treinador acabou de dizer não volta na mensagem da nutricionista', async () => {
+    const said = 'Você treinou quatro vezes e registrou quase todas as refeições da semana.';
+    const turns = [
+      { direction: 'OUTBOUND', text: said, at: new Date(minutesAgo(15)) },
+      {
+        direction: 'INBOUND',
+        text: 'A fibra ficou abaixo da meta nos dias completos, né',
+        at: new Date(minutesAgo(5)),
+      },
+    ];
+    const { messenger, store } = makeMessenger({ turns });
+    await messenger.send(
+      ANA,
+      [`${said} A fibra ficou abaixo da meta nos dias completos, né.`],
+      'nutrition_u_2026-12-13',
+      NOW,
+    );
+    expect(store.persistTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'A fibra ficou abaixo da meta nos dias completos, né.' }),
+    );
+  });
+
   it('resposta ao que o aluno fez (dor, treino registrado) não entra no limite', async () => {
     const { messenger, store, redis } = makeMessenger({
       sends: [minutesAgo(30), minutesAgo(20), minutesAgo(10)],
@@ -140,6 +165,35 @@ describe('AgentMessenger', () => {
     await messenger.send(ANA, ['Bom dia!'], 'cycle_reassessment_c1', NOW);
     const names = queues.enqueue.mock.calls.map((call) => call[1]);
     expect(names).toEqual(['agent-message', 'quality-review']);
+  });
+
+  it('quem pediu menos mensagens recebe uma só, com tudo o que ela precisa dizer', async () => {
+    const { messenger, store } = makeMessenger({ contact: { fewerMessages: true } });
+    await messenger.send(ANA, ['Bom treino hoje!', 'Na próxima, suba 2 kg.'], 'workout_e1', NOW);
+    expect(store.persistTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Bom treino hoje!\n\nNa próxima, suba 2 kg.' }),
+    );
+  });
+
+  it('o que não cabe numa mensagem só continua separado', () => {
+    const long = 'a'.repeat(3_000);
+    expect(textOf([long, long], true)).toBe(textOf([long, long], false));
+    expect(textOf(['a', 'b'], false)).not.toBe(textOf(['a', 'b'], true));
+  });
+
+  it('quem deixou a alimentação de fora não recebe pergunta sobre comida', async () => {
+    const { messenger, store, queues } = makeMessenger({ contact: { nutrition: false } });
+    await messenger.send(ANA, ['O que você almoçou hoje?'], 'daily_1', NOW);
+    expect(queues.enqueue).not.toHaveBeenCalled();
+    await messenger.send(
+      ANA,
+      ['Seu treino está em dia. Como foi o jantar? E o joelho, melhorou?'],
+      'daily_2',
+      NOW,
+    );
+    expect(store.persistTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Seu treino está em dia. E o joelho, melhorou?' }),
+    );
   });
 
   it('texto fixo adiado pelo limite guarda que não passa pela auditoria', async () => {

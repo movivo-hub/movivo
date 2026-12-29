@@ -28,6 +28,21 @@ export interface DayScales {
   stress: number | null;
 }
 
+const HIGH_STRESS = 4;
+const GOOD_SCORE = 4;
+
+export function isStressed(
+  day: Pick<DayScales, 'energy' | 'sleep' | 'stress'> & { mood?: number | null },
+): boolean {
+  if (day.stress === null || day.stress < HIGH_STRESS) return false;
+  const others = [day.energy, day.sleep, day.mood].filter((score) => typeof score === 'number');
+  return others.length === 0 || others.some((score) => score < GOOD_SCORE);
+}
+
+export function sleepHoursOf(minutes: number | null | undefined): number | null {
+  return minutes ? Math.round((minutes / 60) * 10) / 10 : null;
+}
+
 export function sleepScoreOfHours(hours: number): number {
   if (hours < 5) return 1;
   if (hours < 6) return 2;

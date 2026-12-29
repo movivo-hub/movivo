@@ -21,8 +21,12 @@ import { ConversationStore } from '../conversation/conversation-store';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
+import { sleepHoursOf } from '../student-state/observations';
+import { sessionDetails } from '../student-state/session-details';
 import { StudentStateReader } from '../student-state/student-state.reader';
+import { adjustedSession } from '../training/session-adjustment';
 import { AgentMessenger } from './agent-messenger';
+import { FormMessageService } from './form-message.service';
 import { SessionSnapshotService } from './session-snapshot.service';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
@@ -68,6 +72,7 @@ export class WorkoutFeedbackService {
     private readonly store: ConversationStore,
     private readonly messenger: AgentMessenger,
     private readonly snapshots: SessionSnapshotService,
+    private readonly forms: FormMessageService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -112,51 +117,65 @@ export class WorkoutFeedbackService {
     if (built === 'NOT_FINISHED' || built === 'PAIN_FLOW') {
       return { status: 'SKIPPED', reason: built };
     }
-    if (built === null) return { status: 'SKIPPED', reason: 'NO_DATA' };
+    if (built === null) {
+      await this.forms.comment(userId, executionId);
+      return { status: 'SKIPPED', reason: 'NO_DATA' };
+    }
     await this.snapshots.capture(userId, executionId);
     const reviewInput: WorkoutReviewInput = {
       ...built,
       sessionComparison: await this.snapshots.view(userId, executionId),
     };
 
+    const { title, modality, status } = reviewInput;
     const sources = this.sources(userId, now);
-    const task = reviewInput.modality === 'STRENGTH' ? strengthReviewTask : enduranceReviewTask;
-    let review;
-    try {
-      review = (await this.runner.run(task, reviewInput, { userId, sources })).output;
-    } catch (error) {
-      if (!(error instanceof AgentTaskError)) throw error;
-      this.logger.warn({ userId, executionId, taskId: error.taskId }, 'treino sem leitura válida');
+    const read = await this.valid(
+      this.runner.run(
+        modality === 'STRENGTH' ? strengthReviewTask : enduranceReviewTask,
+        reviewInput,
+        {
+          userId,
+          sources,
+        },
+      ),
+      { userId, executionId },
+    );
+    if (!read) {
+      await this.forms.comment(userId, executionId);
       return { status: 'SKIPPED', reason: 'NO_VALID_REVIEW' };
     }
 
+    const { request, ...review } = read;
     const { firstName } = await this.store.loadUser(userId);
-    let messages: string[];
-    try {
-      messages = (
-        await this.runner.run(
-          workoutFeedbackTask,
-          {
-            firstName,
-            modality: reviewInput.modality,
-            title: reviewInput.title,
-            status: reviewInput.status,
-            review,
-          },
-          { userId, sources, persona: personaOf(identity?.biologicalSex) },
-        )
-      ).output.messages;
-    } catch (error) {
-      if (!(error instanceof AgentTaskError)) throw error;
-      this.logger.warn({ userId, executionId, taskId: error.taskId }, 'retorno sem texto válido');
-      return { status: 'SKIPPED', reason: 'NO_VALID_MESSAGE' };
-    }
-    await this.messenger.send(userId, messages, `workout_${executionId}`);
+    const talk = await this.valid(
+      this.runner.run(
+        workoutFeedbackTask,
+        { firstName, modality, title, status, review },
+        { userId, sources, persona: personaOf(identity?.biologicalSex) },
+      ),
+      { userId, executionId },
+    );
+    if (talk) await this.messenger.send(userId, talk.messages, `workout_${executionId}`);
+    if (request) await this.forms.comment(userId, executionId, request);
+    if (!talk) return { status: 'SKIPPED', reason: 'NO_VALID_MESSAGE' };
     this.logger.info(
       { event: 'workout_feedback', userId, executionId, verdict: review.verdict },
       'retorno do treino enviado',
     );
     return { status: 'SENT', verdict: review.verdict };
+  }
+
+  private async valid<T>(
+    run: Promise<{ output: T }>,
+    about: { userId: string; executionId: string },
+  ): Promise<T | null> {
+    try {
+      return (await run).output;
+    } catch (error) {
+      if (!(error instanceof AgentTaskError)) throw error;
+      this.logger.warn({ ...about, taskId: error.taskId }, 'retorno do treino sem texto válido');
+      return null;
+    }
   }
 
   private async buildInput(
@@ -172,20 +191,26 @@ export class WorkoutFeedbackService {
     if (!execution) return null;
     if (!FINISHED.includes(execution.status)) return 'NOT_FINISHED';
     if (execution.painReports.length > 0) return 'PAIN_FLOW';
-    if (execution.modality !== 'STRENGTH' && execution.rpe === null) return null;
+    const [metrics] = await tx
+      .select({ metrics: executionMetrics.metrics })
+      .from(executionMetrics)
+      .where(eq(executionMetrics.executionId, executionId));
+    if (execution.modality !== 'STRENGTH' && execution.rpe === null && !metrics) return null;
 
-    const [scheduled] = execution.scheduledSessionId
+    const [planned] = execution.scheduledSessionId
       ? await tx
           .select({
             title: planSessions.title,
             content: planSessions.content,
             minutes: planSessions.estimatedMinutes,
             load: planSessions.estimatedLoad,
+            adjustment: scheduledSessions.adjustment,
           })
           .from(scheduledSessions)
           .innerJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
           .where(eq(scheduledSessions.id, execution.scheduledSessionId))
       : [];
+    const scheduled = planned && adjustedSession(planned, planned.adjustment);
 
     const recent = await tx
       .select({ rpe: sessionExecutions.rpe })
@@ -223,6 +248,11 @@ export class WorkoutFeedbackService {
         minutes: scheduled?.minutes ?? null,
         load: scheduled?.load ?? null,
         kind: scheduled?.content.modality === 'RUNNING' ? scheduled.content.kind : null,
+        details:
+          scheduled && scheduled.content.modality !== 'STRENGTH'
+            ? sessionDetails(scheduled.content)
+            : null,
+        shortenedByTeam: Boolean(planned?.adjustment?.shorten),
       },
       recent: {
         sessions28d: recent.length,
@@ -238,13 +268,14 @@ export class WorkoutFeedbackService {
             soreness: checkIn.soreness,
             mood: checkIn.mood,
             stress: checkIn.stress,
+            sleepHours: sleepHoursOf(checkIn.sleepMinutes),
           }
         : null,
       loadMetrics: loadMetricsView(loadMetrics),
     };
 
     if (execution.modality === 'STRENGTH') {
-      const planned: PlannedExercise[] =
+      const prescribed: PlannedExercise[] =
         scheduled?.content.modality === 'STRENGTH'
           ? scheduled.content.exercises.map((e) => ({
               exerciseId: e.exerciseId,
@@ -270,8 +301,8 @@ export class WorkoutFeedbackService {
         .where(eq(executionSets.executionId, executionId));
       if (sets.filter((s) => s.completed).length === 0) return null;
       const exercises: PlannedExercise[] =
-        planned.length > 0
-          ? planned
+        prescribed.length > 0
+          ? prescribed
           : [...new Set(sets.map((s) => s.exerciseId))].map((exerciseId) => ({
               exerciseId,
               name: exerciseId.replaceAll('_', ' '),
@@ -296,10 +327,6 @@ export class WorkoutFeedbackService {
       };
     }
 
-    const [metrics] = await tx
-      .select({ metrics: executionMetrics.metrics })
-      .from(executionMetrics)
-      .where(eq(executionMetrics.executionId, executionId));
     const [before] = await tx
       .select({ date: sessionExecutions.performedOn, metrics: executionMetrics.metrics })
       .from(sessionExecutions)

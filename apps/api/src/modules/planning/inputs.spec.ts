@@ -8,7 +8,7 @@ import {
   externalSessionsOf,
   fallbackSessionPlan,
   mesocycleOf,
-  mesocyclePhaseOf,
+  strengthPhasesOf,
   sessionLimitsOf,
   venueOf,
 } from './inputs';
@@ -172,17 +172,47 @@ describe('mesociclo do bloco de musculação', () => {
   });
 
   it('a fase gravada leva o mesociclo, o nome e as semanas da Metodologia; a IA só dá o foco', () => {
-    const phase = mesocyclePhaseOf({ phase: 'HYPERTROPHY', weeksInBlock: 5 }, [
+    const phases = strengthPhasesOf({ phase: 'HYPERTROPHY', weeksInBlock: 5 }, [
       { name: 'Acúmulo', focus: 'Volume progressivo', weeks: 9, endsWithDeload: true },
       { name: 'Extra', focus: 'Outro', weeks: 2, endsWithDeload: false },
     ]);
-    expect(phase).toEqual({
-      mesocycle: 'HYPERTROPHY',
-      name: 'Hipertrofia',
-      focus: 'Volume progressivo',
-      weeks: 5,
-      endsWithDeload: true,
+    expect(phases).toEqual([
+      {
+        mesocycle: 'HYPERTROPHY',
+        name: 'Hipertrofia',
+        focus: 'Volume progressivo',
+        weeks: 5,
+        endsWithDeload: true,
+      },
+    ]);
+  });
+
+  it('periodização em blocos pedida pelo aluno ou pela equipe fica como foi montada', () => {
+    const asked = {
+      phase: 'HYPERTROPHY' as const,
+      weeksInBlock: 6,
+      professionalInstruction: 'Blocos de 3 semanas: força, estabilidade.',
+    };
+    const block = (name: string, weeks: number) => ({
+      name,
+      focus: `Foco em ${name}`,
+      weeks,
+      endsWithDeload: false,
     });
+    const blocks = [block('Força', 3), block('Estabilidade', 3)];
+    expect(strengthPhasesOf(asked, blocks)).toEqual(
+      blocks.map((phase) => ({ ...phase, mesocycle: 'HYPERTROPHY' })),
+    );
+    const collapsed = [
+      [block('Força', 5), block('Recuperação', 1)],
+      [block('Força', 8), block('Estabilidade', 8)],
+      Array.from({ length: 7 }, (_, i) => block(`Bloco ${i}`, 2)),
+      [block('Força', 3)],
+      [],
+    ];
+    for (const drafted of collapsed) {
+      expect(strengthPhasesOf(asked, drafted).map((phase) => phase.weeks)).toEqual([6]);
+    }
   });
 
   it('o plano ativo informa o mesociclo atual', () => {

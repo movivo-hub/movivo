@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isStressed,
   mergeObservationScales,
   scoreOf,
+  sleepHoursOf,
   sleepScoreOfHours,
   summarizeObservations,
   type ObservationView,
@@ -54,5 +56,28 @@ describe('observações do aluno', () => {
       obs({ valueNum: 5 }),
     ]);
     expect(summary).toMatchObject({ illness: true, alcohol: true, travel: false, sleepHours: 5 });
+  });
+});
+
+describe('estresse que pesa', () => {
+  const day = { energy: 5, sleep: 5, mood: 5, stress: 5 };
+
+  it('só conta quando outra nota do dia também caiu', () => {
+    expect(isStressed(day)).toBe(false);
+    expect(isStressed({ ...day, sleep: 3 })).toBe(true);
+    expect(isStressed({ ...day, sleep: 3, stress: 3 })).toBe(false);
+  });
+
+  it('sozinho no dia, vale o que o aluno disse', () => {
+    expect(isStressed({ energy: null, sleep: null, stress: 4 })).toBe(true);
+    expect(isStressed({ energy: null, sleep: null, stress: null })).toBe(false);
+  });
+});
+
+describe('horas dormidas', () => {
+  it('arredonda para uma casa e respeita quem não informou', () => {
+    expect(sleepHoursOf(390)).toBe(6.5);
+    expect(sleepHoursOf(null)).toBeNull();
+    expect(sleepHoursOf(undefined)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CONTACT_RULE } from '../../student-state/contact-preferences';
 import { languageViolations } from './common';
 import {
   ADVISORY_SPEECH_MAX_CHARS,
@@ -93,6 +94,7 @@ describe('spokenSafely', () => {
     const spoken = spokenSafely<{ referral: boolean }>()(fixed);
 
     expect(spoken.instructions.startsWith(`${PROPORTIONAL_OPENING}, na sua voz.`)).toBe(true);
+    expect(spoken.instructions).toContain(CONTACT_RULE);
     expect(spoken.instructions.endsWith(PROPORTIONAL_SPEECH_RULE)).toBe(true);
     expect(spoken.instructions).not.toMatch(/\d a \d mensagens curtas/);
   });

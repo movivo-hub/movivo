@@ -15,13 +15,14 @@ import { ConversationStore } from '../conversation/conversation-store';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays, mondayOf } from '../planning/calc/week-planner';
 import { reviewWeekStart } from './review-week';
-import { isDeloadWeek, weekIndexOf } from '../planning/calc/rollover';
+import { isDeloadWeek, phaseOfWeek, weekIndexOf } from '../planning/calc/rollover';
 import { PlanGenerationService, todayIn } from '../planning/plan-generation.service';
 import { CommitmentService } from '../student-state/commitment.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { AgentMessenger } from './agent-messenger';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
+import { isQuietWeek } from './quiet-week';
 import { collectWeeks } from './review-data';
 import {
   trainingFollowUpTask,
@@ -175,21 +176,13 @@ export class TrainingFollowUpService {
       .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
     if (!plan) return 'NO_PLAN';
 
-    const lastClosedWeek = reviewWeekStart(today);
-    const weeks = await collectWeeks(tx, userId, lastClosedWeek, WEEKS);
+    if (await isQuietWeek(tx, userId, today)) return 'NO_ACTIVITY';
+    const weeks = await collectWeeks(tx, userId, reviewWeekStart(today), WEEKS);
     if (weeks.every((w) => w.planned === 0 && w.load === 0)) return 'NO_ACTIVITY';
 
     const phases = plan.structure.phases;
     const weekIndex = weekIndexOf(plan.startsOn, mondayOf(today));
-    let cursor = weekIndex;
-    let phase = phases.at(-1);
-    for (const candidate of phases) {
-      if (cursor < candidate.weeks) {
-        phase = candidate;
-        break;
-      }
-      cursor -= candidate.weeks;
-    }
+    const phase = phaseOfWeek(phases, weekIndex) ?? phases.at(-1);
 
     const since = addDays(today, -PROGRESSION_DAYS);
     const sets = await tx

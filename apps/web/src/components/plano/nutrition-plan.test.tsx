@@ -75,6 +75,19 @@ const FULL: NutritionStructure = {
   supplements: [{ name: 'Creatina', guidance: '3 a 5 g por dia.' }],
 };
 
+it('diz o que muda no cardápio nos dias sem treino, quando o plano traz', () => {
+  const { rerender } = render(<NutritionPlan structure={FULL} startsOn="2026-11-05" />);
+  expect(screen.queryByText('Dias sem treino')).not.toBeInTheDocument();
+  rerender(
+    <NutritionPlan
+      structure={{ ...FULL, restDayNote: 'Nos dias sem treino, pule o pré-treino.' }}
+      startsOn="2026-11-05"
+    />,
+  );
+  expect(screen.getByText('Dias sem treino')).toBeInTheDocument();
+  expect(screen.getByText('Nos dias sem treino, pule o pré-treino.')).toBeInTheDocument();
+});
+
 function value(label: string) {
   return screen.getByText(`${label}:`).nextElementSibling;
 }

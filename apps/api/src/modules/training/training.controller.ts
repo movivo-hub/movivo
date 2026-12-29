@@ -27,6 +27,7 @@ import { z } from 'zod';
 import {
   dailyCheckInSchema,
   finishExecutionRequestSchema,
+  LINK_DESTINATIONS,
   logExternalRequestSchema,
   saveMetricsRequestSchema,
   saveSetsRequestSchema,
@@ -58,6 +59,7 @@ function sendPng(res: Response, image: ShareCardImage): StreamableFile {
 }
 
 const tokenSchema = z.object({ token: z.string().min(40).max(100) });
+const resendSchema = tokenSchema.extend({ next: z.enum(LINK_DESTINATIONS).optional() });
 const dateSchema = z.iso.date();
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
@@ -121,8 +123,8 @@ export class TrainingController {
   @Header('Referrer-Policy', 'no-referrer')
   @ApiOperation({ summary: 'Reenvia um link novo ao WhatsApp do dono de um link já usado' })
   async resend(@Body() raw: unknown) {
-    const { token } = parseBody(tokenSchema, raw);
-    return { status: await this.links.resend(token) };
+    const { token, next } = parseBody(resendSchema, raw);
+    return { status: await this.links.resend(token, next) };
   }
 
   @Get('access/peek')

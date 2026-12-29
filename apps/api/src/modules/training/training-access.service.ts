@@ -6,7 +6,7 @@ import { AppConfigService } from '../../core/config';
 import { users, trainingAccessTokens } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
 
-export const MAGIC_TTL_MS = 48 * 60 * 60 * 1000;
+const MAGIC_TTL_MS = 48 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function opaqueToken(): string {
@@ -87,7 +87,7 @@ export class TrainingAccessService {
       });
       return true;
     });
-    if (!consumed) throw new GoneException('Este link expirou ou ja foi utilizado.');
+    if (!consumed) throw new GoneException('Este link expirou ou já foi usado.');
     return sessionToken;
   }
 

@@ -11,6 +11,7 @@ import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 
 export const PHONE_CODE_TTL_MS = 10 * 60 * 1000;
+const PHONE_CODE_SEND_ATTEMPTS = 5;
 export const PHONE_CODE_RESEND_COOLDOWN_MS = 60 * 1000;
 export const PHONE_CODE_MAX_ATTEMPTS = 5;
 export const PHONE_CODE_MAX_SENDS_PER_SESSION = 5;
@@ -136,6 +137,7 @@ export class PhoneVerificationService {
       { type: 'PHONE_VERIFICATION', phoneNumber, code, userId: null },
       {
         jobId: `phone-verification_${session.id}_${sendCount + 1}`,
+        attempts: PHONE_CODE_SEND_ATTEMPTS,
         removeOnComplete: true,
         removeOnFail: true,
       },

@@ -15,7 +15,6 @@ import {
   type PostureRegion,
   type SessionPlan,
   type NutritionPlanStructure,
-  type PlanSession,
   type TrainingPlanStructure,
 } from '@movivo/shared';
 
@@ -54,6 +53,7 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { checkTrainingPlan, type PlanCheckContext } from './calc/plan-check';
 import { withPaceReferences } from './calc/pace-reference';
+import type { TrainingWeek } from './calc/session-energy';
 import { nutritionRules, hybridRules, hyroxRules } from './calc/params';
 import {
   combinedSlotOf,
@@ -61,7 +61,7 @@ import {
   fallbackSessionPlan,
   hyroxInputOf,
   levelOf,
-  mesocyclePhaseOf,
+  strengthPhasesOf,
   nutritionInputOf,
   paceReferenceContextOf,
   planCheckContextOf,
@@ -77,7 +77,8 @@ import { PlanDelivery } from './plan-delivery.service';
 import { FOOD_CHANGE_DOMAIN, FOOD_CHANGE_WINDOW_MS, foodChangeInstruction } from './food-change';
 import {
   goalStrategyOf,
-  latestTrainingSessions,
+  latestTrainingWeek,
+  learnedEnergyOf,
   PlanPublisher,
   type ScheduleContext,
 } from './plan-publisher.service';
@@ -103,7 +104,13 @@ import {
   type NutritionOutput,
 } from './tasks/nutrition';
 import { repairNutrition } from './tasks/nutrition-repair';
-import { manualTrainingSkeleton, modalityName } from './manual-protocol';
+import { manualTrainingSkeleton } from './manual-protocol';
+import {
+  nutritionInstructionFor,
+  openRoutineRequests,
+  routineInstruction,
+  routineRequestLines,
+} from './routine-requests';
 import { runningTask } from './tasks/running';
 import { strategyTask, type StrategyInput } from './tasks/strategy';
 import { strengthTask } from './tasks/strength';
@@ -121,7 +128,7 @@ export const PLAN_STATE_SLICES: readonly StateSlice[] = [
 ];
 
 export interface PlanRenewal {
-  trainingInstruction: string;
+  trainingInstruction?: string;
   nutritionInstruction: string;
   trainingMesocycle?: Mesocycle;
   notes: string[];
@@ -163,6 +170,7 @@ function repairInstructionOf(
 }
 
 const TRAINING_TEXT_READ_KEY = 'training_text_read';
+const MANUAL_TRIGGER = 'manual';
 
 export class PlanningBlocked extends Error {
   constructor(
@@ -241,11 +249,19 @@ export class PlanGenerationService {
 
   async generate(
     userId: string,
-    options: { triggerEventId?: string | null; now?: Date; renewal?: PlanRenewal } = {},
+    options: {
+      triggerEventId?: string | null;
+      now?: Date;
+      renewal?: PlanRenewal;
+      failureSubject?: Record<string, string>;
+    } = {},
   ): Promise<PlanGenerationResult> {
     const triggerEventId = options.triggerEventId ?? null;
-    return this.withFailureCase(userId, triggerEventId, () =>
-      this.run(userId, triggerEventId, options.now ?? new Date(), options.renewal),
+    return this.withFailureCase(
+      userId,
+      triggerEventId,
+      () => this.run(userId, triggerEventId, options.now ?? new Date(), options.renewal),
+      { subject: options.failureSubject },
     );
   }
 
@@ -319,7 +335,9 @@ export class PlanGenerationService {
         .from(exceptionCases)
         .where(and(eq(exceptionCases.id, failureCaseId), eq(exceptionCases.userId, userId))),
     );
-    const { sourceCaseId, redoDomain } = failure?.subject ?? {};
+    const { source, sourceCaseId, redoDomain, instruction, triggerEventId } =
+      failure?.subject ?? {};
+    if (source === 'CYCLE_REASSESSMENT') return { status: 'SKIPPED', reason: 'NO_ADJUSTMENT' };
     if (sourceCaseId) {
       const [source] = await this.db.runAsSystem((tx) =>
         tx
@@ -332,10 +350,36 @@ export class PlanGenerationService {
         return this.redoFromCase(userId, sourceCaseId, outcome, options);
       }
     }
+    const redone = await this.repeatRequest(userId, triggerEventId, options.now);
+    if (redone) return redone;
     if (redoDomain === 'TRAINING' || redoDomain === 'NUTRITION') {
-      return this.adjust(userId, redoDomain, undefined, options);
+      return this.adjust(userId, redoDomain, instruction, options);
     }
     return this.generate(userId, options);
+  }
+
+  private async repeatRequest(
+    userId: string,
+    triggerEventId: string | undefined,
+    now?: Date,
+  ): Promise<PlanGenerationResult | null> {
+    if (!triggerEventId || triggerEventId === MANUAL_TRIGGER) return null;
+    const [request] = await this.db.runAsSystem((tx) =>
+      tx
+        .select({ type: domainEvents.type })
+        .from(domainEvents)
+        .where(and(eq(domainEvents.id, triggerEventId), eq(domainEvents.userId, userId))),
+    );
+    switch (request?.type) {
+      case 'RoutineChangeRequested':
+        return this.regenerateForRoutine(userId, triggerEventId, { now });
+      case 'RaceRegistered':
+        return this.regenerateForRace(userId, triggerEventId, { now });
+      case 'PreferenceObserved':
+        return this.regenerateNutritionForFood(userId, triggerEventId, { now });
+      default:
+        return null;
+    }
   }
 
   async regenerateForRoutine(
@@ -343,39 +387,26 @@ export class PlanGenerationService {
     triggerEventId: string,
     options: { now?: Date } = {},
   ): Promise<PlanGenerationResult> {
-    const [event] = await this.db.runAsSystem((tx) =>
-      tx
-        .select({ payload: domainEvents.payload })
-        .from(domainEvents)
-        .where(
-          and(
-            eq(domainEvents.id, triggerEventId),
-            eq(domainEvents.userId, userId),
-            eq(domainEvents.type, 'RoutineChangeRequested'),
-          ),
-        ),
-    );
-    if (!event) return { status: 'SKIPPED', reason: 'NO_ADJUSTMENT' };
-    const instruction = String(event.payload.instruction ?? '').trim();
-    const modality = event.payload.modalityAdded;
-    const removed =
-      typeof event.payload.modalitiesRemoved === 'string'
-        ? event.payload.modalitiesRemoved.split(',').filter(Boolean)
-        : [];
+    const requests = await this.db.runAsSystem((tx) => openRoutineRequests(tx, userId));
+    if (requests.at(-1)?.id !== triggerEventId) {
+      return { status: 'SKIPPED', reason: 'NO_ADJUSTMENT' };
+    }
     return this.generate(userId, {
       triggerEventId,
       now: options.now,
       renewal: {
-        trainingInstruction: `Mudança de rotina pedida pelo aluno no chat: ${instruction}`,
-        nutritionInstruction:
-          'Mantenha a base do plano alimentar atual; ajuste só o que o novo volume de treino pedir.',
-        notes: [
-          `Rotina alterada pelo aluno no chat: ${instruction}${
-            typeof modality === 'string' ? ` (modalidade incluída: ${modalityName(modality)})` : ''
-          }${removed.length > 0 ? ` (modalidade que saiu: ${removed.map(modalityName).join(', ')})` : ''}`,
-        ],
+        nutritionInstruction: nutritionInstructionFor(requests),
+        notes: [`Pedido que originou esta versão: ${routineRequestLines(requests).join(' | ')}`],
       },
     });
+  }
+
+  private async withOpenRequests(
+    userId: string,
+    instruction: string | undefined,
+  ): Promise<string | undefined> {
+    const requests = await this.db.runAsSystem((tx) => openRoutineRequests(tx, userId));
+    return [instruction, routineInstruction(requests)].filter(Boolean).join('\n') || undefined;
   }
 
   async regenerateNutritionForFood(
@@ -516,8 +547,9 @@ export class PlanGenerationService {
     const doc = await this.requireDomain('NUTRITION', 'NUTRITION');
     const input = nutritionInputOf(view, doc.parameters, {
       strategy: strategy?.energyStrategy ?? 'MAINTENANCE',
-      sessions: await this.latestTrainingSessions(userId),
+      week: await this.latestTrainingWeek(userId),
       enduranceFocus: (strategy?.modalityFocus[0] ?? 'STRENGTH') !== 'STRENGTH',
+      learnedKcal: await this.learnedEnergy(userId),
     });
     if (!input) return null;
     const fullInput = {
@@ -595,14 +627,15 @@ export class PlanGenerationService {
         const strategy = await this.savedStrategy(userId, view.goal.goalId);
         if (!strategy)
           throw new PlanningBlocked(domain, 'o aluno ainda não tem estratégia definida');
+        const requested =
+          domain === 'TRAINING' ? await this.withOpenRequests(userId, instruction) : instruction;
         const replanned =
-          domain === 'TRAINING'
-            ? await this.replanSessions(userId, view, today, instruction)
-            : null;
+          domain === 'TRAINING' ? await this.replanSessions(userId, view, today, requested) : null;
         const ctx: DraftContext = {
           userId,
           goalId: view.goal.goalId,
           today,
+          now: options.now ?? new Date(),
           triggerEventId,
           stateVersion: state.version,
           dedupeByTrigger: true,
@@ -629,7 +662,7 @@ export class PlanGenerationService {
                     hybridRules((await this.requireDomain('HYBRID', 'TRAINING')).parameters),
                   ),
                 today,
-                instruction,
+                requested,
               ).then(async (built) => {
                 const guidance = await this.guidance.compose(userId, {
                   strategy: digest,
@@ -654,7 +687,7 @@ export class PlanGenerationService {
                 userId,
                 {
                   strategy: strategy.energyStrategy,
-                  sessions: await this.latestTrainingSessions(userId),
+                  week: await this.latestTrainingWeek(userId),
                   enduranceFocus: strategy.modalityFocus[0] !== 'STRENGTH',
                 },
                 instruction,
@@ -679,7 +712,14 @@ export class PlanGenerationService {
               });
         return this.finishAdjust(userId, domain, proposed);
       },
-      { domain, sourceCaseId: options.sourceCaseId },
+      {
+        domain,
+        subject: {
+          redoDomain: domain,
+          ...(options.sourceCaseId ? { sourceCaseId: options.sourceCaseId } : {}),
+          ...(instruction ? { instruction } : {}),
+        },
+      },
     );
   }
 
@@ -762,7 +802,7 @@ export class PlanGenerationService {
     userId: string,
     triggerEventId: string | null,
     work: () => Promise<PlanGenerationResult>,
-    redo?: { domain: 'TRAINING' | 'NUTRITION'; sourceCaseId?: string },
+    failure: { domain?: 'TRAINING' | 'NUTRITION'; subject?: Record<string, string> },
   ): Promise<PlanGenerationResult> {
     try {
       return await work();
@@ -774,17 +814,13 @@ export class PlanGenerationService {
             : `Não foi possível gerar o plano automaticamente: ${error.message}`;
         const reason = summary.replace('Não foi possível gerar o plano automaticamente: ', '');
         const domain =
-          error instanceof PlanningBlocked ? error.domain : (redo?.domain ?? 'GENERAL');
+          error instanceof PlanningBlocked ? error.domain : (failure.domain ?? 'GENERAL');
         const exceptionCaseId = await this.db.runAsSystem((tx) =>
           this.pipeline.openFailureCase(tx, {
             userId,
             domain,
             summary,
-            subject: {
-              triggerEventId: triggerEventId ?? 'manual',
-              ...(redo ? { redoDomain: redo.domain } : {}),
-              ...(redo?.sourceCaseId ? { sourceCaseId: redo.sourceCaseId } : {}),
-            },
+            subject: { triggerEventId: triggerEventId ?? MANUAL_TRIGGER, ...failure.subject },
             priority: 'HIGH',
             ...(error instanceof AgentTaskError ? { diagnostics: failureDiagnostics(error) } : {}),
           }),
@@ -851,7 +887,8 @@ export class PlanGenerationService {
       assessed || preferencesRead ? await this.readState(userId, now) : first;
     if (!view.goal) throw new PlanningBlocked('GENERAL', 'o aluno não tem objetivo registrado');
 
-    const strategyInput = await this.strategyInputFor(view, today);
+    const trainingInstruction = await this.withOpenRequests(userId, renewal?.trainingInstruction);
+    const strategyInput = await this.strategyInputFor(view, today, trainingInstruction);
     if (!strategyInput)
       throw new PlanningBlocked('GENERAL', 'dados insuficientes para a estratégia');
     const strategyRun = await this.execute(strategyTask, userId, strategyInput);
@@ -905,7 +942,7 @@ export class PlanGenerationService {
     const { sessionPlan } = strategy.strategy;
     const nutritionFor = (built: BuiltTraining) => ({
       strategy: strategy.strategy.energyStrategy,
-      sessions: built.structure.sessions,
+      week: built.structure,
       enduranceFocus: built.activeFocus[0] !== 'STRENGTH',
     });
     const withRenewal = (instruction: string | undefined, base: string | undefined) =>
@@ -916,7 +953,7 @@ export class PlanGenerationService {
       focus,
       sessionPlan,
       today,
-      renewal?.trainingInstruction,
+      trainingInstruction,
       renewal?.trainingMesocycle,
     );
     let nutrition = await this.buildNutrition(
@@ -950,7 +987,7 @@ export class PlanGenerationService {
           focus,
           sessionPlan,
           today,
-          withRenewal(adjustment.instruction, renewal?.trainingInstruction),
+          withRenewal(adjustment.instruction, trainingInstruction),
           renewal?.trainingMesocycle,
         );
       } else {
@@ -981,6 +1018,7 @@ export class PlanGenerationService {
       userId,
       goalId,
       today,
+      now,
       triggerEventId,
       stateVersion: state.version,
       notes,
@@ -1238,11 +1276,14 @@ export class PlanGenerationService {
   private async buildNutrition(
     view: StateView,
     userId: string,
-    options: Parameters<typeof nutritionInputOf>[2],
+    options: Omit<Parameters<typeof nutritionInputOf>[2], 'learnedKcal'>,
     instruction?: string,
   ): Promise<BuiltNutrition> {
     const doc = await this.requireDomain('NUTRITION', 'NUTRITION');
-    const input = nutritionInputOf(view, doc.parameters, options);
+    const input = nutritionInputOf(view, doc.parameters, {
+      ...options,
+      learnedKcal: await this.learnedEnergy(userId),
+    });
     if (!input) {
       throw new PlanningBlocked(
         'NUTRITION',
@@ -1297,7 +1338,7 @@ export class PlanGenerationService {
       userId: ctx.userId,
       planId,
       structure: built.structure,
-      startsOn: ctx.today,
+      now: ctx.now,
       schedule: built.schedule,
       decisionId: decision.decisionId,
     });
@@ -1335,6 +1376,7 @@ export class PlanGenerationService {
         { type: 'PUBLISH_NUTRITION_PLAN', planId },
         [
           built.run.output.summary,
+          ...learnedEnergyNotes(built.structure.energyAdjustmentKcal),
           ...deviationNotes(built.run.advisories ?? []),
           ...(ctx.notes ?? []),
         ],
@@ -1393,10 +1435,11 @@ export class PlanGenerationService {
           'TRAINING',
           'sem exercícios viáveis para o local e as limitações do aluno',
         );
-      const run = await this.execute(strengthTask, userId, { ...input, professionalInstruction });
+      const asked = { ...input, professionalInstruction };
+      const run = await this.execute(strengthTask, userId, asked);
       return {
         ...run,
-        output: { ...run.output, phases: [mesocyclePhaseOf(input, run.output.phases)] },
+        output: { ...run.output, phases: strengthPhasesOf(asked, run.output.phases) },
       };
     }
     if (modality === 'RUNNING') {
@@ -1559,15 +1602,27 @@ export class PlanGenerationService {
     return this.db.runAsSystem((tx) => goalStrategyOf(tx, userId, goalId));
   }
 
-  private latestTrainingSessions(userId: string): Promise<PlanSession[]> {
-    return this.db.runAsSystem((tx) => latestTrainingSessions(tx, userId));
+  private latestTrainingWeek(userId: string): Promise<TrainingWeek> {
+    return this.db.runAsSystem((tx) => latestTrainingWeek(tx, userId));
   }
+
+  private learnedEnergy(userId: string): Promise<number> {
+    return this.db.runAsSystem((tx) => learnedEnergyOf(tx, userId));
+  }
+}
+
+function learnedEnergyNotes(kcal: number | undefined): string[] {
+  if (!kcal) return [];
+  return [
+    `As calorias já trazem o ajuste de ${kcal > 0 ? '+' : ''}${kcal} kcal por dia aprendido no acompanhamento do peso.`,
+  ];
 }
 
 interface DraftContext {
   userId: string;
   goalId: string;
   today: string;
+  now: Date;
   triggerEventId: string | null;
   stateVersion: number;
   notes?: readonly string[];
@@ -1613,11 +1668,7 @@ function proposalOf(
   };
 }
 
-export function raceRenewal(change: string): {
-  trainingInstruction: string;
-  nutritionInstruction: string;
-  notes: string[];
-} {
+export function raceRenewal(change: string): PlanRenewal {
   if (change === 'COMPLETED') {
     return {
       trainingInstruction:

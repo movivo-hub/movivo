@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { WHATSAPP_TEXT_MAX_CHARS } from '@movivo/shared';
 import { Redis } from 'ioredis';
 import { PinoLogger } from 'nestjs-pino';
 
@@ -11,19 +12,31 @@ import {
   WHATSAPP_BUBBLE_SEPARATOR,
   type WhatsappOutboundJob,
 } from '../jobs/whatsapp-outbound.contract';
+import { ContactPreferenceService } from '../student-state/contact-preference.service';
 import {
   hasOpenQuestion,
   isProactive,
   OPEN_QUESTION_WINDOW_MS,
   pace,
   PROACTIVE_WINDOW_MS,
+  withoutFoodQuestions,
 } from './proactive-pacing';
+
+const PARAGRAPH = '\n\n';
+
+export function textOf(messages: readonly string[], together: boolean): string {
+  const whole = messages.join(PARAGRAPH);
+  return together && whole.length <= WHATSAPP_TEXT_MAX_CHARS
+    ? whole
+    : messages.join(WHATSAPP_BUBBLE_SEPARATOR);
+}
 
 @Injectable()
 export class AgentMessenger {
   constructor(
     private readonly store: ConversationStore,
     private readonly queues: QueueManager,
+    private readonly contact: ContactPreferenceService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(REDIS_KEY_BUILDER) private readonly keys: RedisKeyBuilder,
     private readonly logger: PinoLogger,
@@ -56,11 +69,14 @@ export class AgentMessenger {
     now: Date,
     audited: boolean,
   ): Promise<void> {
+    const contact = await this.contact.of(userId);
+    const wanted = contact.nutrition ? messages : withoutFoodQuestions(messages);
+    if (wanted.length === 0) return;
     const outgoing = isProactive(dedupeId)
-      ? await this.paced(userId, messages, dedupeId, now, audited)
-      : messages;
+      ? await this.paced(userId, wanted, dedupeId, now, audited)
+      : wanted;
     if (!outgoing) return;
-    const text = outgoing.join(WHATSAPP_BUBBLE_SEPARATOR);
+    const text = textOf(outgoing, contact.fewerMessages);
     await this.store.persistTurn({
       userId,
       direction: 'OUTBOUND',
@@ -97,7 +113,11 @@ export class AgentMessenger {
     );
     const decision = pace(
       messages,
-      { recentSends, openQuestion: hasOpenQuestion(turns, now) },
+      {
+        recentSends,
+        openQuestion: hasOpenQuestion(turns, now),
+        alreadySaid: turns.filter((turn) => turn.direction === 'OUTBOUND').map((turn) => turn.text),
+      },
       now,
     );
     if (decision.verdict === 'DEFER') {
@@ -117,7 +137,10 @@ export class AgentMessenger {
       return null;
     }
     if (decision.verdict === 'DROP') {
-      this.logger.info({ userId, dedupeId, event: 'proactive_dropped' }, 'só repetia pergunta');
+      this.logger.info(
+        { userId, dedupeId, event: 'proactive_dropped' },
+        'só repetia o que já foi dito',
+      );
       return null;
     }
     await this.redis.zadd(key, now.getTime(), `${now.getTime()}:${dedupeId}`);

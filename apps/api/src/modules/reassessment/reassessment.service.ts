@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lte } from 'drizzle-orm';
 import { PinoLogger } from 'nestjs-pino';
 
 import {
@@ -12,21 +12,28 @@ import { HealthCipherService } from '../../core/database/health-cipher.service';
 import {
   bodyMeasurements,
   cycleReassessments,
-  nutritionPlans,
-  trainingPlans,
+  exceptionCases,
+  foodLogs,
+  sessionExecutions,
   users,
 } from '../../core/database/schema';
-import { TenantDatabase } from '../../core/database/tenant-database.service';
+import {
+  TenantDatabase,
+  type TenantTransaction,
+} from '../../core/database/tenant-database.service';
 import { EvolutionService } from '../checkin-v2/evolution.service';
 import { ConversationStore } from '../conversation/conversation-store';
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
+import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { AgentMessenger } from '../progress/agent-messenger';
+import { FormMessageService } from '../progress/form-message.service';
 import { StudentMemoryService } from '../student-state/student-memory.service';
 import { ReassessmentPhotosService } from './reassessment-photos.service';
 import { TrainingLinkService } from '../training/training-link.service';
-import { lastDayOfCycle, nutritionLastDay, reassessmentDue } from './cycle-end';
+import { currentCycleOf } from './current-cycle';
+import { reassessmentDue } from './cycle-end';
 
 export type OpenResult =
   | { status: 'OPENED'; reassessmentId: string; cycleEndedOn: string }
@@ -38,8 +45,40 @@ export interface ReassessmentJob {
   reassessmentId?: string;
 }
 
+const HOUR_MS = 3_600_000;
+const RETRY_AFTER_MS = HOUR_MS;
+const RETRY_EVERY_MS = 6 * HOUR_MS;
+const GIVE_UP_AFTER_MS = 72 * HOUR_MS;
+const DAYS_TO_ANSWER = 7;
+const SOURCE = 'CYCLE_REASSESSMENT';
+
+export const UNFINISHED: readonly string[] = ['SUBMITTED', 'ANALYZED'];
+
+export const reassessmentSubject = (reassessmentId: string) => ({ source: SOURCE, reassessmentId });
+
 const clip = (text: string, size = 150) =>
   text.length > size ? `${text.slice(0, size - 1)}…` : text;
+
+async function trainedOrAteSince(
+  tx: TenantTransaction,
+  userId: string,
+  day: string,
+): Promise<boolean> {
+  const [workout] = await tx
+    .select({ id: sessionExecutions.id })
+    .from(sessionExecutions)
+    .where(and(eq(sessionExecutions.userId, userId), gt(sessionExecutions.performedOn, day)))
+    .limit(1);
+  if (workout) return true;
+  const [meal] = await tx
+    .select({ id: foodLogs.id })
+    .from(foodLogs)
+    .where(
+      and(eq(foodLogs.userId, userId), eq(foodLogs.confirmed, true), gt(foodLogs.loggedOn, day)),
+    )
+    .limit(1);
+  return meal !== undefined;
+}
 
 @Injectable()
 export class ReassessmentService {
@@ -52,6 +91,7 @@ export class ReassessmentService {
     private readonly evolution: EvolutionService,
     private readonly memory: StudentMemoryService,
     private readonly photos: ReassessmentPhotosService,
+    private readonly forms: FormMessageService,
     private readonly queues: QueueManager,
     private readonly logger: PinoLogger,
   ) {
@@ -64,41 +104,15 @@ export class ReassessmentService {
     now: Date = new Date(),
   ): Promise<OpenResult> {
     const today = todayIn(timezone, now);
-    const plans = await this.db.runAsUser(userId, 'USER', async (tx) => {
-      const [training] = await tx
-        .select({
-          id: trainingPlans.id,
-          startsOn: trainingPlans.startsOn,
-          structure: trainingPlans.structure,
-        })
-        .from(trainingPlans)
-        .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
-      const [nutrition] = await tx
-        .select({ id: nutritionPlans.id, startsOn: nutritionPlans.startsOn })
-        .from(nutritionPlans)
-        .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
-      return { training, nutrition };
-    });
-    const lastDay = plans.training
-      ? lastDayOfCycle(
-          plans.training.startsOn,
-          plans.training.structure.phases.map((phase) => phase.weeks),
-        )
-      : plans.nutrition
-        ? nutritionLastDay(plans.nutrition.startsOn)
-        : null;
-    if (!lastDay) return { status: 'SKIPPED', reason: 'NO_ACTIVE_PLAN' };
+    const cycle = await this.db.runAsUser(userId, 'USER', (tx) => currentCycleOf(tx, userId));
+    if (!cycle) return { status: 'SKIPPED', reason: 'NO_ACTIVE_PLAN' };
+    const { lastDay, trainingPlanId, nutritionPlanId } = cycle;
     if (!reassessmentDue(today, lastDay)) return { status: 'SKIPPED', reason: 'NOT_DUE' };
 
     const [created] = await this.db.runAsUser(userId, 'USER', (tx) =>
       tx
         .insert(cycleReassessments)
-        .values({
-          userId,
-          trainingPlanId: plans.training?.id ?? null,
-          nutritionPlanId: plans.nutrition?.id ?? null,
-          cycleEndedOn: lastDay,
-        })
+        .values({ userId, trainingPlanId, nutritionPlanId, cycleEndedOn: lastDay })
         .onConflictDoNothing()
         .returning({ id: cycleReassessments.id }),
     );
@@ -192,28 +206,106 @@ export class ReassessmentService {
     await this.evolution.addMeasurements(userId, answers.measurements);
     await this.remember(userId, answers);
     await this.enqueueRenewal(userId, reassessmentId);
+    await this.forms.health(userId, reassessmentId, answers.health);
   }
 
-  async enqueueRenewal(userId: string, reassessmentId: string): Promise<void> {
+  async renewUnanswered(
+    userId: string,
+    timezone: string | null,
+    now: Date = new Date(),
+  ): Promise<boolean> {
+    const deadline = addDays(todayIn(timezone, now), -DAYS_TO_ANSWER);
+    const renewed = await this.db.runAsUser(userId, 'USER', async (tx) => {
+      const [open] = await tx
+        .select({ id: cycleReassessments.id, cycleEndedOn: cycleReassessments.cycleEndedOn })
+        .from(cycleReassessments)
+        .where(
+          and(
+            eq(cycleReassessments.userId, userId),
+            eq(cycleReassessments.status, 'SENT'),
+            lte(cycleReassessments.cycleEndedOn, deadline),
+          ),
+        )
+        .orderBy(desc(cycleReassessments.cycleEndedOn))
+        .limit(1);
+      if (!open || !(await trainedOrAteSince(tx, userId, open.cycleEndedOn))) return undefined;
+      const [row] = await tx
+        .update(cycleReassessments)
+        .set({ status: 'SUBMITTED' })
+        .where(and(eq(cycleReassessments.id, open.id), eq(cycleReassessments.status, 'SENT')))
+        .returning({ id: cycleReassessments.id });
+      return row;
+    });
+    if (!renewed) return false;
+    await this.enqueueRenewal(userId, renewed.id);
+    this.logger.info(
+      { event: 'cycle_renewed_without_answers', userId },
+      'ciclo renovado sem a resposta do aluno',
+    );
+    return true;
+  }
+
+  async enqueueRenewal(userId: string, reassessmentId: string, attempt?: string): Promise<void> {
     const job: ReassessmentJob = { kind: 'RENEW', userId, reassessmentId };
     await this.queues.enqueue(QUEUE.cycleReassessment, 'renew', job, {
-      jobId: `cycle-renew_${reassessmentId}`,
+      jobId: ['cycle-renew', reassessmentId, attempt].filter(Boolean).join('_'),
     });
   }
 
-  async stuckSubmissions(olderThanMs: number, now: Date = new Date()) {
-    const cutoff = new Date(now.getTime() - olderThanMs);
+  async stuckRenewals(
+    now: Date = new Date(),
+  ): Promise<Array<{ id: string; userId: string; attempt: string; expired: boolean }>> {
     const rows = await this.db.runAsSystem((tx) =>
       tx
         .select({
           id: cycleReassessments.id,
           userId: cycleReassessments.userId,
-          submittedAt: cycleReassessments.submittedAt,
+          updatedAt: cycleReassessments.updatedAt,
         })
         .from(cycleReassessments)
-        .where(eq(cycleReassessments.status, 'SUBMITTED')),
+        .where(
+          and(
+            inArray(cycleReassessments.status, [...UNFINISHED]),
+            lte(cycleReassessments.updatedAt, new Date(now.getTime() - RETRY_AFTER_MS)),
+          ),
+        ),
     );
-    return rows.filter((row) => row.submittedAt !== null && row.submittedAt <= cutoff);
+    const attempt = String(Math.floor(now.getTime() / RETRY_EVERY_MS));
+    return rows.map(({ id, userId, updatedAt }) => ({
+      id,
+      userId,
+      attempt,
+      expired: now.getTime() - updatedAt.getTime() > GIVE_UP_AFTER_MS,
+    }));
+  }
+
+  async retryFromCase(userId: string, exceptionCaseId: string, attempt: string): Promise<boolean> {
+    const reopened = await this.db.runAsSystem(async (tx) => {
+      const [failure] = await tx
+        .select({ subject: exceptionCases.subject })
+        .from(exceptionCases)
+        .where(and(eq(exceptionCases.id, exceptionCaseId), eq(exceptionCases.userId, userId)));
+      const reassessmentId = failure?.subject?.reassessmentId;
+      if (failure?.subject?.source !== SOURCE || !reassessmentId) return undefined;
+      const ofStudent = and(
+        eq(cycleReassessments.id, reassessmentId),
+        eq(cycleReassessments.userId, userId),
+        eq(cycleReassessments.status, 'FAILED'),
+      );
+      const [row] = await tx
+        .select({ analysis: cycleReassessments.analysis })
+        .from(cycleReassessments)
+        .where(ofStudent);
+      if (!row) return undefined;
+      await tx
+        .update(cycleReassessments)
+        .set({ status: row.analysis ? 'ANALYZED' : 'SUBMITTED', failureReason: null })
+        .where(ofStudent);
+      return reassessmentId;
+    });
+    if (!reopened) return false;
+    await this.enqueueRenewal(userId, reopened, attempt);
+    return true;
   }
 
   async answersOf(userId: string, reassessmentId: string) {
@@ -225,10 +317,12 @@ export class ReassessmentService {
           and(eq(cycleReassessments.id, reassessmentId), eq(cycleReassessments.userId, userId)),
         ),
     );
-    if (!row?.answers) return null;
-    const answers = cycleReassessmentAnswersSchema.parse(
-      JSON.parse(await this.cipher.decryptHealth(row.answers)),
-    );
+    if (!row) return null;
+    const answers = row.answers
+      ? cycleReassessmentAnswersSchema.parse(
+          JSON.parse(await this.cipher.decryptHealth(row.answers)),
+        )
+      : null;
     return { row, answers };
   }
 

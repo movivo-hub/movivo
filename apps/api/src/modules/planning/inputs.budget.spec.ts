@@ -23,8 +23,9 @@ const withBudget = (foodBudgetMonthlyBrl: number | null): Persona => {
 const inputFor = (budget: number | null) =>
   nutritionInputOf(view(withBudget(budget)), PARAMS, {
     strategy: 'MAINTENANCE',
-    sessions: [],
+    week: { sessions: [] },
     enduranceFocus: false,
+    learnedKcal: 0,
   });
 
 describe('orçamento de alimentação fora da realidade', () => {

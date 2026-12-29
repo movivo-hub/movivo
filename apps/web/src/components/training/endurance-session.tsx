@@ -2,11 +2,16 @@
 
 import { useRef, useState } from 'react';
 
-import type { EnduranceMetrics, ExecutionView, SessionContent } from '@movivo/shared';
+import {
+  paceClock,
+  type EnduranceMetrics,
+  type ExecutionView,
+  type SessionContent,
+} from '@movivo/shared';
 
 import { useTrainingApi } from './training-api-context';
 
-import { durationLabel, enduranceLines, paceLabel } from './format';
+import { durationLabel, enduranceLines } from './format';
 import { StudentAlert } from './student-nav';
 
 const SECONDARY =
@@ -23,7 +28,7 @@ export function MetricsSummary({ metrics }: { metrics: EnduranceMetrics }) {
   const seconds = metrics.movingSeconds ?? metrics.elapsedSeconds;
   if (seconds !== undefined) rows.push(['Tempo', durationLabel(seconds)]);
   if (metrics.avgPaceSecondsPerKm !== undefined) {
-    rows.push(['Ritmo médio', `${paceLabel(metrics.avgPaceSecondsPerKm)} /km`]);
+    rows.push(['Ritmo médio', `${paceClock(metrics.avgPaceSecondsPerKm)} /km`]);
   }
   if (metrics.avgHeartRate !== undefined) rows.push(['FC média', `${metrics.avgHeartRate} bpm`]);
   if (metrics.maxHeartRate !== undefined) rows.push(['FC máxima', `${metrics.maxHeartRate} bpm`]);

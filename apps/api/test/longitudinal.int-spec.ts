@@ -190,7 +190,7 @@ describe.skipIf(REAL)('peso parado com boa adesão', () => {
 });
 
 describe.skipIf(REAL)('aluno que se afasta', () => {
-  it('detecta a queda de adesão, reduz o volume das sessões que vêm e escreve ao aluno', async () => {
+  it('detecta a queda de adesão, reduz o volume das sessões que vêm e deixa o recado para os especialistas', async () => {
     const userId = await student('DROPPING_OFF');
     enqueue.mockClear();
     await runAllWeeks(userId);
@@ -217,11 +217,12 @@ describe.skipIf(REAL)('aluno que se afasta', () => {
     expect(adjusted.length).toBeGreaterThan(0);
     expect(adjusted.every((s) => (s.adjustment?.shorten?.factor ?? 1) < 1)).toBe(true);
 
-    const sent = enqueue.mock.calls
-      .filter(([queue]) => queue === 'whatsapp-outbound')
-      .map(([, , job]) => job as { text?: string; userId: string })
-      .filter((job) => job.userId === userId && job.text);
-    expect(sent.length).toBeGreaterThan(0);
+    expect(flagged.some((row) => (row.record.toTell ?? []).length > 0)).toBe(true);
+    expect(flagged.some((row) => row.record.interventions.some((item) => item.executed))).toBe(
+      true,
+    );
+    const outbound = enqueue.mock.calls.filter(([queue]) => queue === 'whatsapp-outbound');
+    expect(outbound).toEqual([]);
   });
 
   it('transforma o horário em que perde sessões em hipótese, sem sobrescrever o que ele declarou', async () => {

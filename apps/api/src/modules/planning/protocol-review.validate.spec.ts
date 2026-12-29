@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PlanSession, TrainingPlanStructure } from '@movivo/shared';
 
+import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
+import { studentNow } from '../../core/time/student-clock';
 import { EXERCISE_CATALOG } from '../catalog/exercises/exercise-catalog';
 import { CARDIO_PROFILE } from './calc/cardio';
 import * as inputs from './inputs';
@@ -12,6 +14,12 @@ vi.mock('./inputs', async (original) => {
   const actual = await original<typeof import('./inputs')>();
   return { ...actual, nutritionInputOf: vi.fn(actual.nutritionInputOf) };
 });
+
+vi.mock('./tasks/nutrition', async (original) => ({
+  ...(await original<typeof import('./tasks/nutrition')>()),
+  nutritionEditValidators: [() => []],
+  rebuildNutrition: (structure: unknown) => ({ structure, violations: [] }),
+}));
 
 const PLAN = '22222222-2222-4222-8222-222222222222';
 const training = { type: 'PUBLISH_TRAINING_PLAN', planId: PLAN } as const;
@@ -79,7 +87,7 @@ const structureWith = (exercises: Exercise[]): TrainingPlanStructure => ({
 
 function serviceWith(structure: unknown, publishedOf = vi.fn().mockResolvedValue(null)) {
   const service = new ProtocolReviewService(
-    { runAsSystem: vi.fn().mockResolvedValue([]) } as never,
+    fakeTransaction().db,
     {} as never,
     { publishedOf } as never,
     { getAll: () => EXERCISE_CATALOG } as never,
@@ -94,7 +102,8 @@ function serviceWith(structure: unknown, publishedOf = vi.fn().mockResolvedValue
     startsOn: null,
     structure,
   });
-  internals.readState = vi.fn().mockResolvedValue({ view, today: '2026-12-14', slices: {} });
+  const clock = studentNow(new Date('2026-12-14T12:00:00Z'), null);
+  internals.readState = vi.fn().mockResolvedValue({ view, today: clock.data, slices: {}, clock });
   return service;
 }
 
@@ -206,6 +215,19 @@ describe('plano alimentar editado', () => {
     expect(vi.mocked(inputs.nutritionInputOf).mock.calls[0]?.[2]).toMatchObject({
       strategy: 'RECOMPOSITION',
       enduranceFocus: false,
+    });
+  });
+
+  it('com os dados do aluno, relê os alimentos do plano e guarda o ajuste de energia aprendido', async () => {
+    const structure = { strategy: 'DEFICIT', energyAdjustmentKcal: -150, meals: [] };
+    vi.mocked(inputs.nutritionInputOf).mockReturnValueOnce({ foods: [] } as never);
+    const edited = await serviceWith(
+      structure,
+      vi.fn().mockResolvedValue({ parameters: {} }),
+    ).validate('user', nutrition, { kind: 'NUTRITION', structure } as never);
+    expect(edited).toEqual({ kind: 'NUTRITION', structure });
+    expect(vi.mocked(inputs.nutritionInputOf).mock.lastCall?.[2]).toMatchObject({
+      learnedKcal: -150,
     });
   });
 

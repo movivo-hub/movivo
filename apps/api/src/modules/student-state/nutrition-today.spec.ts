@@ -20,13 +20,13 @@ const BREAKFAST: TodayFoodLog = {
     { label: 'Pão francês', grams: 50 },
     { label: 'Ovo mexido', grams: 100.4 },
   ],
-  totals: { energyKcal: 345.6, proteinG: 18.2, carbsG: 30.4, fatG: 15.1 },
+  totals: { energyKcal: 345.6, proteinG: 18.2, carbsG: 30.4, fatG: 15.1, fiberG: 1.6 },
 };
 
 const LUNCH: TodayFoodLog = {
   meal: 'LUNCH',
   items: [{ label: 'Arroz, feijão e frango', grams: 420 }],
-  totals: { energyKcal: 680, proteinG: 48, carbsG: 82, fatG: 14 },
+  totals: { energyKcal: 680, proteinG: 48, carbsG: 82, fatG: 14, fiberG: 9 },
 };
 
 describe('nutrição de hoje para o chat', () => {
@@ -49,21 +49,28 @@ describe('nutrição de hoje para o chat', () => {
             { label: 'Pão francês', grams: 50 },
             { label: 'Ovo mexido', grams: 100 },
           ],
-          totals: { energyKcal: 346, proteinG: 18, carbsG: 30, fatG: 15 },
+          totals: { energyKcal: 346, proteinG: 18, carbsG: 30, fatG: 15, fiberG: 2 },
         },
         {
           meal: 'LUNCH',
           items: [{ label: 'Arroz, feijão e frango', grams: 420 }],
-          totals: { energyKcal: 680, proteinG: 48, carbsG: 82, fatG: 14 },
+          totals: { energyKcal: 680, proteinG: 48, carbsG: 82, fatG: 14, fiberG: 9 },
         },
       ],
-      consumed: { energyKcal: 1_026, proteinG: 66, carbsG: 112, fatG: 29 },
-      targets: { energyKcal: { min: 2_000, max: 2_200 }, proteinG: 130, carbsG: 240, fatG: 60 },
+      consumed: { energyKcal: 1_026, proteinG: 66, carbsG: 112, fatG: 29, fiberG: 11 },
+      targets: {
+        energyKcal: { min: 2_000, max: 2_200 },
+        proteinG: 130,
+        carbsG: 240,
+        fatG: 60,
+        fiberG: 25,
+      },
       remaining: {
         energyKcal: { min: 974, max: 1_174 },
         proteinG: 64,
         carbsG: 128,
         fatG: 31,
+        fiberG: 14,
       },
     });
   });
@@ -72,7 +79,7 @@ describe('nutrição de hoje para o chat', () => {
     const big: TodayFoodLog = {
       meal: 'DINNER',
       items: [{ label: 'Pizza', grams: 600 }],
-      totals: { energyKcal: 2_000, proteinG: 80, carbsG: 200, fatG: 90 },
+      totals: { energyKcal: 2_000, proteinG: 80, carbsG: 200, fatG: 90, fiberG: 8 },
     };
 
     const today = nutritionToday({
@@ -90,6 +97,7 @@ describe('nutrição de hoje para o chat', () => {
       proteinG: 50,
       carbsG: 0,
       fatG: 0,
+      fiberG: 17,
     });
   });
 
@@ -103,7 +111,13 @@ describe('nutrição de hoje para o chat', () => {
     });
 
     expect(today.meals).toEqual([]);
-    expect(today.consumed).toEqual({ energyKcal: 0, proteinG: 0, carbsG: 0, fatG: 0 });
+    expect(today.consumed).toEqual({
+      energyKcal: 0,
+      proteinG: 0,
+      carbsG: 0,
+      fatG: 0,
+      fiberG: 0,
+    });
     expect(today.remaining.energyKcal).toEqual({ min: 1_700, max: 1_900 });
   });
 });

@@ -24,6 +24,7 @@ import { PublishedAgentProfiles, type AgentProfileText } from './agent-profile.r
 import { isBlocking, type AgentTask, type Violation } from './agent-task';
 import { TURNS_NOTE, TURNS_PROMPT_SUFFIX, turnsMessages, turnsSlices } from './conversation-turns';
 import { promptContextOf } from './prompt-context';
+import { readTaskInput } from './task-input';
 import { readTaskOutput } from './task-output';
 
 export interface AgentRunOptions {
@@ -171,7 +172,7 @@ export class AgentRunner {
   ): Promise<AgentRunResult<O>> {
     const task = await this.variantOf(requested);
     const turns = await this.usesTurns(task);
-    const input = task.input.parse(rawInput);
+    const input = readTaskInput(task, rawInput, this.logger);
     const { state, methodology, draftSystem, ...prompt } = await promptContextOf(
       { ...options, task, slices: turns ? turnsSlices(task.state) : task.state },
       this.profiles,

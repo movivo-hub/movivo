@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  alreadyLoggedMessage,
   foodLogMessage,
   foodLogRemovedMessage,
   foodQueryMessage,
   macroLines,
   mealQuestionMessage,
+  photoExtrasMessage,
+  photoOfLoggedMealMessage,
+  unchangedMealMessage,
   unmatchedNotes,
 } from './food-chat';
 import type { EvalCase } from '../../core/agents/eval-case';
@@ -61,10 +65,27 @@ describe('mensagens do registro alimentar', () => {
     expect(text).toMatch(/estimadas pela foto/);
   });
 
-  it('a pergunta da refeição lembra que dá para juntar a uma refeição já registrada', () => {
-    const text = mealQuestionMessage(['bolo de brigadeiro'], ['AFTERNOON_SNACK', 'DINNER']);
-    expect(text).toMatch(/1\. Lanche da tarde\n2\. Jantar/);
-    expect(text).toMatch(/sobremesa do almoço, é só me dizer qual/);
+  it('a pergunta da refeição mostra também as que já têm registro (achado de 2026-12-20)', () => {
+    expect(
+      mealQuestionMessage(['bolo de brigadeiro'], ['DINNER', 'LUNCH'], ['LUNCH', 'BREAKFAST']),
+    ).toBe(
+      'Anotei: bolo de brigadeiro.\nQual refeição é essa?\n1. Jantar\n2. Almoço (junto do que já registrei)\n---\nMe responde com o número ou o nome da refeição.',
+    );
+  });
+
+  it('foto da refeição já contada, sobra da foto e correção que não mudou nada', () => {
+    expect(photoOfLoggedMealMessage('LUNCH')).toBe(
+      'Essa foto é do almoço que você já me contou, então não contei de novo. Se for de outra refeição, me diz qual.',
+    );
+    expect(photoExtrasMessage('SUPPER', [{ label: 'suco de uva', grams: 200 }])).toBe(
+      'Essa foto é da ceia que você já me contou. Nela vi também:\n- 200 g de suco de uva\n---\nComeu junto? Responde "sim" que eu incluo, ou "não" que eu deixo de fora.',
+    );
+    const tea = [{ label: 'chá', grams: 200 }];
+    expect(unchangedMealMessage('LUNCH', tea)).toMatch(
+      /^Seu almoço está registrado assim:\n- 200 g de chá\n---\nMe diz o que eu acerto/,
+    );
+    expect(unchangedMealMessage('SUPPER', tea)).toMatch(/^Sua ceia está registrada assim:/);
+    expect(alreadyLoggedMessage('SUPPER')).toMatch(/^Isso já está registrado na ceia\./);
   });
 
   it('a consulta responde os números e deixa claro que nada foi registrado', () => {
@@ -157,6 +178,43 @@ describe('nutrition.interpret_food_log · regras novas', () => {
     expect(validate({ ...base, previous }, kept).map((v) => v.path)).toContain('entries');
   });
 
+  it('só uma correção pode dizer que a refeição foi contada duas vezes (achado de 2026-12-20)', () => {
+    const entries = [
+      { meal: 'LUNCH', items: [{ label: 'arroz', grams: 100, portionSource: 'ESTIMATED' }] },
+    ];
+    const output = { entries, needsClarification: null, repeated: true };
+    const previous = { meal: 'LUNCH', items: [{ label: 'arroz', grams: 100 }] };
+    expect(validate({ ...base, previous }, output)).toEqual([]);
+    expect(validate(base, output).map((v) => v.path)).toContain('repeated');
+  });
+
+  it('o peso do prato todo é repartido antes de registrar (achado de 2026-12-21)', () => {
+    const item = (label: string, grams: number) => ({ label, grams, portionSource: 'DECLARED' });
+    const output = {
+      entries: [{ meal: 'LUNCH', items: [item('frango cozido', 150), item('batata cozida', 100)] }],
+      needsClarification: null,
+    };
+    const repaired = foodLogTask.repair?.(
+      { ...base, text: 'almoço: 150 g de frango com batata' } as never,
+      output as never,
+      {} as never,
+    );
+    expect(repaired?.entries[0]?.items.map(({ grams }) => grams)).toEqual([90, 60]);
+  });
+
+  it('o que ele costuma comer e os registros de hoje e ontem entram na leitura (achado de 2026-12-18)', () => {
+    const items = [{ label: 'Banana prata crua', grams: 100 }];
+    expect(
+      foodLogTask.input.safeParse({
+        ...base,
+        usual: items,
+        recent: [{ day: 'HOJE', meal: 'LUNCH', items }],
+      }).success,
+    ).toBe(true);
+    expect(foodLogTask.instructions).toMatch(/diz O QUE ele comeu, e não em qual refeição/);
+    expect(foodLogTask.instructions).toMatch(/só entra quando ele disser o nome dela/);
+  });
+
   it('aceita o que acabou de ser consultado como contexto de "comi"', () => {
     expect(
       foodLogTask.input.safeParse({ ...base, queried: [{ label: 'manga', grams: 200 }] }).success,
@@ -219,6 +277,27 @@ describe('nutrition.interpret_food_log · checagens das avaliações', () => {
     expect(run('pratoNaoPassaDoPesoDeclarado', [lunch])?.pass).toBe(true);
     const inflated = { meal: 'LUNCH', items: [item('macarrão cozido', 230), item('carne', 100)] };
     expect(run('pratoNaoPassaDoPesoDeclarado', [inflated])?.pass).toBe(false);
+  });
+
+  it('variedade comum, alimento de costume, nome solto e peso com molho (achados de dezembro)', () => {
+    const lunch = (...items: object[]) => [{ meal: 'LUNCH', items }];
+    expect(run('bananaDeVariedadeComum', lunch(item('Banana prata crua')))?.pass).toBe(true);
+    expect(run('bananaDeVariedadeComum', lunch(item('Banana figo crua')))?.pass).toBe(false);
+    expect(run('bananaDeVariedadeComum', [])?.detail).toBe('sem banana');
+    expect(run('leiteQueEleCostumaTomar', lunch(item('leite desnatado', 250)))?.pass).toBe(true);
+    expect(run('leiteQueEleCostumaTomar', lunch(item('leite integral', 250)))?.pass).toBe(false);
+    expect(run('leiteQueEleCostumaTomar', [])?.detail).toBe('sem leite');
+    expect(run('soPaoDeQueijo', lunch(item('pão de queijo')))?.pass).toBe(true);
+    expect(run('soPaoDeQueijo', lunch(item('pão de queijo'), item('queijo minas')))?.pass).toBe(
+      false,
+    );
+    expect(run('soPaoDeQueijo', [])?.pass).toBe(false);
+    const rice = item('arroz branco cozido');
+    const shared = [item('almôndega', 110), item('molho de tomate', 40), rice];
+    expect(run('molhoDentroDosCentoECinquenta', lunch(...shared))?.pass).toBe(true);
+    expect(
+      run('molhoDentroDosCentoECinquenta', lunch(item('almôndega', 150), ...shared.slice(1)))?.pass,
+    ).toBe(false);
   });
 
   it('as checagens antigas leem os alimentos de todas as refeições', () => {

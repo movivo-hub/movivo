@@ -206,6 +206,12 @@ export function NutritionPlan({
         }
       >
         <div className="flex flex-col gap-5">
+          {s.restDayNote ? (
+            <div className="flex flex-col gap-2 rounded-2xl bg-nevoa p-5 sm:p-6">
+              <Eyebrow className="text-musgo">Dias sem treino</Eyebrow>
+              <p className="text-body leading-relaxed text-grafite">{text(s.restDayNote)}</p>
+            </div>
+          ) : null}
           {s.meals.map((meal) => (
             <MealMenu key={meal.slot} meal={meal} />
           ))}

@@ -8,6 +8,7 @@ import {
 } from '../../core/database/schema';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
 import { addDays } from '../planning/calc/week-planner';
+import { adjustedSession } from '../training/session-adjustment';
 import {
   computeLoadMetrics,
   type LoadDay,
@@ -57,7 +58,13 @@ export async function collectLoadInputs(
     .limit(1);
 
   const scheduled = await tx
-    .select({ date: scheduledSessions.scheduledOn, load: planSessions.estimatedLoad })
+    .select({
+      date: scheduledSessions.scheduledOn,
+      content: planSessions.content,
+      minutes: planSessions.estimatedMinutes,
+      load: planSessions.estimatedLoad,
+      adjustment: scheduledSessions.adjustment,
+    })
     .from(scheduledSessions)
     .innerJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
     .where(
@@ -77,6 +84,7 @@ export async function collectLoadInputs(
       soreness: dailyCheckIns.soreness,
       mood: dailyCheckIns.mood,
       stress: dailyCheckIns.stress,
+      sleepMinutes: dailyCheckIns.sleepMinutes,
     })
     .from(dailyCheckIns)
     .where(
@@ -89,7 +97,10 @@ export async function collectLoadInputs(
 
   return {
     executions: executed.map((row) => ({ date: row.date, load: row.load ?? 0 })),
-    planned: scheduled.map((row) => ({ date: row.date, load: row.load })),
+    planned: scheduled.map((row) => ({
+      date: row.date,
+      load: adjustedSession(row, row.adjustment).load,
+    })),
     checkIns: answers,
     firstTrainingDay: first?.date ?? null,
   };

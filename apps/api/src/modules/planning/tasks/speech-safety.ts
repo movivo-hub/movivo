@@ -9,7 +9,9 @@ import {
   type Validator,
   type Violation,
 } from '../../../core/agents/agent-task';
+import { unsaidReasonViolations } from '../../../core/agents/unsaid-reasons';
 import { BUBBLES_TEXT_OUTPUT, bubblesOf, spokenAsText } from '../../../core/agents/text-output';
+import { CONTACT_RULE } from '../../student-state/contact-preferences';
 import { fold } from './common';
 
 export const ADVISORY_SPEECH_MAX_CHARS = 3_500;
@@ -19,6 +21,9 @@ const FIXED_SIZE_OPENING = /^Escreva \d a \d mensagens curtas de WhatsApp/;
 
 export const PROPORTIONAL_OPENING =
   'Escreva as mensagens de WhatsApp do tamanho que o assunto pede';
+
+export const SAID_ONCE_RULE =
+  'O que uma mensagem recente já trouxe não volta: nem a mesma frase ou elogio, nem o mesmo contexto (calor, correria). Se alguém da equipe já falou com ele hoje, continue dali, sem se apresentar nem cumprimentar de novo: traga o que é novo ou escreva menos.';
 
 export const PROPORTIONAL_SPEECH_RULE = `Tamanho: assunto simples cabe numa mensagem curta; retorno técnico começa pelo resultado, depois o porquê e o que fazer, com os números do aluno. Parágrafos curtos, sem títulos, até ${PROACTIVE_MAX_BUBBLES} mensagens.`;
 
@@ -100,13 +105,16 @@ const speechLength: Validator<unknown, Spoken> = (_input, output) =>
       ]
     : [];
 
+const groundedReasons: Validator<unknown, Spoken> = (input, output, { state }) =>
+  unsaidReasonViolations({ messages: output.messages }, { input, state });
+
 function sizedByTheSubject<I>(task: AgentTask<I, Spoken>): AgentTask<I, Spoken> {
   if (!FIXED_SIZE_OPENING.test(task.instructions)) {
     throw new Error(`${task.id}: a fala proativa precisa abrir com a contagem fixa de mensagens`);
   }
   return defineAgentTask<I, Spoken>({
     ...task,
-    instructions: `${task.instructions.replace(FIXED_SIZE_OPENING, PROPORTIONAL_OPENING)}\n\n${PROPORTIONAL_SPEECH_RULE}`,
+    instructions: `${task.instructions.replace(FIXED_SIZE_OPENING, PROPORTIONAL_OPENING)}\n\n${SAID_ONCE_RULE}\n\n${CONTACT_RULE}\n\n${PROPORTIONAL_SPEECH_RULE}`,
     output: proportionalSpeechSchema,
   });
 }
@@ -120,6 +128,7 @@ export function spokenSafely<I>(
     spokenAsText(sizedByTheSubject(task), PROPORTIONAL_TEXT_OUTPUT, [
       messagesSafety,
       ...safety,
+      groundedReasons,
       advisoryValidator(speechLength),
       ...task.validators.map(advisoryValidator),
     ]);

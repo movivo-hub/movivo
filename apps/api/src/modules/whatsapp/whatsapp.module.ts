@@ -10,6 +10,7 @@ import { JobsModule } from '../jobs/jobs.module';
 import { EVOLUTION_TRANSPORT, EvolutionHttpTransport } from './evolution-transport';
 import { EvolutionInboundEdge } from './inbound/evolution-inbound.edge';
 import { WHATSAPP_INBOUND_EDGES, type WhatsappInboundEdges } from './inbound/whatsapp-inbound-edge';
+import { StudentMessageQueue } from './student-message-queue';
 import { UserJobLock } from './user-job-lock';
 import { WebhookController } from './webhook.controller';
 import { WhatsappInboundService } from './whatsapp-inbound.service';
@@ -89,8 +90,9 @@ function evolutionWebhookUrl(config: AppConfigService): string {
         EVOLUTION: evolution,
       }),
     },
+    StudentMessageQueue,
     UserJobLock,
   ],
-  exports: [UserJobLock, EVOLUTION_TRANSPORT],
+  exports: [StudentMessageQueue, UserJobLock, EVOLUTION_TRANSPORT],
 })
 export class WhatsappModule {}

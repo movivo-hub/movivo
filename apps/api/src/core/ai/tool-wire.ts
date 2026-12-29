@@ -5,6 +5,13 @@ export interface ChatCompletionsToolCall {
   function?: { name?: string; arguments?: string };
 }
 
+const TOOL_MARKUP =
+  /<[\s/]*[|\uFF5C]|<\/?\s*(?:antml:)?(?:invoke|function_calls?|tool_calls?|parameter)\b/i;
+
+export function hasToolMarkup(text: string): boolean {
+  return TOOL_MARKUP.test(text);
+}
+
 export function reasoningText(blocks: readonly ReasoningBlock[] | undefined): string {
   return (blocks ?? []).map((block) => (block.kind === 'text' ? block.text : '')).join('');
 }

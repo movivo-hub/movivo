@@ -202,11 +202,11 @@ describe('proposeTraining/proposeNutrition — guarda dentro da transação', ()
 });
 
 describe('PlanDelivery — chave de idempotência da mensagem', () => {
-  function delivery(previousPlans: number) {
-    const rows = Array.from({ length: previousPlans }, (_, i) => ({ id: `p${i}` }));
+  function delivery(previousPlans: number, startsOn = '2026-01-01') {
+    const rows = Array.from({ length: previousPlans }, (_, i) => ({ id: `p${i}`, startsOn }));
     const chain: Record<string, unknown> = {};
     const filters: SQL[] = [];
-    for (const method of ['from', 'limit']) chain[method] = () => chain;
+    for (const method of ['from', 'innerJoin', 'limit']) chain[method] = () => chain;
     chain.where = (filter: SQL) => {
       filters.push(filter);
       return chain;
@@ -289,6 +289,20 @@ describe('PlanDelivery — chave de idempotência da mensagem', () => {
     expect(text).toMatch(/substitui o anterior/);
     expect(text).not.toMatch(/https?:\/\//);
     expect(sentDocs(queues).map((d) => d.plan)).toEqual(['alimentacao']);
+  });
+
+  it('treino novo que começa depois: a mensagem diz a partir de que dia ele vale', async () => {
+    const later = delivery(2, '2099-12-26');
+    await later.service.sendAfterPublish(USER, 'TRAINING', PLAN);
+    expect(sentText(later.queues)).toContain(
+      'substitui o anterior: vale a partir de sábado, 26/12. Se algo não encaixar',
+    );
+
+    const running = delivery(2);
+    await running.service.sendAfterPublish(USER, 'TRAINING', PLAN);
+    expect(sentText(running.queues)).toContain(
+      'substitui o anterior: a partir de agora, siga só este.',
+    );
   });
 
   it('o PDF é gerado a partir do protocolo vigente; sem protocolo, não há arquivo', async () => {

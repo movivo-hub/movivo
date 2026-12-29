@@ -2,6 +2,8 @@ import type * as React from 'react';
 import {
   externalSportName,
   HYROX_STATION_LABELS,
+  phaseRows,
+  phasesHint,
   SESSION_MODALITY_LABELS,
   type PlanRead,
   type PaceReference,
@@ -355,6 +357,33 @@ export function TrainingPlan({
 
       <PlanSection id="treino-sobre" title="Sobre o seu protocolo">
         <SummaryCard label="Como o protocolo funciona" body={explanation} steps={steps} />
+      </PlanSection>
+
+      <PlanSection id="treino-fases" title="Fases do treino" hint={phasesHint(structure.phases)}>
+        <Tiles
+          as="ol"
+          items={phaseRows(structure.phases)}
+          keyOf={({ weeks }) => weeks}
+          label="Fases do treino"
+          columns="grid-cols-1"
+        >
+          {({ weeks, name, focus, lightWeek }) => (
+            <div className="flex flex-col gap-1.5 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-5">
+              <span className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-petroleo sm:pt-1">
+                {weeks}
+              </span>
+              <div className="flex flex-col gap-1">
+                <span className="text-label font-semibold leading-snug text-grafite">
+                  {text(name)}
+                </span>
+                <span className="text-label leading-relaxed text-musgo">{text(focus)}</span>
+                {lightWeek ? (
+                  <span className="text-label leading-relaxed text-petroleo">{lightWeek}</span>
+                ) : null}
+              </div>
+            </div>
+          )}
+        </Tiles>
       </PlanSection>
 
       <PlanSection

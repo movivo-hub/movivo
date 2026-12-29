@@ -6,6 +6,7 @@ import {
   bullPrefix,
   QUEUE,
   QUEUE_REGISTRY,
+  type QueueName,
   resolveJobOptions,
 } from './jobs.config';
 
@@ -42,6 +43,7 @@ describe('jobs.config', () => {
         'medical-exam',
         'wearable-sync',
         'race-fueling',
+        'system-watch',
       ].sort(),
     );
   });
@@ -54,7 +56,17 @@ describe('jobs.config', () => {
       lockMs: 600_000,
     });
     expect(QUEUE_REGISTRY[QUEUE.aiResponse].rateLimit).toEqual({ max: 80, durationMs: 1_000 });
-    expect(QUEUE_REGISTRY[QUEUE.whatsappOutbound]).toMatchObject({ attempts: 5, concurrency: 10 });
+    expect(QUEUE_REGISTRY[QUEUE.whatsappOutbound]).toMatchObject({ concurrency: 10 });
+  });
+
+  it('WhatsApp fora por horas não perde o envio, e a conversa insiste por quase meia hora', () => {
+    const insistsForMinutes = (queue: QueueName) =>
+      Array.from({ length: QUEUE_REGISTRY[queue].attempts - 1 }, (_, index) =>
+        backoffDelay(queue, index + 1),
+      ).reduce((sum, delay) => sum + delay, 0) / 60_000;
+    expect(insistsForMinutes(QUEUE.whatsappOutbound)).toBeGreaterThan(180);
+    expect(insistsForMinutes(QUEUE.aiResponse)).toBeGreaterThan(20);
+    expect(insistsForMinutes(QUEUE.aiResponse)).toBeLessThan(30);
   });
 
   it('resolveJobOptions aplica attempts da fila e limpeza central', () => {

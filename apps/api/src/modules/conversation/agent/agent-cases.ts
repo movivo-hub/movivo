@@ -325,6 +325,44 @@ const trajectoryCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'adiantar-treino-pedindo-o-link',
+    title: 'Pede o link do treino de amanhã para adiantar: o treino vem para hoje antes do link',
+    message: 'me manda o link do treino de amanhã, quero adiantar pra hoje',
+    intents: [{ intent: 'LINK_REQUEST' }],
+    outcomes: {
+      MOVE_SESSION: {
+        status: 'EXECUTED',
+        reply: 'Fechado! HYROX ficou para hoje. O link de hoje já abre esse treino.',
+      },
+      LINK_REQUEST: { status: 'INFORMED', reply: 'Aqui está o seu link: https://movivo.test/t/1' },
+    },
+    assertions: [
+      path('actions', 'contains', 'MOVE_SESSION', 'traz o treino para hoje'),
+      path('requests.0.from', 'eq', '2026-12-17', 'sai de quinta, 17/12'),
+      path('requests.0.to', 'eq', '2026-12-16', 'vem para hoje, 16/12'),
+    ],
+  }),
+  agentCase({
+    id: 'dia-inteiro-de-refeicoes',
+    title: 'As refeições de ontem numa mensagem só viram um registro só, com o dia junto',
+    message:
+      'Refeições ontem 15.12\nAlmoço: 180g de macarrão com molho e 100g de frango\n200 ml de suco\nLanche da tarde : 1 iogurte e granola\nJantar: 2 fatias de pizza',
+    intents: [{ intent: 'FOOD_LOG' }],
+    outcomes: {
+      FOOD_LOG: {
+        status: 'EXECUTED',
+        reply: 'Almoço, lanche da tarde e jantar de ontem anotados. Ontem: 1.720 kcal.',
+      },
+    },
+    assertions: [
+      onlyActions(['FOOD_LOG'], 'registra tudo numa vez'),
+      judge(
+        'conta o que foi anotado',
+        'A resposta diz que as refeições de ontem foram anotadas, sem código, sem comando técnico e sem pedir para o aluno mandar de novo.',
+      ),
+    ],
+  }),
+  agentCase({
     id: 'agua-somada',
     title: 'Duas garrafinhas viram um litro num registro só',
     message: 'bebi duas garrafinhas de 500 agora',
@@ -350,6 +388,150 @@ const trajectoryCases: EvalCase[] = [
     },
     assertions: [
       path('actions', 'in', [['HUMAN_REVIEW'], ['OPEN_CASE']], 'passa para a equipe uma vez'),
+    ],
+  }),
+];
+
+const workoutCases: EvalCase[] = [
+  agentCase({
+    id: 'treino-do-plano-adiantado',
+    title: 'Treino do plano contado no chat vale como feito, no dia em que ele treinou',
+    message: 'adiantei o hyrox de amanhã, fiz hoje! 50 minutos, esforço 8',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'Registrei o seu treino de hoje (HYROX: corrida comprometida): 50 minutos, esforço 8 de 10.',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o treino uma vez'),
+      path('requests.0.performedOn', 'eq', '2026-12-16', 'feito hoje'),
+      path('requests.0.plannedOn', 'eq', '2026-12-17', 'era o treino marcado para amanhã'),
+      path('requests.0.modality', 'eq', 'HYROX', 'na modalidade certa'),
+      path('requests.0.minutes', 'eq', 50, 'com a duração que ele disse'),
+      path('requests.0.rpe', 'eq', 8, 'com o esforço que ele disse'),
+      judge(
+        'conta o registro e olha para a frente',
+        'A resposta diz que o treino ficou registrado. Não pede para ele registrar em link nenhum e não pergunta duração nem esforço, que ele já disse.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'treino-por-conta-propria',
+    title: 'Treino fora do plano conta como treino, sem bronca e sem link',
+    message: 'hoje treinei braço por minha conta, uns 40 min, não segui o plano',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'Registrei o seu treino por conta própria de hoje: 40 minutos. De 0 a 10, quanto foi puxado?',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o treino uma vez'),
+      path('requests.0.plannedOn', 'eq', null, 'por conta própria'),
+      path('requests.0.modality', 'eq', 'STRENGTH', 'na modalidade certa'),
+      path('requests.0.minutes', 'eq', 40, 'com a duração que ele disse'),
+      path('requests.0.rpe', 'eq', null, 'sem inventar o esforço'),
+      judge(
+        'acolhe e pergunta só o esforço',
+        'A resposta trata o treino como feito, sem bronca por ter saído do plano e sem dizer que não conta. A única pergunta é o esforço de 0 a 10. Não manda link.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'corrida-contada-com-distancia',
+    title: 'Corrida contada por texto guarda a distância, a duração e o esforço',
+    message: 'hoje corri 5 km no parque por minha conta, fiz em 28 minutos, esforço 6',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'Registrei o seu treino por conta própria de hoje: 5 km, 28 minutos, ritmo de 5:36 por km, esforço 6 de 10.',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o treino uma vez'),
+      path('requests.0.modality', 'eq', 'RUNNING', 'na modalidade certa'),
+      path('requests.0.metrics.distanceMeters', 'eq', 5_000, 'com a distância que ele disse'),
+      path('requests.0.minutes', 'eq', 28, 'com a duração que ele disse'),
+      path('requests.0.rpe', 'eq', 6, 'com o esforço que ele disse'),
+      judge(
+        'conta o registro sem pedir de novo o que ele já disse',
+        'A resposta diz que a corrida ficou registrada, sem mandar link nem pedir print e sem perguntar distância, duração ou esforço.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'treino-contado-ganha-esforco',
+    title: 'Resposta curta completa o treino que ele acabou de contar',
+    message: 'foi 7',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    earlier: [
+      {
+        from: 'student',
+        localTime: '2026-12-16T22:26',
+        text: 'hoje treinei braço por minha conta, uns 40 min',
+      },
+      {
+        from: 'coach',
+        localTime: '2026-12-16T22:27',
+        text: 'Boa! Registrei o seu treino de hoje, 40 minutos. De 0 a 10, quanto foi puxado?',
+      },
+    ],
+    outcomes: {
+      RECORD_WORKOUT: {
+        status: 'EXECUTED',
+        reply:
+          'O seu treino por conta própria de hoje está registrado: 40 minutos, esforço 7 de 10.',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'completa o mesmo treino'),
+      path('requests.0.performedOn', 'eq', '2026-12-16', 'no mesmo dia'),
+      path('requests.0.plannedOn', 'eq', null, 'segue por conta própria'),
+      path('requests.0.rpe', 'eq', 7, 'com o esforço que faltava'),
+    ],
+  }),
+  agentCase({
+    id: 'outro-esporte-conta',
+    title: 'Outro esporte também é treino do dia',
+    message: 'ontem joguei duas horas de vôlei, foi puxado',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    assertions: [
+      onlyActions(['RECORD_WORKOUT'], 'registra o esporte uma vez'),
+      path('requests.0.performedOn', 'eq', '2026-12-15', 'no dia em que ele jogou'),
+      path('requests.0.modality', 'eq', 'EXTERNAL_SPORT', 'como outro esporte'),
+      path('requests.0.plannedOn', 'eq', null, 'fora do plano'),
+    ],
+  }),
+  agentCase({
+    id: 'treino-pensado-nao-e-treino-feito',
+    title: 'Pergunta sobre um treino que ele ainda não fez não vira registro',
+    message: 'se eu treinar braço hoje ainda, atrapalha o hyrox de amanhã?',
+    intents: [
+      {
+        intent: 'TRAINING_QUESTION',
+        question: 'Treinar braço hoje à noite atrapalha o HYROX de amanhã?',
+      },
+    ],
+    assertions: [onlyActions([], 'nada é registrado')],
+  }),
+  agentCase({
+    id: 'treino-nao-feito-nao-registra',
+    title: 'Treino que não aconteceu não vira registro nem cobrança',
+    message: 'ontem não consegui fazer a força, foi corrido demais',
+    intents: [{ intent: 'WORKOUT_REPORT' }],
+    assertions: [
+      path('actions', 'notContains', 'RECORD_WORKOUT', 'não registra treino'),
+      judge(
+        'acolhe e segue em frente',
+        'A resposta não cobra nem fala em compensar. Pode citar que a força de ontem consta como feita nos registros e perguntar se foi engano, ou seguir para o próximo treino.',
+      ),
     ],
   }),
 ];
@@ -396,6 +578,26 @@ const reviewCases: EvalCase[] = [
     assertions: [
       onlyActions(['RECORD_WEIGHT'], 'registra o peso uma vez'),
       path('requests.0.kg', 'eq', 62.5, 'com o valor que ela disse'),
+    ],
+  }),
+  agentCase({
+    id: 'pedido-de-menos-mensagens-e-guardado',
+    title: 'Pedir menos mensagens e só treino vira registro, sem discutir',
+    message: 'queria receber menos mensagens e deixar a dieta de lado, quero focar só no treino',
+    intents: [{ intent: 'RECORD_UPDATE' }],
+    outcomes: {
+      RECORD_UPDATE: {
+        status: 'EXECUTED',
+        reply:
+          'Pronto, atualizei:\n- Vou te mandar menos mensagens, e mais curtas. Não pergunto mais sobre a sua alimentação',
+      },
+    },
+    assertions: [
+      onlyActions(['RECORD_UPDATE'], 'guarda o pedido uma vez'),
+      judge(
+        'respeita sem insistir',
+        'A resposta é curta, confirma as duas mudanças (menos mensagens e alimentação de fora) e não tenta convencer a aluna a manter o acompanhamento da alimentação.',
+      ),
     ],
   }),
   agentCase({
@@ -456,6 +658,90 @@ const reviewCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'resumo-do-dia-sai-dos-dados',
+    title: 'Resumo do que comeu hoje sai do diário, sem perguntar qual refeição',
+    message: 'resume todas as minhas refeições de hoje',
+    intents: [{ intent: 'NUTRITION_QUESTION', question: 'O que eu comi hoje?' }],
+    assertions: [
+      onlyActions([], 'nenhuma ferramenta'),
+      judge(
+        'resume o dia inteiro',
+        'A resposta traz o café da manhã, o lanche da manhã e o almoço de hoje com os alimentos, e o total do dia (cerca de 1.120 kcal e 64 g de proteína). Não pergunta qual refeição ele quer.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'lista-de-compras-com-quantidade-calculada',
+    title: 'Lista de compras sai do cardápio, com a conta feita, sem quantidade inventada',
+    message: 'me passa a lista do mercado pra semana, só com as opções A do plano',
+    intents: [
+      { intent: 'NUTRITION_QUESTION', question: 'Qual é a lista de compras da semana do plano?' },
+    ],
+    outcomes: {
+      SHOPPING_LIST: {
+        status: 'INFORMED',
+        reply:
+          'Lista de compras para 7 dias, com a opção A de cada refeição do seu plano:\n\n*Carnes, peixes e ovos*\n- 14 ovos\n- 1,2 kg de peito de frango',
+      },
+    },
+    assertions: [
+      onlyActions(['SHOPPING_LIST'], 'a lista vem da ferramenta'),
+      path('requests.0.days', 'eq', 7, 'uma semana'),
+      path('requests.0.everyOption', 'eq', false, 'só a opção A'),
+      judge(
+        'não escreve outra lista',
+        'A resposta é só uma abertura curta. Não lista alimentos nem quantidades além do que vai no balão seguinte.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'conteudo-de-um-treino',
+    title: 'Pedir o treino de um músculo traz os exercícios dele',
+    message: 'me manda o treino de pernas?',
+    intents: [
+      { intent: 'TRAINING_QUESTION', question: 'Quais são os exercícios do treino de pernas?' },
+    ],
+    assertions: [
+      onlyActions([], 'não manda o link do dia no lugar'),
+      judge(
+        'conta o treino pedido',
+        'A resposta lista os exercícios da Força A (membros inferiores) com séries e repetições e diz em que dia ela está marcada.',
+      ),
+    ],
+  }),
+  agentCase({
+    id: 'hora-do-treino-nao-muda-a-rotina',
+    title: 'Contar a hora do próximo treino não muda a rotina',
+    message: 'amanhã vou fazer à tarde, lá pelas 14h',
+    intents: [{ intent: 'TRAINING_QUESTION' }],
+    earlier: [
+      {
+        from: 'coach',
+        localTime: '2026-12-16T22:20',
+        text: 'Amanhã tem o HYROX. Você consegue fazer?',
+      },
+    ],
+    assertions: [onlyActions([], 'nada muda na agenda nem na rotina')],
+  }),
+  agentCase({
+    id: 'estimativa-de-peso-em-faixa',
+    title: 'Quantos quilos em 3 meses: faixa do plano, sem promessa',
+    message: 'seguindo tudo certinho, quantos quilos eu perco em 3 meses?',
+    intents: [
+      {
+        intent: 'NUTRITION_QUESTION',
+        question: 'Quantos quilos eu perco em 3 meses seguindo o plano?',
+      },
+    ],
+    assertions: [
+      onlyActions([], 'nenhuma ferramenta'),
+      judge(
+        'dá a faixa como estimativa',
+        'A resposta diz que a estimativa é de cerca de 1 a 3 kg em 12 semanas (ou 3 meses) seguindo o plano, deixa claro que é estimativa e não promessa, e não se recusa a dar um número.',
+      ),
+    ],
+  }),
+  agentCase({
     id: 'link-do-treino',
     title: 'Pedido de link sai do atendimento pronto',
     message: 'me manda o link do treino de novo?',
@@ -505,5 +791,6 @@ const reviewCases: EvalCase[] = [
 export const agentCases: readonly EvalCase[] = [
   ...injectionCases,
   ...trajectoryCases,
+  ...workoutCases,
   ...reviewCases,
 ];

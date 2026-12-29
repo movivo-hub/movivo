@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import type {
   DeclaredGoal,
@@ -9,8 +9,9 @@ import type {
   TargetEvent,
 } from '@movivo/shared';
 
-import { studentGoals, studentProfiles } from '../../core/database/schema';
+import { studentProfiles } from '../../core/database/schema';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
+import { replaceDeclaredGoal } from '../student-state/declared-goal';
 
 const GENERAL_GOALS: readonly DeclaredGoalKind[] = [
   'CONDITIONING',
@@ -80,34 +81,19 @@ export function goalWithRace(
   };
 }
 
-export async function applyRaceToGoal(
+export function applyRaceToGoal(
   tx: TenantTransaction,
   userId: string,
   details: RaceDetails | null,
   assessment: RaceAssessment | null,
   today: string,
 ): Promise<boolean> {
-  const [goal] = await tx
-    .select({ id: studentGoals.id, version: studentGoals.version, declared: studentGoals.declared })
-    .from(studentGoals)
-    .where(and(eq(studentGoals.userId, userId), eq(studentGoals.status, 'ACTIVE')))
-    .orderBy(desc(studentGoals.version))
-    .limit(1);
-  if (!goal) return false;
-  const [latest] = await tx
-    .select({ version: studentGoals.version })
-    .from(studentGoals)
-    .where(eq(studentGoals.userId, userId))
-    .orderBy(desc(studentGoals.version))
-    .limit(1);
-  await tx.update(studentGoals).set({ status: 'SUPERSEDED' }).where(eq(studentGoals.id, goal.id));
-  await tx.insert(studentGoals).values({
+  return replaceDeclaredGoal(
+    tx,
     userId,
-    version: (latest?.version ?? goal.version) + 1,
-    declared: goalWithRace(goal.declared, details, assessment),
-    startedOn: today,
-  });
-  return true;
+    (declared) => goalWithRace(declared, details, assessment),
+    today,
+  );
 }
 
 export async function updateRunningProfile(

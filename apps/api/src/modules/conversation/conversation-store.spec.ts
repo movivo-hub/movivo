@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { conversations } from '../../core/database/schema';
+import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
 import { GUARDED_TURN } from '../student-state/conversation-window';
 import { ConversationStore } from './conversation-store';
 
@@ -74,5 +76,21 @@ describe('conversa gravada', () => {
     await store.markGuarded('u1', 't1');
     expect(updates).toEqual([{ sourceType: GUARDED_TURN }]);
     expect(runAsUser).toHaveBeenCalledWith('u1', 'USER', expect.any(Function));
+  });
+
+  it('as falas recentes chegam da mais antiga para a mais nova', async () => {
+    const turn = (text: string, minute: number) => ({
+      direction: 'OUTBOUND',
+      content: text,
+      at: new Date(Date.UTC(2026, 11, 20, 22, minute)),
+    });
+    const { db } = fakeTransaction([[conversations, [turn('b', 15), turn('a', 0)]]]);
+    const store = new ConversationStore(
+      db as never,
+      { decryptText: async (text: string) => text } as never,
+      {} as never,
+    );
+    const turns = await store.recentTurns('u1', new Date(0));
+    expect(turns.map((t) => t.text)).toEqual(['a', 'b']);
   });
 });

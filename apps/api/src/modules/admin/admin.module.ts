@@ -36,6 +36,7 @@ import { BehaviorFlagsController } from './system/behavior-flags.controller';
 import { SystemSecretsController } from './system/system-secrets.controller';
 import { SystemSecretsService } from './system/system-secrets.service';
 import { SystemOpsService } from './system/system-ops.service';
+import { SystemWatchService } from './system/system-watch.service';
 import { FinanceDashboardService } from './finance-dashboard/finance-dashboard.service';
 import { CouponsAdminController } from './influencers/coupons-admin.controller';
 import { CouponsAdminService } from './influencers/coupons-admin.service';
@@ -109,6 +110,7 @@ import { SystemScriptsService } from './system-scripts.service';
     InfluencersService,
     FinanceDashboardService,
     SystemOpsService,
+    SystemWatchService,
     PrivacyOverviewService,
     CicdService,
     StaffAdminService,

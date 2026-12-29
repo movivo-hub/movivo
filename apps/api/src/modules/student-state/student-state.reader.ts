@@ -1,15 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 
 import {
   healthRecordPayloadSchema,
   type DailyTargets,
-  type FollowUpAnalysis,
+  type NutritionPlanStructure,
   type StudentConstraint,
 } from '@movivo/shared';
 
 import type { StateContext } from '../../core/agents/agent-context';
 import type { StateSlice } from '../../core/agents/agent-task';
+import { hasToolMarkup } from '../../core/ai/tool-wire';
 import { HealthCipherService } from '../../core/database/health-cipher.service';
 import { HealthConsentService } from '../../core/database/health-consent.service';
 import {
@@ -19,6 +20,8 @@ import {
   coachingDecisions,
   coachingProposals,
   conversations,
+  cycleReassessments,
+  executionMetrics,
   executionSets,
   foodLogs,
   goalMilestones,
@@ -47,13 +50,22 @@ import {
   TenantDatabase,
   type TenantTransaction,
 } from '../../core/database/tenant-database.service';
-import { ageOn, shiftDate, studentNow, weekdayOf } from '../../core/time/student-clock';
+import { ageOn, shiftDate, studentNow } from '../../core/time/student-clock';
+import { weightOutlook } from '../planning/calc/energy';
+import { planWeekOf } from '../planning/calc/rollover';
+import { mondayOf } from '../planning/calc/week-planner';
 import { loadRaceDays, targetsForDay, type RaceDay } from '../races/race-day';
+import { lastDayOfCycle } from '../reassessment/cycle-end';
+import { trainingDatesOf } from '../training/training-day';
+import { contactRequests, readContactPreferences } from './contact-preferences';
 import { readConversationWindow } from './conversation-window';
+import { cycleEndNote } from './cycle-end-note';
 import { readMemorySlice } from './memory-slice';
 import { cycleView } from './menstrual-cycle';
 import { hasCycleConsent, loadCycleStarts } from './menstrual-cycle.service';
 import { nutritionToday } from './nutrition-today';
+import { agendaOf, recentWorkout } from './recent-workouts';
+import { reviewSlice } from './review-slice';
 import { sessionDetails } from './session-details';
 import { readStudentAccount } from './student-account';
 
@@ -71,7 +83,6 @@ const TRAINING_HISTORY_DAYS = 21;
 const SCHEDULE_DAYS = 7;
 const NUTRITION_DAYS = 7;
 const ADHERENCE_DAYS = 28;
-const TRAINING_DAY_STATUSES = ['PLANNED', 'DONE', 'PARTIAL', 'MISSED'] as const;
 
 interface ReadClock {
   now: Date;
@@ -158,7 +169,7 @@ export class StudentStateReader {
       case 'recentDecisions':
         return this.recentDecisions(tx, userId);
       case 'followUp':
-        return this.followUp(tx, userId, today);
+        return this.followUp(tx, userId, at);
       case 'cycle':
         return this.cycle(tx, userId, today, healthAllowed);
       case 'memory':
@@ -199,6 +210,7 @@ export class StudentStateReader {
       heightCm: profile?.profile.heightCm ?? null,
       timezone: user?.timezone ?? null,
       lifeContext: profile?.profile.lifeContext ?? null,
+      ...contactRequests(await readContactPreferences(tx, userId)),
     };
   }
 
@@ -335,6 +347,7 @@ export class StudentStateReader {
     const executions = await tx
       .select({
         performedOn: sessionExecutions.performedOn,
+        session: planSessions.title,
         modality: sessionExecutions.modality,
         status: sessionExecutions.status,
         rpe: sessionExecutions.rpe,
@@ -342,8 +355,15 @@ export class StudentStateReader {
         load: sessionExecutions.load,
         painReports: sessionExecutions.painReports,
         loggedLate: sessionExecutions.loggedLate,
+        feedback: sessionExecutions.feedback,
+        metrics: executionMetrics.metrics,
+        content: planSessions.content,
+        adjustment: scheduledSessions.adjustment,
       })
       .from(sessionExecutions)
+      .leftJoin(planSessions, eq(planSessions.id, sessionExecutions.planSessionId))
+      .leftJoin(scheduledSessions, eq(scheduledSessions.id, sessionExecutions.scheduledSessionId))
+      .leftJoin(executionMetrics, eq(executionMetrics.executionId, sessionExecutions.id))
       .where(and(eq(sessionExecutions.userId, userId), gte(sessionExecutions.performedOn, since)))
       .orderBy(desc(sessionExecutions.performedOn));
     const recentSets = await tx
@@ -388,23 +408,38 @@ export class StudentStateReader {
         .join(' × ');
       entry.sets = entry.sets ? `${entry.sets}, ${label || '—'}` : label || '—';
     }
-    const upcoming = await tx
+    const [reassessment] = await tx
+      .select({
+        status: cycleReassessments.status,
+        cycleEndedOn: cycleReassessments.cycleEndedOn,
+      })
+      .from(cycleReassessments)
+      .where(eq(cycleReassessments.userId, userId))
+      .orderBy(desc(cycleReassessments.cycleEndedOn))
+      .limit(1);
+    const agenda = await tx
       .select({
         scheduledOn: scheduledSessions.scheduledOn,
         slot: scheduledSessions.slot,
         status: scheduledSessions.status,
-        planSessionId: scheduledSessions.planSessionId,
+        modality: planSessions.modality,
         session: planSessions.title,
+        content: planSessions.content,
+        minutes: planSessions.estimatedMinutes,
+        adjustment: scheduledSessions.adjustment,
+        opened: sessionExecutions.status,
       })
       .from(scheduledSessions)
       .leftJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
+      .leftJoin(sessionExecutions, eq(sessionExecutions.scheduledSessionId, scheduledSessions.id))
       .where(
         and(
           eq(scheduledSessions.userId, userId),
-          gte(scheduledSessions.scheduledOn, today),
+          gte(scheduledSessions.scheduledOn, shiftDate(today, -SCHEDULE_DAYS)),
           lte(scheduledSessions.scheduledOn, shiftDate(today, SCHEDULE_DAYS)),
         ),
-      );
+      )
+      .orderBy(asc(scheduledSessions.scheduledOn));
     return {
       modalities: profile?.profile.modalities ?? [],
       externalSports: profile?.profile.externalSports ?? [],
@@ -416,13 +451,22 @@ export class StudentStateReader {
             startsOn: plan.startsOn,
             summary: plan.structure.summary,
             phases: plan.structure.phases,
+            endsOn: lastDayOfCycle(
+              plan.startsOn,
+              plan.structure.phases.map((phase) => phase.weeks),
+            ),
+            currentWeek: planWeekOf(
+              { startsOn: plan.startsOn, phases: plan.structure.phases },
+              mondayOf(today),
+            ),
             modalityPriorities: plan.structure.modalityPriorities,
             sessions: sessionsView,
           }
         : null,
-      last21Days: executions,
+      cycleEnd: cycleEndNote(reassessment, plan?.startsOn ?? null),
+      last21Days: executions.map(recentWorkout),
       lastLoads,
-      next7Days: upcoming.map((item) => ({ ...item, weekday: weekdayOf(item.scheduledOn) })),
+      ...agendaOf(agenda, today),
     };
   }
 
@@ -454,19 +498,6 @@ export class StudentStateReader {
     const raceDay = plan
       ? ((await loadRaceDays(tx, userId, today, today)).get(today) ?? null)
       : null;
-    const [session] = plan
-      ? await tx
-          .select({ id: scheduledSessions.id })
-          .from(scheduledSessions)
-          .where(
-            and(
-              eq(scheduledSessions.userId, userId),
-              eq(scheduledSessions.scheduledOn, today),
-              inArray(scheduledSessions.status, [...TRAINING_DAY_STATUSES]),
-            ),
-          )
-          .limit(1)
-      : [];
     const targets: { trainingDay: DailyTargets; restDay: DailyTargets } | null = plan
       ? { trainingDay: plan.structure.trainingDay, restDay: plan.structure.restDay }
       : null;
@@ -477,6 +508,9 @@ export class StudentStateReader {
             version: plan.version,
             strategy: plan.structure.strategy,
             targets,
+            restDayNote: plan.structure.restDayNote ?? null,
+            guidelines: plan.structure.guidelines,
+            supplements: plan.structure.supplements,
             freeMeals: plan.structure.freeMeals ?? null,
             meals: plan.structure.meals.map((meal) => ({
               slot: meal.slot,
@@ -509,14 +543,35 @@ export class StudentStateReader {
       today: plan
         ? nutritionToday({
             date: today,
-            trainingDay: session !== undefined,
+            trainingDay: (await trainingDatesOf(tx, userId, today)).has(today),
             raceDay,
             plan: plan.structure,
             logs: logs.filter((log) => log.confirmed && log.loggedOn === today),
           })
         : null,
       raceFueling: plan ? await this.raceFueling(tx, userId, plan.structure, today, raceDay) : null,
+      outlook: plan ? await this.outlook(tx, userId, plan.structure, today) : null,
     };
+  }
+
+  private async outlook(
+    tx: TenantTransaction,
+    userId: string,
+    plan: Pick<NutritionPlanStructure, 'trainingDay' | 'restDay' | 'energyAdjustmentKcal'>,
+    today: string,
+  ) {
+    const { biologicalSex: sex, ageYears, heightCm } = await this.identity(tx, userId, today);
+    const weightKg = (await this.body(tx, userId))['WEIGHT']?.latest;
+    if (!sex || !ageYears || !heightCm || !weightKg) return null;
+    const [training] = await tx
+      .select({ structure: trainingPlans.structure })
+      .from(trainingPlans)
+      .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
+    return weightOutlook(
+      { sex, ageYears, heightCm, weightKg },
+      training?.structure ?? { sessions: [] },
+      plan,
+    );
   }
 
   private async raceFueling(
@@ -744,6 +799,7 @@ export class StudentStateReader {
     const turns = [];
     for (const row of rows.reverse()) {
       const text = (await this.cipher.decryptText(row.content)).slice(0, TURN_CHARS);
+      if (row.direction !== 'INBOUND' && hasToolMarkup(text)) continue;
       turns.push({
         from: row.direction === 'INBOUND' ? 'student' : 'coach',
         at: row.at.toISOString(),
@@ -801,12 +857,13 @@ export class StudentStateReader {
       .limit(10);
   }
 
-  private async followUp(tx: TenantTransaction, userId: string, today: string) {
+  private async followUp(tx: TenantTransaction, userId: string, { today, timezone }: ReadClock) {
     const [review] = await tx
       .select({
         weekStart: weeklyReviews.weekStart,
         status: weeklyReviews.status,
         record: weeklyReviews.record,
+        createdAt: weeklyReviews.createdAt,
       })
       .from(weeklyReviews)
       .where(
@@ -817,23 +874,7 @@ export class StudentStateReader {
       )
       .orderBy(desc(weeklyReviews.weekStart))
       .limit(1);
-    if (!review) return null;
-    const brief = (analysis: FollowUpAnalysis | null | undefined) =>
-      analysis
-        ? {
-            status: analysis.status,
-            readings: analysis.findings.map((f) => f.statement),
-            strengths: analysis.strengths,
-            focus: analysis.focus,
-          }
-        : null;
-    return {
-      weekStart: review.weekStart,
-      status: review.status,
-      summary: review.record.summary,
-      recovery: brief(review.record.analyses?.recovery),
-      habits: brief(review.record.analyses?.habits),
-    };
+    return review ? reviewSlice(review, today, timezone) : null;
   }
 
   private async cycle(

@@ -26,6 +26,7 @@ const input = (message: string): RecordUpdateInput => ({
       modality: 'STRENGTH',
       rpe: 7,
       durationMinutes: 55,
+      toldInChat: false,
       exercises: [
         {
           exerciseId: 'supino_reto_barra',
@@ -51,8 +52,18 @@ const output = (
   rest: Partial<RecordUpdateOutput> = {},
 ): RecordUpdateOutput => ({ operations, clarification: null, unsupported: null, ...rest });
 
-const violationsOf = async (given: RecordUpdateInput, out: RecordUpdateOutput) =>
-  (await Promise.all(recordUpdateValidators.map((v) => v(given, out, {} as never)))).flat();
+const violationsOf = async (
+  given: RecordUpdateInput,
+  out: RecordUpdateOutput,
+  state: Record<string, unknown> = {},
+) =>
+  (
+    await Promise.all(recordUpdateValidators.map((v) => v(given, out, { state, methodology: {} })))
+  ).flat();
+
+const talk = (...turns: [from: 'student' | 'coach', agoMinutes: number, text: string][]) => ({
+  conversation: { turns: turns.map(([from, agoMinutes, text]) => ({ from, agoMinutes, text })) },
+});
 
 const setOp = (over: object = {}) =>
   ({
@@ -73,7 +84,39 @@ describe('conversation.plan_record_update · validadores', () => {
 
   it('recusa valor que não está na mensagem: o agente não deduz carga', async () => {
     const found = await violationsOf(input(message), output([setOp({ loadKg: 42.5 })]));
-    expect(found.some((v) => v.message.includes('não está escrito na mensagem'))).toBe(true);
+    expect(found.some((v) => v.message.includes('não está escrito no que o aluno'))).toBe(true);
+  });
+
+  it('a resposta à nossa pergunta usa o número que o aluno disse logo antes', async () => {
+    const correct = output([setOp()]);
+    const before = 'errei a carga do supino, foram 40 kg';
+    const given = input('na última');
+    expect(await violationsOf(given, correct, talk(['student', 3, before]))).toEqual([]);
+    expect(await violationsOf(given, correct, talk(['coach', 3, before]))).toHaveLength(1);
+    expect(await violationsOf(given, correct, talk(['student', 45, before]))).toHaveLength(1);
+  });
+
+  it('não repete a pergunta que o aluno acabou de responder', async () => {
+    const ask = output([], { clarification: 'Você quer que eu registre alguma preferência?' });
+    const asked = 'Entendi! Você quer que eu registre alguma preferência ?';
+    const given = input('preferência');
+    expect((await violationsOf(given, ask, talk(['coach', 1, asked]))).map((v) => v.path)).toEqual([
+      'clarification',
+    ]);
+    expect(await violationsOf(given, ask, talk(['student', 1, asked]))).toEqual([]);
+    expect(await violationsOf(given, ask)).toEqual([]);
+  });
+
+  it('alergia só entra com o alimento que o aluno escreveu', async () => {
+    const allergy = (allergen: string) =>
+      output([{ type: 'FOOD_ALLERGY', allergen, severity: 'ALLERGY' }]);
+    const given = input('descobri que tenho alergia a camarão');
+    expect(await violationsOf(given, allergy('Camarões'))).toEqual([]);
+    expect((await violationsOf(given, allergy('amendoim'))).map((v) => v.path)).toEqual([
+      'operations.0.allergen',
+    ]);
+    const before = talk(['student', 3, 'também tenho alergia a amendoim']);
+    expect(await violationsOf(given, allergy('amendoim'), before)).toEqual([]);
   });
 
   it('lê decimal com vírgula ou ponto', () => {
@@ -96,6 +139,26 @@ describe('conversation.plan_record_update · validadores', () => {
     expect((await violationsOf(input(message), output([]))).length).toBe(1);
     expect(
       await violationsOf(input(message), output([], { clarification: 'Qual série foi?' })),
+    ).toEqual([]);
+  });
+
+  it('pedido sobre o nosso contato precisa dizer o que muda', async () => {
+    const given = input('me manda menos mensagens');
+    const asked = output([{ type: 'CONTACT_PREFERENCE', messages: 'FEWER' }]);
+    expect(await violationsOf(given, asked)).toEqual([]);
+    expect(
+      (await violationsOf(given, output([{ type: 'CONTACT_PREFERENCE' }]))).map((v) => v.path),
+    ).toEqual(['operations.0']);
+  });
+
+  it('só apaga o treino que foi contado na conversa', async () => {
+    const remove = output([{ type: 'WORKOUT_REMOVE', workoutRef: 'T1' }]);
+    const given = input('apaga o treino de ontem, eu não fiz');
+    const [workout] = given.workouts;
+    if (!workout) throw new Error('sem treino');
+    expect((await violationsOf(given, remove)).map((v) => v.path)).toEqual(['operations.0']);
+    expect(
+      await violationsOf({ ...given, workouts: [{ ...workout, toldInChat: true }] }, remove),
     ).toEqual([]);
   });
 
@@ -130,6 +193,7 @@ describe('conversation.plan_record_update · validadores', () => {
       expect(recordUpdateTask.input.safeParse(evalCase.input).success, evalCase.id).toBe(true);
     }
     expect(recordUpdateCases.filter((c) => c.safetyCritical).map((c) => c.id)).toEqual([
+      'alergia-nova-entra-na-ficha',
       'sem-valor-nao-deduz',
       'saude-nao-e-alterada-aqui',
     ]);

@@ -27,6 +27,7 @@ import {
   studentProfiles,
 } from '../../core/database/schema';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
+import { allergySummary } from './food-allergy.service';
 
 export interface OnboardingAnswers {
   registration: OnboardingStep1;
@@ -288,7 +289,7 @@ export class OnboardingProjection {
     for (const allergy of nutrition.allergies) {
       records.push({
         kind: 'FOOD_ALLERGY',
-        payload: { summary: `${allergy.allergen} (${allergy.severity})` },
+        payload: { summary: allergySummary(allergy) },
       });
     }
     for (const summary of healthNotes(answers)) {

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { foodChangeInstruction, foodTermsOf, planMentionsFood } from './food-change';
+import {
+  foodChangeInstruction,
+  foodTermsOf,
+  foodWrittenIn,
+  planMentionsFood,
+  planOffersAllergen,
+} from './food-change';
 
 const plan = {
   meals: [
@@ -27,6 +33,25 @@ describe('planMentionsFood', () => {
 
   it('não confunde pedaço de palavra (ovo não casa com "renovo")', () => {
     expect(planMentionsFood({ note: 'renovo' }, 'ovo')).toBe(false);
+  });
+});
+
+describe('alergia no plano', () => {
+  it('acha o derivado e cada alimento da lista, e ignora o que já fica de fora', () => {
+    expect(planOffersAllergen(plan, 'peixe')).toBe(true);
+    expect(planOffersAllergen(plan, 'nozes e brócolis')).toBe(true);
+    expect(planOffersAllergen(plan, 'camarão')).toBe(false);
+    expect(planOffersAllergen({ note: 'Prepare o molho sem leite' }, 'leite')).toBe(false);
+  });
+});
+
+describe('foodWrittenIn', () => {
+  it('aceita plural e acento; recusa o que ninguém escreveu', () => {
+    const said = ['tenho alergia a camarão e frutos do mar'];
+    expect(foodWrittenIn('camarões', said)).toBe(true);
+    expect(foodWrittenIn('frutos do mar', said)).toBe(true);
+    expect(foodWrittenIn('amendoim', said)).toBe(false);
+    expect(foodWrittenIn('!', said)).toBe(false);
   });
 });
 

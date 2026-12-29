@@ -10,6 +10,9 @@ type JsonSchema = {
 
 const SENTENCE_END = /[.!?…](?=\s|$)/g;
 const MIN_KEPT_RATIO = 0.4;
+const LABEL_MAX_CHARS = 120;
+const DANGLING_END =
+  /(?:\s?\([^()]*|[\s,;:–—-](?:e|ou|de|d[ao]s?|com|sem|em|n[ao]s?|para|por|[ao]s?|uma?)?)+$/iu;
 
 export function cutAtSentence(text: string, max: number): string {
   const trimmed = text.trim();
@@ -20,10 +23,9 @@ export function cutAtSentence(text: string, max: number): string {
   if (lastSentence >= max * MIN_KEPT_RATIO) return window.slice(0, lastSentence).trim();
   const room = window.slice(0, Math.max(1, max - 1));
   const lastSpace = room.lastIndexOf(' ');
-  const base = (lastSpace > max * MIN_KEPT_RATIO ? room.slice(0, lastSpace) : room)
-    .replace(/[\s,;:–—-]+$/u, '')
-    .trimEnd();
-  return `${base}…`;
+  const words = lastSpace > max * MIN_KEPT_RATIO ? room.slice(0, lastSpace) : room;
+  const base = words.replace(DANGLING_END, '') || words;
+  return max <= LABEL_MAX_CHARS ? base : `${base}…`;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

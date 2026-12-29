@@ -1,4 +1,4 @@
-import type { ObservationView } from '../student-state/observations';
+import { isStressed, type ObservationView } from '../student-state/observations';
 import type { LoadMetricsView } from './analyst-tasks';
 
 export interface CheckInDay {
@@ -53,7 +53,7 @@ export function wellbeingSignal(input: DailySignalInput): string | null {
   if (count(lastThree, (d) => d.sleep !== null && d.sleep <= 2) >= 2) {
     return 'sono ruim em 2 dos últimos 3 dias';
   }
-  if (count(recent, (d) => d.stress !== null && d.stress >= 4) >= 3) {
+  if (count(recent, isStressed) >= 3) {
     return 'estresse alto em 3 dos últimos 5 dias';
   }
   if (count(lastThree, (d) => d.mood !== null && d.mood <= 2) >= 2) {

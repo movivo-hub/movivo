@@ -1,15 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 
-import type {
-  AvailabilityWindow,
-  CoachedModality,
-  CoachingAction,
-  DailyTargets,
-  ModalityExperience,
-  NutritionPlanStructure,
-  StudentPreference,
-  TrainingPlanStructure,
+import {
+  EVENT_TEXT_MAX_CHARS,
+  GOAL_MODALITY,
+  type AvailabilityWindow,
+  type CoachedModality,
+  type CoachingAction,
+  type DeclaredGoalKind,
+  type ModalityExperience,
+  type NutritionPlanStructure,
+  type StudentPreference,
+  type TrainingPlanStructure,
 } from '@movivo/shared';
 
 import {
@@ -27,8 +29,12 @@ import type { CommandResult } from '../coaching/decision/decision-executor.servi
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
 import { sessionLoad } from '../planning/calc/load';
 import { nextDeliveredVersion, nextPlanVersion } from '../planning/plan-versions';
-import { rescaleOption } from '../planning/calc/menu';
+import { menuDayKcal, rescaleOption } from '../planning/calc/menu';
+import { changePrimaryGoal } from '../student-state/declared-goal';
+import { withVenues, type VenueChange } from '../student-state/training-venue';
+import { replacedBy } from '../student-state/replaced-constraint';
 import { ScheduleService } from '../training/schedule.service';
+import { shortenedTo } from '../training/session-adjustment';
 
 type Action<T extends CoachingAction['type']> = Extract<CoachingAction, { type: T }>;
 
@@ -57,14 +63,7 @@ export class DomainCommands {
           isNull(studentConstraints.supersededAt),
         ),
       );
-    const replace = active.filter((c) => {
-      if (constraint.kind === 'AVAILABILITY') return true;
-      return (
-        constraint.kind === 'AVAILABILITY_OVERRIDE' &&
-        c.constraint.kind === 'AVAILABILITY_OVERRIDE' &&
-        c.constraint.weekStart === constraint.weekStart
-      );
-    });
+    const replace = active.filter(({ constraint: before }) => replacedBy(before, constraint));
     if (replace.length > 0) {
       await tx
         .update(studentConstraints)
@@ -113,6 +112,8 @@ export class DomainCommands {
     change: {
       addModality: ModalityExperience | null;
       removeModalities?: readonly CoachedModality[];
+      goal?: DeclaredGoalKind | null;
+      venues?: readonly VenueChange[];
       instruction: string;
     },
     today: string,
@@ -132,35 +133,73 @@ export class DomainCommands {
           .where(eq(studentProfiles.userId, userId));
       }
     }
-    if (change.addModality) {
-      const [row] = await tx
-        .select({ profile: studentProfiles.profile, version: studentProfiles.version })
-        .from(studentProfiles)
-        .where(eq(studentProfiles.userId, userId));
-      const current = row?.profile.modalities ?? [];
-      if (row && !current.some((m) => m.modality === change.addModality?.modality)) {
-        await tx
-          .update(studentProfiles)
-          .set({
-            profile: { ...row.profile, modalities: [...current, change.addModality] },
-            version: row.version + 1,
-          })
-          .where(eq(studentProfiles.userId, userId));
-      }
-    }
+    if (change.addModality) await this.addModality(tx, userId, change.addModality);
+    if (change.venues?.length) await this.changeVenues(tx, userId, change.venues);
+    const goalChanged = change.goal ? await this.changeGoal(tx, userId, change.goal, today) : false;
     await this.events.record(tx, {
       userId,
       type: 'RoutineChangeRequested',
       payload: {
-        instruction: change.instruction.slice(0, 200),
+        instruction: change.instruction.slice(0, EVENT_TEXT_MAX_CHARS),
         modalityAdded: change.addModality?.modality ?? null,
         modalitiesRemoved: removed.join(',') || null,
+        goalChangedTo: goalChanged ? (change.goal ?? null) : null,
       },
     });
     return {
       command: 'training.change_routine',
       result: { ...recorded.result, modalityAdded: change.addModality?.modality ?? null },
     };
+  }
+
+  async changeGoal(
+    tx: TenantTransaction,
+    userId: string,
+    goal: DeclaredGoalKind,
+    today: string,
+  ): Promise<boolean> {
+    const changed = await changePrimaryGoal(tx, userId, goal, today);
+    const modality = GOAL_MODALITY[goal];
+    if (changed && modality) {
+      await this.addModality(tx, userId, { modality, level: 'BEGINNER', wantsToStart: true });
+    }
+    return changed;
+  }
+
+  private async changeVenues(
+    tx: TenantTransaction,
+    userId: string,
+    changes: readonly VenueChange[],
+  ): Promise<void> {
+    const [row] = await tx
+      .select({ profile: studentProfiles.profile, version: studentProfiles.version })
+      .from(studentProfiles)
+      .where(eq(studentProfiles.userId, userId));
+    if (!row) return;
+    await tx
+      .update(studentProfiles)
+      .set({ profile: withVenues(row.profile, changes), version: row.version + 1 })
+      .where(eq(studentProfiles.userId, userId));
+  }
+
+  private async addModality(
+    tx: TenantTransaction,
+    userId: string,
+    added: ModalityExperience,
+  ): Promise<void> {
+    const [row] = await tx
+      .select({ profile: studentProfiles.profile, version: studentProfiles.version })
+      .from(studentProfiles)
+      .where(eq(studentProfiles.userId, userId));
+    const current = row?.profile.modalities ?? [];
+    if (!row || current.some((m) => m.modality === added.modality)) return;
+    await tx
+      .update(studentProfiles)
+      .set({
+        profile: { ...row.profile, modalities: [...current, added] },
+        version: row.version + 1,
+      })
+      .where(eq(studentProfiles.userId, userId));
   }
 
   async setModalities(
@@ -214,20 +253,26 @@ export class DomainCommands {
     factor: number,
     decisionId: string,
   ): Promise<CommandResult> {
+    const planned = and(
+      eq(scheduledSessions.id, action.scheduledSessionId),
+      eq(scheduledSessions.userId, userId),
+      eq(scheduledSessions.status, 'PLANNED'),
+    );
+    const [current] = await tx
+      .select({ adjustment: scheduledSessions.adjustment })
+      .from(scheduledSessions)
+      .where(planned);
     const [row] = await tx
       .update(scheduledSessions)
       .set({
-        adjustment: { shorten: { targetMinutes: action.targetMinutes, factor } },
+        adjustment: shortenedTo(current?.adjustment, {
+          targetMinutes: action.targetMinutes,
+          factor,
+        }),
         changeSource: 'COACHING',
         decisionId,
       })
-      .where(
-        and(
-          eq(scheduledSessions.id, action.scheduledSessionId),
-          eq(scheduledSessions.userId, userId),
-          eq(scheduledSessions.status, 'PLANNED'),
-        ),
-      )
+      .where(planned)
       .returning({ id: scheduledSessions.id });
     return {
       command: 'training.shorten_session',
@@ -430,19 +475,20 @@ export class DomainCommands {
       trainingDay: shift(current.structure.trainingDay),
       restDay: shift(current.structure.restDay),
     };
-    const mean = (days: { trainingDay: DailyTargets; restDay: DailyTargets }) =>
-      (days.trainingDay.energyKcal.min +
-        days.trainingDay.energyKcal.max +
-        days.restDay.energyKcal.min +
-        days.restDay.energyKcal.max) /
-      4;
-    const factor = mean(shifted) / mean(current.structure);
+    const factor =
+      menuDayKcal({ ...current.structure, ...shifted }) / menuDayKcal(current.structure);
     const meals = current.structure.meals.map((meal) =>
       meal.options
         ? { ...meal, options: meal.options.map((option) => rescaleOption(option, factor)) }
         : meal,
     );
-    const structure: NutritionPlanStructure = { ...current.structure, ...shifted, meals };
+    const learned = current.structure.energyAdjustmentKcal;
+    const structure: NutritionPlanStructure = {
+      ...current.structure,
+      ...shifted,
+      ...(learned === undefined ? {} : { energyAdjustmentKcal: learned + action.deltaKcal }),
+      meals,
+    };
     if (Math.min(structure.trainingDay.energyKcal.min, structure.restDay.energyKcal.min) < 1_200) {
       return {
         command: 'nutrition.adjust_energy',

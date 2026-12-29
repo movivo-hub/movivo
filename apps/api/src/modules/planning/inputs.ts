@@ -43,7 +43,14 @@ import {
   painTriggered,
   restrictedTagsOf,
 } from './calc/pain-caution';
-import { dayBounds, estimateExpenditure, type BodyInputs } from './calc/energy';
+import {
+  dayBounds,
+  estimateExpenditure,
+  learnedEnergyWithin,
+  type BodyInputs,
+  type ProteinFocus,
+} from './calc/energy';
+import type { TrainingWeek } from './calc/session-energy';
 import type { PlanCheckContext } from './calc/plan-check';
 import {
   hybridRules,
@@ -58,6 +65,7 @@ import {
   type RulesLevel,
 } from './calc/params';
 import type { PaceReferenceContext } from './calc/pace-reference';
+import { currentWeeklyKm as weeklyKmFrom } from './calc/running-volume';
 import { isStarter, runningWeekRoles } from './calc/running-week';
 import type { ScheduleContext } from './plan-publisher.service';
 import { preferenceOf, usualMealsOf, type StateView } from './state-view';
@@ -671,17 +679,34 @@ export function mesocycleOf(input: {
   return input.goal === 'STRENGTH' ? 'STRENGTH' : 'HYPERTROPHY';
 }
 
-export function mesocyclePhaseOf(
-  input: Pick<StrengthInput, 'phase' | 'weeksInBlock'>,
+const REQUESTED_BLOCKS = { min: 2, max: 6, minWeeks: 2, maxWeeksTogether: 12 };
+
+function areRequestedBlocks(phases: readonly PlanPhase[]): boolean {
+  const weeks = phases.map((phase) => phase.weeks);
+  return (
+    phases.length >= REQUESTED_BLOCKS.min &&
+    phases.length <= REQUESTED_BLOCKS.max &&
+    Math.min(...weeks) >= REQUESTED_BLOCKS.minWeeks &&
+    weeks.reduce((total, week) => total + week, 0) <= REQUESTED_BLOCKS.maxWeeksTogether
+  );
+}
+
+export function strengthPhasesOf(
+  input: Pick<StrengthInput, 'phase' | 'weeksInBlock' | 'professionalInstruction'>,
   drafted: readonly PlanPhase[],
-): PlanPhase {
-  return {
-    mesocycle: input.phase,
-    name: MESOCYCLE_LABELS[input.phase],
-    focus: drafted[0]?.focus ?? MESOCYCLE_LABELS[input.phase],
-    weeks: input.weeksInBlock,
-    endsWithDeload: input.phase !== 'DELOAD' && drafted.some((phase) => phase.endsWithDeload),
-  };
+): PlanPhase[] {
+  if (input.professionalInstruction && areRequestedBlocks(drafted)) {
+    return drafted.map((phase) => ({ ...phase, mesocycle: input.phase }));
+  }
+  return [
+    {
+      mesocycle: input.phase,
+      name: MESOCYCLE_LABELS[input.phase],
+      focus: drafted[0]?.focus ?? MESOCYCLE_LABELS[input.phase],
+      weeks: input.weeksInBlock,
+      endsWithDeload: input.phase !== 'DELOAD' && drafted.some((phase) => phase.endsWithDeload),
+    },
+  ];
 }
 
 function emphasisGroupsOf(view: StateView): string[] {
@@ -743,6 +768,17 @@ export function plausibleTarget(
   return targetSeconds < projected * (1 - MAX_TARGET_GAIN) ? null : targetSeconds;
 }
 
+function weeklyKmOf(view: StateView, today: string, declaredKm: number | undefined): number {
+  const runs = view.training.executions
+    .filter(({ modality }) => modality === 'RUNNING')
+    .map(({ performedOn, numbers, plannedKm }) => ({
+      date: performedOn,
+      km: numbers?.distanceKm ?? plannedKm ?? 0,
+    }))
+    .filter(({ km }) => km > 0);
+  return weeklyKmFrom(runs, declaredKm ?? null, today) ?? 0;
+}
+
 export function runningInputOf(
   view: StateView,
   options: {
@@ -774,7 +810,7 @@ export function runningInputOf(
       ? ('PERFORMANCE' as const)
       : ('FITNESS' as const);
   const level = levelOf(view, 'RUNNING');
-  const currentWeeklyKm = experience?.weeklyKm ?? 0;
+  const currentWeeklyKm = weeklyKmOf(view, options.today, experience?.weeklyKm);
   const starter = isStarter(currentWeeklyKm, level);
   const phase = race
     ? racePhase(race.weeksToRace)
@@ -878,10 +914,12 @@ export function hyroxInputOf(
     weeksInBlock: weeksToRace === null ? 4 : Math.max(2, Math.min(4, weeksToRace)),
     simulationDue: phase === 'PEAK' && (weeksToRace ?? 0) > 1,
     stationsWithEquipment: STATIONS_BY_VENUE[venue],
-    currentWeeklyKm:
+    currentWeeklyKm: weeklyKmOf(
+      view,
+      options.today,
       view.training.modalities.find((m) => m.modality === 'RUNNING')?.weeklyKm ??
-      experience?.weeklyKm ??
-      0,
+        experience?.weeklyKm,
+    ),
     modalityPriority: options.priority,
   };
 }
@@ -979,13 +1017,29 @@ export function withCatalogNames(
   );
 }
 
+const MUSCLE_GOALS: ReadonlySet<DeclaredGoalKind> = new Set([
+  'HYPERTROPHY',
+  'STRENGTH',
+  'BODY_DEFINITION',
+  'BODYBUILDING_COMPETITION',
+]);
+
+function proteinFocusOf(view: StateView, enduranceFocus: boolean): ProteinFocus {
+  const declared = view.goal?.declared;
+  const wantsMuscle =
+    declared && [declared.primary, ...declared.secondary].some((goal) => MUSCLE_GOALS.has(goal));
+  if (wantsMuscle) return 'HYPERTROPHY';
+  return enduranceFocus ? 'ENDURANCE' : 'HEALTH';
+}
+
 export function nutritionInputOf(
   view: StateView,
   params: Parameters<typeof nutritionRules>[0],
   options: {
     strategy: NutritionInput['strategy'];
-    sessions: readonly PlanSession[];
+    week: TrainingWeek;
     enduranceFocus: boolean;
+    learnedKcal: number;
   },
 ): NutritionInput | null {
   const rules = nutritionRules(params);
@@ -999,9 +1053,11 @@ export function nutritionInputOf(
     weightKg,
     bodyFatPercent: view.body['BODY_FAT_PERCENT']?.latest ?? null,
   };
-  const expenditure = estimateExpenditure(body, options.sessions, rules);
+  const expenditure = estimateExpenditure(body, options.week, rules);
+  const learnedKcal = learnedEnergyWithin(options.learnedKcal, expenditure.restDayKcal);
+  const focus = proteinFocusOf(view, options.enduranceFocus);
   const bound = (kcal: number) => {
-    const b = dayBounds(options.strategy, kcal, body, rules, options.enduranceFocus);
+    const b = dayBounds(options.strategy, kcal, body, rules, focus);
     return {
       energyKcal: b.energyKcal,
       proteinG: {
@@ -1018,8 +1074,8 @@ export function nutritionInputOf(
   const mealsPerDay = preferenceOf(view, 'FOOD', 'meals_per_day');
   const life = identity.lifeContext;
   const bounds = {
-    trainingDay: bound(expenditure.trainingDayKcal),
-    restDay: bound(expenditure.restDayKcal),
+    trainingDay: bound(expenditure.trainingDayKcal + learnedKcal),
+    restDay: bound(expenditure.restDayKcal + learnedKcal),
   };
   const dailyBudgetBrl =
     life?.foodBudgetMonthlyBrl != null
@@ -1041,5 +1097,6 @@ export function nutritionInputOf(
     foods: [],
     dailyBudgetBrl,
     cheapestMenu: budgetBelowRealistic(dailyBudgetBrl, bounds),
+    energyAdjustmentKcal: learnedKcal,
   };
 }

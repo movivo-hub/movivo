@@ -1,4 +1,5 @@
-import { fold } from './tasks/common';
+import { allergenInName } from './calc/allergens';
+import { fold, stringsOf } from './tasks/common';
 
 export const FOOD_CHANGE_DOMAIN = 'FOOD';
 export const FOOD_CHANGE_WINDOW_MS = 30 * 60_000;
@@ -65,6 +66,21 @@ export function planMentionsFood(structure: unknown, food: string): boolean {
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(^|[^a-z0-9])${escaped}`).test(text);
   });
+}
+
+export function planOffersAllergen(structure: unknown, allergen: string): boolean {
+  const offers = allergenInName([allergen]);
+  return stringsOf(structure).some(({ text }) => offers(text));
+}
+
+const STEM_LENGTH = 5;
+const stemsOf = (text: string) =>
+  (fold(text).match(/[a-z0-9]{3,}/g) ?? []).map((word) => word.slice(0, STEM_LENGTH));
+
+export function foodWrittenIn(food: string, texts: readonly string[]): boolean {
+  const written = new Set(texts.flatMap(stemsOf));
+  const words = stemsOf(food);
+  return words.length > 0 && words.every((word) => written.has(word));
 }
 
 export function foodChangeInstruction(changes: readonly string[]): string {

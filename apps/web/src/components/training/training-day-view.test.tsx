@@ -142,9 +142,37 @@ const answerDay = async () => {
   await pick('Como foi a qualidade da sua noite de sono?', 'Boa');
   await userEvent.type(screen.getByLabelText('Quantas horas você dormiu hoje?'), '730');
   await pick('Como está sua disposição hoje?', 'Disposto(a)');
-  await pick('Como está seu nível de stress hoje?', 'Tranquilo(a)');
+  await pick('Como está sua tranquilidade hoje?', 'Tranquilo(a)');
   await pick('Como está seu humor hoje?', 'Bom humor');
 };
+
+describe('TrainingDayView · semana do plano', () => {
+  const planWeek = { week: 3, weeks: 6, name: 'Hipertrofia', focus: null, light: false };
+
+  it('diz em que semana do plano o aluno está, sem repetir o foco de plano com uma fase só', async () => {
+    api.getTrainingDay.mockResolvedValue({ ...dayWith(STRENGTH), planWeek });
+    render(<TrainingDayView />);
+    expect(await screen.findByText('Semana 3 de 6 · Hipertrofia')).toBeInTheDocument();
+    expect(screen.queryByText(/Semana mais leve/)).not.toBeInTheDocument();
+  });
+
+  it('explica a semana mais leve e o que muda na fase atual', async () => {
+    api.getTrainingDay.mockResolvedValue({
+      ...dayWith(STRENGTH),
+      planWeek: { ...planWeek, week: 6, focus: 'Menos repetições e mais carga.', light: true },
+    });
+    render(<TrainingDayView />);
+    expect(await screen.findByText(/Semana mais leve de propósito/)).toBeInTheDocument();
+    expect(screen.getByText('Menos repetições e mais carga.')).toBeInTheDocument();
+  });
+
+  it('sem plano na semana não mostra contagem', async () => {
+    api.getTrainingDay.mockResolvedValue({ ...dayWith(STRENGTH), planWeek: null });
+    render(<TrainingDayView />);
+    expect(await screen.findByText('Força A')).toBeInTheDocument();
+    expect(screen.queryByText(/Semana \d+ de/)).not.toBeInTheDocument();
+  });
+});
 
 describe('TrainingDayView · etapa 2 (perguntas do dia)', () => {
   it('vem antes do treino e só libera com as cinco escalas respondidas', async () => {
@@ -345,7 +373,9 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
     render(<TrainingDayView />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Finalizar treino' }));
-    await userEvent.type(await screen.findByLabelText('Tempo total'), '00:28:10');
+    await userEvent.type(await screen.findByLabelText('Tempo total'), '2810');
+    expect(screen.getByLabelText('Tempo total')).toHaveValue('28:10');
+    expect(screen.getByText('Lido como 28min10s.')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Distância (km)'), '5');
     expect(screen.getByText(/Pela distância e o tempo: 5:38 \/km/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('FC média (bpm)'), '150');
@@ -370,13 +400,38 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
     });
   });
 
+  it('corrida: só os minutos e o ritmo, no teclado sem dois pontos, bastam', async () => {
+    api.getTrainingDay.mockResolvedValue(dayWith(RUNNING, running()));
+    api.saveMetrics.mockResolvedValue(running({ metricsConfirmed: true }));
+    api.finishExecution.mockResolvedValue(execution({ status: 'COMPLETED' }));
+    render(<TrainingDayView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Finalizar treino' }));
+    await userEvent.type(await screen.findByLabelText('Tempo total'), '45');
+    await userEvent.type(screen.getByLabelText('Ritmo médio (min/km)'), '530');
+    expect(screen.getByLabelText('Ritmo médio (min/km)')).toHaveValue('5:30');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar e finalizar' }));
+
+    await waitFor(() => expect(api.finishExecution).toHaveBeenCalled());
+    expect(api.saveMetrics).toHaveBeenCalledWith(EXECUTION_ID, {
+      confirmed: true,
+      metrics: { movingSeconds: 2_700, avgPaceSecondsPerKm: 330 },
+    });
+    expect(api.finishExecution.mock.calls[0]?.[1]).toMatchObject({ durationMinutes: 45 });
+  });
+
   it('corrida: os números lidos do relógio chegam preenchidos para conferir', async () => {
     api.getTrainingDay.mockResolvedValue(
       dayWith(
         RUNNING,
         running({
           source: 'FIT_FILE',
-          metrics: { distanceMeters: 5_000, movingSeconds: 1_690, avgHeartRate: 152 },
+          metrics: {
+            distanceMeters: 5_000,
+            movingSeconds: 1_690,
+            avgPaceSecondsPerKm: 338,
+            avgHeartRate: 152,
+          },
         }),
       ),
     );
@@ -386,6 +441,22 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
     expect(await screen.findByLabelText('Tempo total')).toHaveValue('00:28:10');
     expect(screen.getByLabelText('Distância (km)')).toHaveValue('5');
     expect(screen.getByLabelText('FC média (bpm)')).toHaveValue('152');
+    expect(screen.getByLabelText('Ritmo médio (min/km)')).toHaveValue('5:38');
+  });
+
+  it.each([
+    ['Tempo total', '4575', /Confira o tempo total/],
+    ['Tempo total', '210000', /Confira o tempo total/],
+    ['Ritmo médio (min/km)', '45', /Confira o ritmo médio/],
+    ['Distância (km)', '900', /distância em km/],
+  ])('"%s" impossível avisa o que conferir', async (field, text, warning) => {
+    api.getTrainingDay.mockResolvedValue(dayWith(RUNNING, running()));
+    render(<TrainingDayView />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Finalizar treino' }));
+    await userEvent.type(await screen.findByLabelText(field), text);
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar e finalizar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(warning);
+    expect(api.finishExecution).not.toHaveBeenCalled();
   });
 
   it('número inválido aparece como aviso e nada é enviado', async () => {

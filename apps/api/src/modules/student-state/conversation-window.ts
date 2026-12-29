@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, gte, lt } from 'drizzle-orm';
 
 import { conversationSummaries, conversations } from '../../core/database/schema';
+import { hasToolMarkup } from '../../core/ai/tool-wire';
 import type { TenantTransaction } from '../../core/database/tenant-database.service';
 import { localDateTime } from '../../core/time/student-clock';
 
@@ -60,6 +61,9 @@ const turnColumns = {
   sourceType: conversations.sourceType,
 };
 
+const readable = (turns: readonly WindowTurn[]) =>
+  turns.filter((turn) => turn.from === 'student' || !hasToolMarkup(turn.text));
+
 export function windowStart(now: Date): Date {
   return new Date(now.getTime() - WINDOW_HOURS * HOUR_MS);
 }
@@ -110,7 +114,7 @@ export async function readConversationWindow(
     }),
   );
   const stored = await readSummary(tx, userId);
-  return { turns, summary: stored ? await decrypt.health(stored.content) : null };
+  return { turns: readable(turns), summary: stored ? await decrypt.health(stored.content) : null };
 }
 
 export async function turnsOutsideWindow(
@@ -137,5 +141,5 @@ export async function turnsOutsideWindow(
     .limit(SUMMARY_BATCH);
   const ordered = coveredUntil ? rows : [...rows].reverse();
   const turns = await Promise.all(ordered.map((row) => turnOf(row, clock.timezone, decrypt)));
-  return { turns, until: ordered.at(-1)?.at ?? null };
+  return { turns: readable(turns), until: ordered.at(-1)?.at ?? null };
 }

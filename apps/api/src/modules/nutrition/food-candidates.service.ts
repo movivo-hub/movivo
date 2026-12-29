@@ -6,7 +6,7 @@ import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { allergenTerms } from '../planning/calc/allergens';
 import {
-  cleanFoodName,
+  candidateOf,
   selectFoodCandidates,
   type FoodCandidate,
   type FoodRow,
@@ -98,15 +98,6 @@ export class FoodCandidatesService {
 
   async byIds(ids: readonly string[]): Promise<FoodCandidate[]> {
     if (ids.length === 0) return [];
-    return (await this.rows([...new Set(ids)])).map((row) => ({
-      id: row.id,
-      name: cleanFoodName(row.name),
-      category: row.category,
-      energyKcal: Math.round(row.per100g.energyKcal),
-      proteinG: Math.round(row.per100g.proteinG * 10) / 10,
-      carbsG: Math.round(row.per100g.carbsG * 10) / 10,
-      fatG: Math.round(row.per100g.fatG * 10) / 10,
-      fiberG: Math.round((row.per100g.fiberG ?? 0) * 10) / 10,
-    }));
+    return (await this.rows([...new Set(ids)])).map(candidateOf);
   }
 }

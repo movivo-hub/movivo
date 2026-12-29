@@ -14,13 +14,21 @@ import {
   studentDayDigests,
 } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
-import { mergeObservationScales, type DayScales } from '../student-state/observations';
+import {
+  mergeObservationScales,
+  sleepHoursOf,
+  type DayScales,
+} from '../student-state/observations';
 import { ObservationService } from '../student-state/observation.service';
+import { applyAdjustment } from '../training/session-adjustment';
 import {
   compareSessions,
   endurancePerformance,
+  isMeasured,
   sessionKeyOf,
   strengthPerformance,
+  performanceView,
+  type PerformanceView,
   type SessionPerformance,
   type SnapshotComparison,
   type SnapshotReadiness,
@@ -33,9 +41,9 @@ export interface SessionSnapshotView {
   sessionKey: string;
   performedOn: string;
   readiness: SnapshotReadiness;
-  performance: SessionPerformance;
+  performance: PerformanceView;
   comparison: SnapshotComparison;
-  history: Array<{ date: string; performance: SessionPerformance; readiness: SnapshotReadiness }>;
+  history: Array<{ date: string; performance: PerformanceView; readiness: SnapshotReadiness }>;
 }
 
 @Injectable()
@@ -62,7 +70,11 @@ export class SessionSnapshotService {
     return this.db.runAsUser(userId, 'USER', async (tx) => {
       const [scheduled] = execution.scheduledSessionId
         ? await tx
-            .select({ title: planSessions.title, content: planSessions.content })
+            .select({
+              title: planSessions.title,
+              content: planSessions.content,
+              adjustment: scheduledSessions.adjustment,
+            })
             .from(scheduledSessions)
             .innerJoin(planSessions, eq(planSessions.id, scheduledSessions.planSessionId))
             .where(eq(scheduledSessions.id, execution.scheduledSessionId))
@@ -100,7 +112,7 @@ export class SessionSnapshotService {
         ...mergeObservationScales(base, reports),
         sleepHours:
           reports.find((r) => r.kind === 'SLEEP' && r.valueNum !== null)?.valueNum ??
-          (check?.sleepMinutes ? Math.round((check.sleepMinutes / 60) * 10) / 10 : null),
+          sleepHoursOf(check?.sleepMinutes),
         reportedBefore: reports.some((r) => r.phase === 'BEFORE'),
         agentAdjusted: adjusted ? adjusted.detail.slice(0, 160) : null,
       };
@@ -117,9 +129,10 @@ export class SessionSnapshotService {
           })
           .from(executionSets)
           .where(eq(executionSets.executionId, executionId));
+        const content = scheduled && applyAdjustment(scheduled.content, scheduled.adjustment);
         const planned =
-          scheduled?.content.modality === 'STRENGTH'
-            ? scheduled.content.exercises.reduce((total, e) => total + e.sets, 0)
+          content?.modality === 'STRENGTH'
+            ? content.exercises.reduce((total, e) => total + e.sets, 0)
             : null;
         performance = strengthPerformance({
           sets,
@@ -138,6 +151,8 @@ export class SessionSnapshotService {
           durationMinutes: execution.durationMinutes,
         });
       }
+
+      if (!isMeasured(performance)) return false;
 
       const [previous] = await tx
         .select()
@@ -206,11 +221,11 @@ export class SessionSnapshotService {
         sessionKey: row.sessionKey,
         performedOn: row.performedOn,
         readiness: row.readiness as unknown as SnapshotReadiness,
-        performance: row.performance as unknown as SessionPerformance,
+        performance: performanceView(row.performance as unknown as SessionPerformance),
         comparison: row.comparison as unknown as SnapshotComparison,
         history: earlier.map((e) => ({
           date: e.performedOn,
-          performance: e.performance as unknown as SessionPerformance,
+          performance: performanceView(e.performance as unknown as SessionPerformance),
           readiness: e.readiness as unknown as SnapshotReadiness,
         })),
       };
@@ -230,7 +245,7 @@ export class SessionSnapshotService {
       date: r.performedOn,
       sessionKey: r.sessionKey,
       readiness: r.readiness as unknown as SnapshotReadiness,
-      performance: r.performance as unknown as SessionPerformance,
+      performance: performanceView(r.performance as unknown as SessionPerformance),
       pattern: (r.comparison as unknown as SnapshotComparison).pattern,
     }));
   }

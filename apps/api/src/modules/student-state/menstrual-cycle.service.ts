@@ -15,6 +15,7 @@ import {
 import { CYCLE_INBOUND_EVENT, type InboundTextEvent } from '../../core/event-bus/events';
 import { DomainEventBus } from '../../core/event-bus/event-bus.service';
 import { REDIS_CLIENT, REDIS_KEY_BUILDER, type RedisKeyBuilder } from '../../core/redis';
+import { daysBetween } from '../../core/time/student-clock';
 import { QUEUE } from '../jobs/jobs.config';
 import { QueueManager } from '../jobs/queue-manager.service';
 import type { WhatsappJobType } from '../jobs/whatsapp-outbound.contract';
@@ -22,7 +23,6 @@ import {
   CYCLE_AUTHORIZE_PHRASE,
   CYCLE_REVOKE_PHRASE,
   SAME_PERIOD_DAYS,
-  daysBetween,
   parseCycleMessage,
 } from './menstrual-cycle';
 
