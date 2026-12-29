@@ -2,6 +2,14 @@ import { BadRequestException } from '@nestjs/common';
 import { CONSENT_TEXTS } from '@movivo/shared';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AgentTaskError } from '../../core/agents/agent-runner';
+import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
+import {
+  anamnesisSessionPhotos,
+  bodyAssessments,
+  cycleReassessmentPhotos,
+  cycleReassessments,
+} from '../../core/database/schema';
 import { ReassessmentPhotosService } from './reassessment-photos.service';
 
 const USER = 'e3f9286c-7372-4f53-8b25-401b2d161c14';
@@ -39,6 +47,7 @@ function setup({ health = true, status = 'SENT', granted = false } = {}) {
     {} as never,
     consents as never,
     healthConsent as never,
+    {} as never,
     {} as never,
     logger as never,
   );
@@ -86,5 +95,117 @@ describe('ReassessmentPhotosService.put', () => {
     const { service } = setup();
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00]);
     await expect(service.put(USER, ID, 'FRONT', jpeg)).rejects.toThrow(/Autorize o uso das fotos/);
+  });
+});
+
+describe('ReassessmentPhotosService.compare', () => {
+  const photo = (angle: string, takenAt = '2026-12-12T12:00:00Z') => ({
+    angle,
+    format: 'jpeg',
+    content: Buffer.from(angle),
+    createdAt: new Date(takenAt),
+  });
+  const COMPARISON = {
+    comparable: true,
+    visibleChanges: ['Mais definição nos ombros'],
+    bodyFatRange: { min: 18, max: 23 },
+    confidence: 'LOW',
+    observationsForProfessional: ['Ombro direito mais alto'],
+    limitations: [],
+    physique: null,
+  };
+
+  function compareWith({
+    now = [photo('FRONT')],
+    start = [photo('FRONT')],
+    run = vi.fn().mockResolvedValue({ output: COMPARISON, modelRunIds: ['run-1'] }),
+  }: {
+    now?: object[];
+    start?: object[];
+    run?: ReturnType<typeof vi.fn>;
+  } = {}) {
+    const { db, written } = fakeTransaction([
+      [cycleReassessmentPhotos, now],
+      [anamnesisSessionPhotos, start],
+      [cycleReassessments, [{ sentAt: new Date('2027-01-10T19:00:00Z') }]],
+    ]);
+    const physique = { assess: vi.fn().mockResolvedValue(true) };
+    const service = new ReassessmentPhotosService(
+      db,
+      { decryptHealth: async (content: Buffer) => content.toString() } as never,
+      {} as never,
+      {} as never,
+      { run } as never,
+      physique as never,
+      { setContext: vi.fn(), warn: vi.fn() } as never,
+    );
+    return {
+      run,
+      physique,
+      stored: () => written(bodyAssessments).map(({ values }) => values),
+      result: () => service.compare(USER, ID, 'MALE', '2027-01-10', ['foto-1']),
+    };
+  }
+
+  it('compara o que tem par e manda junto a foto que só existe agora', async () => {
+    const t = compareWith({ now: [photo('FRONT'), photo('BACK')] });
+    await expect(t.result()).resolves.toEqual(COMPARISON);
+    expect(t.run.mock.calls[0]?.[1]).toEqual({
+      order: [
+        { angle: 'FRONT', when: 'START' },
+        { angle: 'FRONT', when: 'NOW' },
+        { angle: 'BACK', when: 'NOW' },
+      ],
+      daysBetween: 29,
+      biologicalSex: 'MALE',
+    });
+    const options = t.run.mock.calls[0]?.[2] as {
+      images: object[];
+      sources: { methodology: () => Promise<object>; state: () => Promise<object> };
+    };
+    expect(options.images).toHaveLength(3);
+    await expect(options.sources.methodology()).resolves.toEqual({ text: '', versions: {} });
+    await expect(options.sources.state()).resolves.toEqual({ slices: {}, version: 0 });
+    expect(t.stored()).toEqual([
+      expect.objectContaining({ photoIds: ['foto-1'], modelRunId: 'run-1' }),
+    ]);
+    expect(t.physique.assess).not.toHaveBeenCalled();
+  });
+
+  it('sem foto do começo do ciclo, lê as de agora em vez de ignorar', async () => {
+    const t = compareWith({ start: [] });
+    await expect(t.result()).resolves.toBeNull();
+    expect(t.run).not.toHaveBeenCalled();
+    expect(t.physique.assess).toHaveBeenCalledWith(USER, {
+      photos: [photo('FRONT')],
+      photoIds: ['foto-1'],
+      assessedOn: '2027-01-10',
+    });
+  });
+
+  it('comparação que não deu certo também vira leitura das fotos de agora', async () => {
+    const different = compareWith({
+      run: vi.fn().mockResolvedValue({
+        output: { ...COMPARISON, comparable: false },
+        modelRunIds: [],
+      }),
+    });
+    await expect(different.result()).resolves.toMatchObject({ comparable: false });
+    const invalid = compareWith({
+      run: vi.fn().mockRejectedValue(new AgentTaskError('vision', [], [])),
+    });
+    await expect(invalid.result()).resolves.toBeNull();
+    for (const t of [different, invalid]) {
+      expect(t.stored()).toEqual([]);
+      expect(t.physique.assess).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('sem fotos não chama modelo, e erro passageiro sobe para a nova tentativa', async () => {
+    const none = compareWith({ now: [] });
+    await expect(none.result()).resolves.toBeNull();
+    expect(none.physique.assess).not.toHaveBeenCalled();
+    const down = compareWith({ run: vi.fn().mockRejectedValue(new Error('fetch failed')) });
+    await expect(down.result()).rejects.toThrow('fetch failed');
   });
 });

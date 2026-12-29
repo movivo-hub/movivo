@@ -14,6 +14,9 @@ const week = (weekStart: string) => ({
   planned: 4,
   done: 4,
   missed: 0,
+  upcoming: 0,
+  unfinished: 0,
+  ownWorkouts: 0,
   keyPlanned: 2,
   keyDone: 2,
   load: 1_800,
@@ -80,6 +83,18 @@ describe('trainingFollowUpValidators', () => {
       adjust,
     );
     expect(violations.map((v) => v.path)).toContain('progressionTry');
+  });
+
+  it('viagem não refaz o protocolo: a semana diferente vai no próximo passo', async () => {
+    const violations = await run(input(), {
+      ...adjust,
+      adjustment: {
+        kind: 'ADJUST_PROTOCOL',
+        instruction: 'Reduzir glúteo para uma vez por semana durante a viagem da próxima semana.',
+        reason: 'Semana de viagem com pouco tempo.',
+      },
+    });
+    expect(violations.map((v) => v.message).join(' ')).toMatch(/viagem.*acaba/);
   });
 
   it('sem dados não se altera o protocolo', async () => {

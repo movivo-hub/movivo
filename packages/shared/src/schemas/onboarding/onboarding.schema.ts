@@ -108,6 +108,12 @@ export type OnboardingPreferencesStep = z.infer<typeof onboardingPreferencesStep
 export const onboardingPainStepSchema = z.object({ pain: painAssessmentSchema });
 export type OnboardingPainStep = z.infer<typeof onboardingPainStepSchema>;
 
+export const foodAllergySchema = z.object({
+  allergen: z.string().trim().min(1).max(60),
+  severity: z.enum(['INTOLERANCE', 'ALLERGY', 'SEVERE_ALLERGY']),
+});
+export type FoodAllergy = z.infer<typeof foodAllergySchema>;
+
 export const onboardingNutritionStepSchema = z
   .object({
     cookingCapacity: lifeContextSchema.shape.cookingCapacity,
@@ -118,14 +124,7 @@ export const onboardingNutritionStepSchema = z
     dietaryRestrictions: z
       .array(z.enum(['VEGETARIAN', 'VEGAN', 'LACTOSE_FREE', 'GLUTEN_FREE', 'HALAL', 'KOSHER']))
       .max(6),
-    allergies: z
-      .array(
-        z.object({
-          allergen: z.string().trim().min(1).max(60),
-          severity: z.enum(['INTOLERANCE', 'ALLERGY', 'SEVERE_ALLERGY']),
-        }),
-      )
-      .max(10),
+    allergies: z.array(foodAllergySchema).max(10),
     supplements: z
       .array(
         z.enum(['CREATINE', 'WHEY', 'CAFFEINE', 'VITAMIN_D', 'OMEGA_3', 'MULTIVITAMIN', 'OTHER']),

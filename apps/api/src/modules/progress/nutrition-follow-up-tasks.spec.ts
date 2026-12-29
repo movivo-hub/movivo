@@ -103,6 +103,44 @@ describe('nutritionFollowUpValidators', () => {
     expect(await run(thin, adjust)).toEqual([]);
   });
 
+  it('com uma pesagem só, não fala em peso estável, queda ou alta', async () => {
+    const weight = { ...input().week.weight, points: 1, slopeKgPerWeek: null, lastChangeKg: null };
+    const about = (statement: string) => reading({ findings: [{ topic: 'WEIGHT', statement }] });
+    const paths = async (statement: string, over = input({ weight })) =>
+      (await run(over, about(statement))).map((v) => v.path);
+
+    expect(await paths('Manter o peso estável é positivo para o seu objetivo.')).toEqual([
+      'findings.0.statement',
+    ]);
+    expect(await paths('Seu peso caiu um pouco nesta semana.')).toEqual(['findings.0.statement']);
+    expect(await paths('O peso registrado no domingo foi de 80 kg.')).toEqual([]);
+    expect(await paths('Ainda não dá para dizer se o peso está estável: há só uma.')).toEqual([]);
+    expect(await paths('Seu peso caiu um pouco nesta semana.', input())).toEqual([]);
+  });
+
+  it('a leitura só fala em semana corrida quando o aluno contou', async () => {
+    const rushed = reading({
+      findings: [
+        { topic: 'CONSISTENCY', statement: 'Mesmo com a semana corrida, registrou 5 dias.' },
+      ],
+    });
+    const read = async (state: Record<string, unknown>) =>
+      (
+        await Promise.all(
+          nutritionFollowUpValidators.map((v) => v(input(), rushed, { state, methodology: {} })),
+        )
+      )
+        .flat()
+        .map((v) => v.path);
+    expect(await read({})).toEqual(['findings.0.statement']);
+    expect(await read({ followUp: { summary: 'Talvez a rotina corrida atrapalhe.' } })).toEqual([
+      'findings.0.statement',
+    ]);
+    expect(
+      await read({ conversation: { turns: [{ from: 'student', text: 'foi uma correria' }] } }),
+    ).toEqual([]);
+  });
+
   it('aceita refazer a estrutura do plano de forma permanente', async () => {
     expect(
       await run(

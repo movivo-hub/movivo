@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   compareSessions,
   endurancePerformance,
+  isMeasured,
   lowReadiness,
+  performanceView,
   sessionKeyOf,
   strengthPerformance,
   type StrengthPerformance,
@@ -27,6 +29,17 @@ describe('snapshot de sessão', () => {
     expect(sessionKeyOf(null, 'RUNNING')).toBe('running:running');
   });
 
+  it('só vira retrato o que tem séries ou números', () => {
+    const lift = (sets: ReturnType<typeof set>[]) =>
+      strengthPerformance({ sets, setsPlanned: 4, rpe: 8, durationMinutes: 50 });
+    const run = (rpe: number | null) =>
+      endurancePerformance({ metrics: {}, rpe, durationMinutes: null });
+    expect(isMeasured(lift([set(8, 60, 2)]))).toBe(true);
+    expect(isMeasured(lift([]))).toBe(false);
+    expect(isMeasured(run(7))).toBe(true);
+    expect(isMeasured(run(null))).toBe(false);
+  });
+
   it('calcula volume, RIR médio e proximidade da falha', () => {
     const perf = strengthPerformance({
       sets: [set(8, 60, 2), set(8, 60, 1), set(6, 60, 3), { ...set(5, 60, 0), completed: false }],
@@ -48,12 +61,16 @@ describe('snapshot de sessão', () => {
       durationMinutes: 29,
     });
     expect(perf).toMatchObject({ distanceKm: 5.2, paceSecPerKm: 330, avgHeartRate: 150 });
+    expect(performanceView(perf)).toMatchObject({ kind: 'ENDURANCE', pace: '5:30/km' });
+    expect(performanceView(perf)).not.toHaveProperty('paceSecPerKm');
+    expect(performanceView({ ...perf, paceSecPerKm: null })).toMatchObject({ pace: null });
   });
 
   it('disposição baixa: sono, energia ou corpo ruins, ou estresse alto', () => {
     expect(lowReadiness(good)).toBe(false);
     expect(lowReadiness(bad)).toBe(true);
-    expect(lowReadiness({ ...good, stress: 5 })).toBe(true);
+    expect(lowReadiness({ ...good, energy: 3, stress: 5 })).toBe(true);
+    expect(lowReadiness({ ...good, stress: 5 })).toBe(false);
   });
 
   const perf = (tonnageKg: number): StrengthPerformance => ({

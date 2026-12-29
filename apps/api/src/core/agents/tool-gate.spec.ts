@@ -154,12 +154,12 @@ describe('portão de ferramentas', () => {
     expect(JSON.stringify(log.info.mock.calls)).not.toContain('bebi 500 ml');
   });
 
-  it('nega ferramenta inventada e argumento inválido; três negações encerram o laço', async () => {
+  it('nega ferramenta inventada e argumento inválido; três passos com negação encerram o laço', async () => {
     const { gate: g, log } = gate();
     expect(statusOf(await g.call(call('apagar_tudo', {}), 1, 0))).toBe('NEGADO');
-    expect(statusOf(await g.call(call('registrar_agua', 'não é json'), 1, 0))).toBe('INVALIDO');
+    expect(statusOf(await g.call(call('registrar_agua', 'não é json'), 2, 0))).toBe('INVALIDO');
     expect(g.stopped).toBe(false);
-    expect(statusOf(await g.call(call('registrar_agua', { ml: 500, userId: 'u2' }), 1, 0))).toBe(
+    expect(statusOf(await g.call(call('registrar_agua', { ml: 500, userId: 'u2' }), 3, 0))).toBe(
       'INVALIDO',
     );
     expect(g.stopped).toBe(true);
@@ -167,6 +167,14 @@ describe('portão de ferramentas', () => {
       expect.objectContaining({ event: 'agent_tool_denied', tool: 'desconhecida', effect: null }),
       'ferramenta negada',
     );
+  });
+
+  it('várias negações no mesmo passo ainda deixam o modelo tentar de novo', async () => {
+    const { gate: g } = gate();
+    for (const trecho of ['comi pizza', 'comi bolo', 'comi pudim', 'comi torta']) {
+      await g.call(call('registrar_refeicao', { trecho }), 1, 0);
+    }
+    expect(g.stopped).toBe(false);
   });
 
   it('argumento vazio conta como objeto vazio', async () => {
@@ -237,13 +245,13 @@ describe('portão de ferramentas', () => {
 
   it('limita as escritas da mensagem sem contar como negação', async () => {
     const { gate: g } = gate();
-    for (const ml of [500, 500, 500]) {
-      await g.call(call('registrar_agua', { trecho: 'bebi 500 ml', ml }), 1, 0);
+    for (let write = 0; write < TOOL_LIMITS.writesPerMessage; write += 1) {
+      await g.call(call('registrar_agua', { trecho: 'bebi 500 ml', ml: 500 }), 1, 0);
     }
-    const fourth = JSON.parse(
+    const exceeding = JSON.parse(
       await g.call(call('registrar_agua', { trecho: 'bebi 500 ml', ml: 500 }), 1, 0),
     ) as Record<string, string>;
-    expect(fourth).toEqual({ status: 'LIMITE', motivo: 'deixe para depois' });
+    expect(exceeding).toEqual({ status: 'LIMITE', motivo: 'deixe para depois' });
     expect(g.stopped).toBe(false);
     expect(g.writesAttempted).toBe(TOOL_LIMITS.writesPerMessage);
   });

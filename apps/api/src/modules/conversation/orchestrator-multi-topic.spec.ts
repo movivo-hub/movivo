@@ -11,7 +11,7 @@ const ROUTE_ON = {
   conversationContext: 'turns',
   conversationQuality: 'v2',
 };
-const LINK = 'https://movivo/hoje/x';
+const LINKS = { day: 'https://movivo/hoje/x', reassessment: null, checkIn: null };
 
 function fakeRedis() {
   const store = new Map<string, string>();
@@ -23,6 +23,7 @@ function fakeRedis() {
     }),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
     del: vi.fn(async (key: string) => store.delete(key)),
+    exists: vi.fn(async (...keys: string[]) => keys.filter((key) => store.has(key)).length),
   };
 }
 
@@ -102,7 +103,7 @@ function build(options: {
     faq: { match: vi.fn(async () => null) },
     guardrails: { evaluate: vi.fn(async () => []) },
     retrieval,
-    links: { shortUrl: vi.fn(async () => LINK) },
+    links: { current: vi.fn(async () => LINKS) },
     foodChat,
     observations: { record: vi.fn() },
     queues: { enqueue: vi.fn() },
@@ -192,7 +193,7 @@ describe('mensagem com vários assuntos', () => {
     expect(voiceInput()).toBeUndefined();
     expect(result).toEqual({
       status: 'INFORMED',
-      reply: ['500 ml anotados', 'anotado: comi uma maçã', msg.linkMessage(LINK)].join(
+      reply: ['500 ml anotados', 'anotado: comi uma maçã', msg.linkMessage(LINKS)].join(
         WHATSAPP_BUBBLE_SEPARATOR,
       ),
       intent: 'MULTI_TOPIC',

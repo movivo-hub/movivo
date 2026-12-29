@@ -27,7 +27,7 @@ const PLACEMENT: Readonly<Record<StateSlice, Placement>> = {
     label: 'Treino',
     sheet: 'plan',
     day: 'schedule',
-    dayFields: ['next7Days', 'last21Days', 'lastLoads'],
+    dayFields: ['next7Days', 'notDoneLast7Days', 'last21Days', 'lastLoads'],
   },
   nutrition: { label: 'Nutrição', sheet: 'plan', day: 'meals', dayFields: ['today', 'last7Days'] },
   restrictions: { label: 'Restrições', sheet: 'health' },

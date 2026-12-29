@@ -87,6 +87,16 @@ describe('janela da conversa', () => {
     expect(window.summary).toBe('antes');
   });
 
+  it('resposta nossa com comando técnico não volta para o modelo; a do aluno fica', async () => {
+    const broken = '<｜｜DSML｜｜ calls>';
+    const { tx } = txReturning(
+      [row('OUTBOUND', broken, 1), row('INBOUND', `chegou ${broken}`, 2)],
+      [],
+    );
+    const { turns } = await readConversationWindow(tx, 'u1', CLOCK, true, decrypt);
+    expect(turns.map((turn) => turn.from)).toEqual(['student']);
+  });
+
   it('sem resumo guardado, o resumo vem nulo', async () => {
     const { tx } = txReturning([], []);
 

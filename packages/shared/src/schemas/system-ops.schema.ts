@@ -141,6 +141,8 @@ export const QUEUE_LABELS: Record<string, string> = {
   'protocol-auto-release': 'Liberação automática de protocolo',
   'medical-exam': 'Leitura de exames',
   'wearable-sync': 'Sincronização de relógios',
+  'race-fueling': 'Provas e suplementação',
+  'system-watch': 'Vigia do sistema',
   'knowledge-processing': 'Base de conhecimento',
   'knowledge-research': 'Pesquisa de evidências científicas',
   sanity: 'Verificação de saúde',

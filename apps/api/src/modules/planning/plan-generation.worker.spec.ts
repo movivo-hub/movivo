@@ -17,6 +17,7 @@ function setup() {
     regenerateFromCase: vi.fn(() => done),
     retryFromFailureCase: vi.fn(() => done),
     regenerateNutritionForFood: vi.fn(() => done),
+    regenerateForRoutine: vi.fn(() => done),
     withPinnedModel: vi.fn((_model: unknown, work: () => Promise<unknown>) => work()),
   };
   const worker = new PlanGenerationWorker(
@@ -173,6 +174,20 @@ describe('PlanGenerationWorker', () => {
       'evt-PreferenceObserved-',
     );
     expect(service.generate).not.toHaveBeenCalled();
+  });
+
+  it('mudança no treino pedida pelo aluno espera ele terminar; a da equipe roda na hora', async () => {
+    const { enqueue, deliver, process, service } = setup();
+    const change = event('RoutineChangeRequested');
+    await deliver({ ...change, payload: { instruction: 'Quatro dias por semana.' } });
+    await deliver({ ...change, id: 'evt-equipe', payload: { requestedBy: 'PROFESSIONAL' } });
+    await deliver({ ...change, userId: null });
+    expect(enqueue.mock.calls.map((call: unknown[]) => [call[1], call[3]])).toEqual([
+      ['routine', { jobId: 'plan-routine_evt-RoutineChangeRequested-', delay: 600_000 }],
+      ['routine', { jobId: 'plan-routine_evt-equipe', delay: 0 }],
+    ]);
+    await process('routine', { userId: 'aluno-1', triggerEventId: 'evt-equipe' });
+    expect(service.regenerateForRoutine).toHaveBeenCalledWith('aluno-1', 'evt-equipe');
   });
 
   it('preferência que não é de alimentação não mexe no plano', async () => {

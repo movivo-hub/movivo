@@ -86,6 +86,9 @@ function build(
   }
   const candidates = {
     preferencesOf: vi.fn().mockResolvedValue({ dislikedFoods: null, allergenTerms: [] }),
+    byIds: vi.fn(async (ids: string[]) =>
+      ids.filter((id) => id === 'arroz').map((id) => ({ id, category: 'Cereais e derivados' })),
+    ),
   };
   const state = { read: vi.fn().mockResolvedValue({ slices: { identity: {} }, version: 1 }) };
   const methodology = { render: vi.fn() };
@@ -221,6 +224,14 @@ describe('MealCoachService · orientação de refeição', () => {
       status: 'INFORMED',
       reply: MEAL_SUGGESTION_FAILED_MESSAGE,
     });
+  });
+
+  it('sem orientação válida, mas com opções no plano, traz as do plano', async () => {
+    const { service } = build({ runs: [new AgentTaskError('nutrition.adapt_meal', [], [])] });
+    const { status, reply } = await service.handle(request({ slot: 'LUNCH' }));
+    expect(status).toBe('INFORMED');
+    expect(reply).toContain('já servem para almoço:\n- 120 g de arroz branco cozido\n');
+    expect(reply).toMatch(/me conta o que você tem aí/);
   });
 
   it('erro inesperado não é engolido', async () => {
@@ -393,5 +404,36 @@ describe('MealCoachService · receita adaptada ao plano', () => {
   it('erro inesperado na receita não é engolido', async () => {
     const { service } = build({ runs: [new Error('rede')] });
     await expect(service.recipe(recipeRequest())).rejects.toThrow('rede');
+  });
+});
+
+describe('MealCoachService · lista de compras', () => {
+  const WEEK = { days: 7, everyOption: false };
+
+  it('faz a conta com o cardápio ativo e a seção de cada alimento', async () => {
+    const { service } = build({
+      plan: {
+        ...PLAN,
+        meals: [
+          {
+            slot: 'LUNCH',
+            options: [{ items: [{ foodId: 'arroz', name: 'Arroz branco cozido', grams: 100 }] }],
+          },
+          { slot: 'DINNER' },
+        ],
+      },
+    });
+    const list = await service.shoppingList(USER, WEEK);
+    expect(list?.status).toBe('INFORMED');
+    expect(list?.reply).toContain('*Grãos, pães e massas*\n- 300 g de arroz branco');
+  });
+
+  it('plano sem cardápio não gera lista, e sem plano diz que ainda não há', async () => {
+    const { service } = build({ plan: { ...PLAN, meals: [{ slot: 'DINNER' }] } });
+    expect(await service.shoppingList(USER, WEEK)).toBeNull();
+    expect(await build({ plan: null }).service.shoppingList(USER, WEEK)).toEqual({
+      status: 'INFORMED',
+      reply: NO_NUTRITION_PLAN_MESSAGE,
+    });
   });
 });

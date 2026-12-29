@@ -19,7 +19,7 @@ const FOOD_ACK_INPUT = {
   items: [{ label: 'Frango', grams: 120 }],
   meal: { energyKcal: 400, proteinG: 35, carbsG: 30, fatG: 12 },
   planned: null,
-  dayTotals: { energyKcal: 900, proteinG: 70, carbsG: 90, fatG: 30 },
+  dayTotals: { energyKcal: 900, proteinG: 70, carbsG: 90, fatG: 30, fiberG: 12 },
   dayTargets: null,
   remainingMeals: ['Jantar'],
   unmatchedItems: 0,

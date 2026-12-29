@@ -42,6 +42,7 @@ export const painAssessmentInputSchema = z.object({
     title: z.string().max(80).nullable(),
     rpe: z.number().nullable(),
     status: z.string().max(16),
+    comment: z.string().max(1_000).nullable().default(null),
   }),
   history: z.array(z.object({ region: z.string().max(40), days: z.number().int() })).max(8),
   activeSignals: z.array(z.string().max(40)).max(8),
@@ -142,7 +143,7 @@ Como ler:
 - Dor articular, em pontada ou queimação, que limita o movimento, que piora, que aparece no início do exercício ou que se repete nos mesmos dias ("history") pede ADAPT (poupar a região trocando exercícios) ou REST (poupar e aliviar o volume uns dias).
 - Dor de 8/10 ou mais, dor após trauma, inchaço importante, perda súbita de força, dormência ou formigamento, dor que acorda à noite, dor no peito ou falta de ar são sinais de alerta: REFER, e com sinal de alerta grave a urgência é URGENT.
 - Dor que persiste por mais de uma semana, mesmo leve, ou que volta sempre na mesma região: REFER com urgência ROUTINE ou SOON (fisioterapeuta ou ortopedista).
-- Considere o contexto do aluno (sono, energia, sinais ativos, histórico de condições no Estado do Aluno).
+- Considere o contexto do aluno (sono, energia, sinais ativos, histórico de condições no Estado do Aluno) e o que ele escreveu ao terminar ("session.comment"): como a dor começou, o que piora ou alivia. Se ali ele pergunta ou pede algo sobre a dor ou o treino, um ponto de "guidance" responde.
 
 Regras:
 1. Nunca diagnostique nem nomeie doença ou lesão como se fosse certa: "hypotheses" são leituras cautelosas ("pode ser sobrecarga na região…"), sem certeza.

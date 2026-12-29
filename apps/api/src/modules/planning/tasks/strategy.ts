@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   coachedModalitySchema,
   declaredGoalSchema,
+  GOAL_MODALITY,
   goalMilestoneSchema,
   goalStrategySchema,
   goalTaskSchema,
@@ -100,12 +101,6 @@ export const strategyOutputSchema = z.object({
 });
 export type StrategyOutput = z.infer<typeof strategyOutputSchema>;
 
-const REQUIRED_MODALITY: Partial<Record<DeclaredGoalKind, CoachedModality>> = {
-  RUNNING_PERFORMANCE: 'RUNNING',
-  RACE_PREPARATION: 'RUNNING',
-  HYROX_PREPARATION: 'HYROX',
-};
-
 const BODY_COMPOSITION_GOALS: readonly DeclaredGoalKind[] = [
   'HYPERTROPHY',
   'STRENGTH',
@@ -187,7 +182,7 @@ export const strategyValidators: Validator<StrategyInput, StrategyOutput>[] = [
   (input, output) => {
     const violations = [];
     const allowed = new Set(input.modalities.map((m) => m.modality));
-    const required = REQUIRED_MODALITY[input.declared.primary];
+    const required = GOAL_MODALITY[input.declared.primary];
     if (required && !output.strategy.modalityFocus.includes(required)) {
       violations.push({
         path: 'strategy.modalityFocus',

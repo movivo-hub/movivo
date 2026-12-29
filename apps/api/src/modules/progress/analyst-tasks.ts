@@ -14,7 +14,7 @@ import { reasoningInV2 } from '../../core/agents/text-output';
 import type { ReasoningEffort } from '../../core/ai/ai.types';
 import { citationViolations, evidenceListSchema } from '../../core/knowledge/evidence-rules';
 import { outputLanguageViolations } from '../planning/tasks/common';
-import { toneViolations } from './tasks';
+import { toneViolations, WEEKS_GUIDE } from './tasks';
 
 const DATA_KEYS = new Set([
   'sleep',
@@ -49,7 +49,8 @@ export const loadMetricsViewSchema = z.object({
     score: z.number().nullable(),
     baseline: z.number().nullable(),
     delta: z.number().nullable(),
-    sleepAvg7d: z.number().nullable(),
+    sleepQualityAvg7d: z.number().nullable(),
+    sleepHoursAvg7d: z.number().nullable(),
     stressAvg7d: z.number().nullable(),
   }),
   risks: z.array(z.object({ kind: z.string(), detail: z.string() })).max(9),
@@ -102,7 +103,9 @@ const analystValidators: Validator<AnalystInput, FollowUpAnalysis>[] = [
   ],
 ];
 
-const RULES = `Regras:
+const RULES = `${WEEKS_GUIDE}
+
+Regras:
 1. "findings": até 3 leituras do que os dados podem indicar; quando sono, energia e corpo estão bons, no máximo 2 e sem alarme (não invente preocupação). Toda leitura é HIPÓTESE ("pode ser", "talvez"); nunca afirme causa. Cada uma cita em "basedOn" as chaves dos sinais ou os dados usados (sleep, energy, soreness, intensity_feel, barrier, food_difficulty, load, avg_rpe, pain, adherence, key_sessions, food_log, weight).
 2. "strengths": até 2 coisas que o aluno fez bem nas semanas (consistência, registro, esforço). Se não houver, lista vazia.
 3. "focus": uma sugestão curta e concreta para a próxima semana, para o profissional e para a revisão semanal.

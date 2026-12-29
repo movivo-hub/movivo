@@ -55,12 +55,25 @@ function routineLine(answers: CycleReassessmentAnswers): string | null {
   return `Rotina mudou (a disponibilidade do aluno já foi atualizada e vale para o plano): ${parts.join('; ') || 'ver relato do aluno'}.`;
 }
 
-export function renewalOf(review: CycleReview, answers: CycleReassessmentAnswers): PlanRenewal {
+function healthLine({ health }: CycleReassessmentAnswers): string | null {
+  const told = [
+    health.newPainOrInjury ? 'dor ou lesão nova' : null,
+    health.newCondition ? 'condição de saúde ou medicação nova' : null,
+  ].filter(Boolean);
+  if (told.length === 0) return null;
+  return `O aluno contou ${told.join(' e ')}: ${health.notes || 'sem detalhes'}. Leve em conta na escolha e na dose, sem diagnosticar.`;
+}
+
+export function renewalOf(
+  review: CycleReview,
+  answers: CycleReassessmentAnswers | null,
+): PlanRenewal {
   const { training, nutrition } = review.nextCycle;
-  const routine = routineLine(answers);
-  const goalLine = answers.goals.stillTheSame
-    ? null
-    : `O objetivo mudou: ${answers.goals.notes || 'ver relato do aluno'}.`;
+  const routine = answers && routineLine(answers);
+  const goalLine =
+    !answers || answers.goals.stillTheSame
+      ? null
+      : `O objetivo mudou: ${answers.goals.notes || 'ver relato do aluno'}.`;
 
   const trainingInstruction = [
     'Próximo ciclo de treino (reavaliação do ciclo anterior).',
@@ -70,7 +83,8 @@ export function renewalOf(review: CycleReview, answers: CycleReassessmentAnswers
     training.includeDeloadMesocycle
       ? 'Incluir mesociclo de recuperação (deload) programado no fim do bloco, porque os dados do aluno pedem.'
       : 'Não incluir semana leve: recuperação programada só quando os dados pedirem.',
-    `Percepção: ${LOAD_FEEL[answers.phase.trainingLoad]}.`,
+    answers && `Percepção: ${LOAD_FEEL[answers.phase.trainingLoad]}.`,
+    answers && healthLine(answers),
     routine,
     goalLine,
     ...training.changes.map((change) => `Mudança: ${change}`),
@@ -84,12 +98,13 @@ export function renewalOf(review: CycleReview, answers: CycleReassessmentAnswers
     nutrition.healthFocus.length > 0
       ? `Priorizar saúde, longevidade e imunidade: ${nutrition.healthFocus.join('; ')}.`
       : null,
-    answers.nutrition.difficulties
+    answers?.nutrition.difficulties
       ? `Dificuldades relatadas: ${answers.nutrition.difficulties}`
       : null,
-    answers.nutrition.newRestrictions
+    answers?.nutrition.newRestrictions
       ? `Restrições novas: ${answers.nutrition.newRestrictions}`
       : null,
+    answers?.health.newCondition ? healthLine(answers) : null,
     routine,
     goalLine,
     ...nutrition.changes.map((change) => `Mudança: ${change}`),
@@ -98,6 +113,9 @@ export function renewalOf(review: CycleReview, answers: CycleReassessmentAnswers
   ];
   const notes = [
     `Reavaliação do ciclo: ${review.summary}`,
+    ...(answers
+      ? []
+      : ['O aluno não respondeu a reavaliação: o ciclo usa só o que ele registrou no período.']),
     ...review.professionalFlags.map((flag) => `Atenção do especialista: ${flag}`),
   ];
   return {

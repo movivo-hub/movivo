@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 
 import { studentCommitments } from '../../core/database/schema';
-import { TenantDatabase } from '../../core/database/tenant-database.service';
+import {
+  TenantDatabase,
+  type TenantTransaction,
+} from '../../core/database/tenant-database.service';
 import { addDays } from '../planning/calc/week-planner';
 import {
   COMMITMENT_WINDOW_DAYS,
@@ -12,6 +15,19 @@ import {
 } from './commitments';
 
 const MAX_OPEN = 3;
+
+function dropOpen(tx: TenantTransaction, userId: string, source: CommitmentSource) {
+  return tx
+    .update(studentCommitments)
+    .set({ status: 'DROPPED', reviewedAt: new Date() })
+    .where(
+      and(
+        eq(studentCommitments.userId, userId),
+        eq(studentCommitments.source, source),
+        eq(studentCommitments.status, 'OPEN'),
+      ),
+    );
+}
 
 @Injectable()
 export class CommitmentService {
@@ -54,16 +70,7 @@ export class CommitmentService {
     const clean = text.trim().slice(0, 240);
     if (clean.length < 10) return null;
     return this.db.runAsUser(userId, 'USER', async (tx) => {
-      await tx
-        .update(studentCommitments)
-        .set({ status: 'DROPPED', reviewedAt: new Date() })
-        .where(
-          and(
-            eq(studentCommitments.userId, userId),
-            eq(studentCommitments.source, source),
-            eq(studentCommitments.status, 'OPEN'),
-          ),
-        );
+      await dropOpen(tx, userId, source);
       const [row] = await tx
         .insert(studentCommitments)
         .values({
@@ -76,6 +83,10 @@ export class CommitmentService {
         .returning({ id: studentCommitments.id });
       return row?.id ?? null;
     });
+  }
+
+  async drop(userId: string, source: CommitmentSource): Promise<void> {
+    await this.db.runAsUser(userId, 'USER', (tx) => dropOpen(tx, userId, source));
   }
 
   async applyReview(userId: string, review: CommitmentReview): Promise<number> {

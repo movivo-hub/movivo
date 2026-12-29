@@ -164,6 +164,9 @@ export class ModelGateway {
         ? [request.routeOverride]
         : await this.tiers.routesFor(request.tier);
     const requestedAt = Date.now();
+    const refusals: string[] = [];
+    const snapshotNow = () =>
+      refusals.length > 0 ? { ...snapshot, failover: refusals.join(',') } : snapshot;
     let lastError: unknown = new Error('nenhuma rota elegível');
 
     for (const [index, route] of routes.entries()) {
@@ -212,7 +215,7 @@ export class ModelGateway {
           costBrl: cost,
           latencyMs,
           errorCode: null,
-          inputSnapshot: snapshot,
+          inputSnapshot: snapshotNow(),
         });
         return {
           text: result.text,
@@ -238,6 +241,7 @@ export class ModelGateway {
         } else {
           breaker.recordFailure();
         }
+        refusals.push([route.vendor, errorCode(error), route.model].join(':'));
         this.logger.warn(
           { tier: request.tier, vendor: route.vendor, model: route.model, err: errorCode(error) },
           'rota falhou — failover para a próxima',
@@ -250,7 +254,7 @@ export class ModelGateway {
       dataClass,
       null,
       routes.length,
-      snapshot,
+      snapshotNow(),
       lastError,
       Date.now() - requestedAt,
     );

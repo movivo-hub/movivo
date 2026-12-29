@@ -12,7 +12,7 @@ import {
   commitmentReviewViolations,
   openCommitmentSchema,
 } from '../student-state/commitments';
-import { toneViolations } from './tasks';
+import { readingWithReasonsTold, toneViolations } from './tasks';
 
 export const MAX_ENERGY_STEP_KCAL = 250;
 
@@ -103,7 +103,38 @@ export const nutritionFollowUpSchema = z.object({
 });
 export type NutritionFollowUp = z.infer<typeof nutritionFollowUpSchema>;
 
+const MIN_WEIGH_INS_FOR_TREND = 2;
+const WEIGHT_TREND =
+  /\bpeso\b[^.!?]{0,60}\b(estave|estabil|manteve|mantem|mantendo|mantido|subi|caiu|caindo|desce|diminu|aument|tendencia|evolu)|\b(manter|manteve|perdeu|perdendo|ganhou|ganhando)\b[^.!?]{0,20}\bpeso\b/;
+
+const WEIGHT_UNKNOWN =
+  /\b(nao da para|nao da pra|nao e possivel|ainda nao|sem pesagem|falta|(?:so|apenas) uma|uma (?:unica|so))\b/;
+
+const claimsWeightTrend = (statement: string): boolean => {
+  const said = fold(statement);
+  return WEIGHT_TREND.test(said) && !WEIGHT_UNKNOWN.test(said);
+};
+
+const weightTrendNeedsWeighIns: Validator<NutritionFollowUpInput, NutritionFollowUp> = (
+  input,
+  output,
+) =>
+  input.week.weight.points >= MIN_WEIGH_INS_FOR_TREND
+    ? []
+    : output.findings.flatMap((finding, i) =>
+        claimsWeightTrend(finding.statement)
+          ? [
+              {
+                path: `findings.${i}.statement`,
+                message:
+                  'com menos de 2 pesagens não dá para dizer se o peso está estável, subiu ou caiu: cite só o peso registrado',
+              },
+            ]
+          : [],
+      );
+
 export const nutritionFollowUpValidators: Validator<NutritionFollowUpInput, NutritionFollowUp>[] = [
+  weightTrendNeedsWeighIns,
   (input, output) => {
     const violations: Violation[] = [];
     const { adjustment } = output;
@@ -142,6 +173,7 @@ export const nutritionFollowUpValidators: Validator<NutritionFollowUpInput, Nutr
         { path: 'nextStep', text: output.nextStep },
       ]),
     ),
+  readingWithReasonsTold,
 ];
 
 export const nutritionFollowUpTask = defineAgentTask<NutritionFollowUpInput, NutritionFollowUp>({
@@ -154,7 +186,8 @@ Como ler "week":
 - "daysBySlot": em quantos dias cada refeição foi registrada. Refeição do plano que quase nunca aparece é padrão a conversar (esquecimento, não gosta, não cabe na rotina), não "falha".
 - "checkIn": como o aluno diz que está seguindo o plano nos dias de check-in.
 - "weight": o peso entra toda semana pelo check-in de domingo. "history" traz as últimas pesagens, "lastChangeKg" a variação da última, "slopeKgPerWeek" a tendência (kg por semana) e "daysSinceLast" há quanto tempo ele não se pesa. Uma pesagem isolada oscila com água e sal: olhe a tendência. Compare com "goalDirection": perder gordura saudável é cerca de 0,25 a 1% do peso por semana; ganhar massa, 0,1 a 0,5%; manter, estável.
-- Peso é leitura semanal sua: comente a evolução (ou a falta de pesagem) no retorno da semana.
+- Peso é leitura semanal sua: comente a evolução (ou a falta de pesagem) no retorno da semana. Com menos de 2 pesagens ("points") não existe evolução: diga só o peso registrado, sem falar em estável, queda ou alta.
+- "followUp" (estado do aluno): a leitura da semana que a equipe acabou de fazer. "adjustments" já foram aplicados: conte ao aluno e não ajuste a mesma coisa de novo. "toTell" é o que falta perguntar ou dizer a ele: se for de alimentação, água ou peso e ainda não estiver na conversa, leve em "question" ou "nextStep" com as suas palavras; treino e recuperação ficam com o treinador.
 
 Você tem autonomia para ajustar o plano alimentar quando julgar necessário: não existe regra mínima de dados ou de calendário que o impeça. Decida como um nutricionista decidiria, com o que viu, e explique o motivo.
 1. ENERGY: ajuste de meta de energia de até ${MAX_ENERGY_STEP_KCAL} kcal/dia, nunca abaixo do piso de segurança ("energyFloorKcal"). Se o aluno não está seguindo o plano, o problema costuma ser adesão, não a meta: considere a orientação da refeição ou o passo seguinte antes de mexer na energia.
@@ -184,6 +217,7 @@ Regras: 1. Leituras específicas, com números da semana. 2. "nextStep" é UM pa
     'training',
     'memory',
     'conversation',
+    'followUp',
   ],
   input: nutritionFollowUpInputSchema,
   output: nutritionFollowUpSchema,
@@ -236,7 +270,8 @@ Regras:
 2. Explique o que o especialista viu em linguagem simples, uma coisa por vez. Comente a evolução do peso da semana quando "followUp" trouxer (ou a falta de pesagem). Se "changed" traz um ajuste (energia ou refeição), conte o que mudou no plano e por quê, em poucas palavras. Se "changed.rebuilt" for verdadeiro, conte que o plano alimentar foi refeito e que o novo PDF está indo para ele.
 2b. Se "followUp.commitmentReview" tiver itens, reconheça o que foi cumprido (KEPT) com um fato, e trate o resto sem cobrança (o que atrapalhou, o que dá para ajustar).
 3. Termine com o "nextStep" e, se houver, a "question" (uma pergunta só, fácil de responder).
-4. Sem numerologia desnecessária, sem culpa, sem lista de nutrientes, sem remédio ou diagnóstico, sem promessa de resultado.`,
+4. Sem numerologia desnecessária, sem culpa, sem lista de nutrientes, sem remédio ou diagnóstico, sem promessa de resultado.
+5. Se a conversa já traz outro retorno seu de hoje, este é a continuação: sem cumprimentar nem usar o nome de novo, sem repetir fato ou pergunta que já está lá, direto ao assunto novo.`,
     tier: 'STANDARD',
     methodology: ['COMMUNICATION'],
     state: ['identity', 'memory', 'conversation'],

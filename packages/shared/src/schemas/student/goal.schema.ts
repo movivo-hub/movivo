@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { coachedModalitySchema } from '../training/modality.schema';
+import { coachedModalitySchema, type CoachedModality } from '../training/modality.schema';
 
 export const declaredGoalKindSchema = z.enum([
   'HYPERTROPHY',
@@ -33,6 +33,12 @@ export const DECLARED_GOAL_LABELS: Readonly<Record<DeclaredGoalKind, string>> = 
   RACE_PREPARATION: 'Me preparar para uma prova de corrida',
   HYROX_PREPARATION: 'Me preparar para o HYROX',
   SPORT_PERFORMANCE: 'Render mais no meu esporte',
+};
+
+export const GOAL_MODALITY: Readonly<Partial<Record<DeclaredGoalKind, CoachedModality>>> = {
+  RUNNING_PERFORMANCE: 'RUNNING',
+  RACE_PREPARATION: 'RUNNING',
+  HYROX_PREPARATION: 'HYROX',
 };
 
 export const muscleEmphasisRegionSchema = z.enum([

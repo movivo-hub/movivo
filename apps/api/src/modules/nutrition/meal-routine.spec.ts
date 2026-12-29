@@ -18,6 +18,8 @@ const meal = (slot: LoggedMeal['slot'], createdAt: string, kcal = 500): LoggedMe
   proteinG: 30,
   carbsG: 50,
   fatG: 15,
+  fiberG: 6,
+  foods: [],
   createdAt: new Date(createdAt),
 });
 
@@ -81,6 +83,7 @@ describe('rotina alimentar', () => {
 
   it('o resumo traz calorias, macros e água no formato combinado', () => {
     const totals = dayTotals([meal('BREAKFAST', '2026-11-04T10:00:00Z', 2_105)]);
+    expect(totals.fiberG).toBe(6);
     expect(daySummaryBlock({ firstName: 'Ana', totals, waterMl: 2_300 })).toBe(
       [
         'Ana, seu registro nutricional total do dia ficou assim:',

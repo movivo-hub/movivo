@@ -1,5 +1,4 @@
 import { whatsappBold as bold } from '../../core/text/whatsapp-format';
-import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 
 export function greetingFor(localTime: string): string {
   const hour = Number(localTime.slice(0, 2));
@@ -12,21 +11,25 @@ export function listTitles(titles: readonly string[]): string {
   return `${titles.slice(0, -1).join(', ')} e ${titles.at(-1)}`;
 }
 
-export function dailyLinkMessage(
-  firstName: string,
-  titles: readonly string[],
-  link: string,
-  greeting: string,
-): string {
+export interface DailyLink {
+  firstName: string;
+  greeting: string;
+  titles: readonly string[];
+  link: string;
+  nutrition: boolean;
+}
+
+export function dailyLinkMessage({
+  firstName,
+  greeting,
+  titles,
+  link,
+  nutrition,
+}: DailyLink): string {
+  const hello = `${greeting}, ${bold(firstName)}!`;
   if (titles.length === 0) {
-    return [
-      `${greeting}, ${bold(firstName)}! Hoje não tem treino no seu plano.`,
-      `Abra aqui para contar como você está, registrar suas refeições e ver sua evolução: ${link}`,
-    ].join(WHATSAPP_BUBBLE_SEPARATOR);
+    const meals = nutrition ? ', registrar suas refeições' : '';
+    return `${hello} Hoje não tem treino no seu plano.\n\nAbra aqui para contar como você está${meals} e ver sua evolução: ${link}`;
   }
-  return [
-    `${greeting}, ${bold(firstName)}! Hoje no seu plano: ${bold(listTitles(titles))}.`,
-    `Abra aqui para ver o treino e registrar quando terminar: ${link}`,
-    'Se o dia apertou, tudo bem: conta pra gente e a gente ajusta a semana.',
-  ].join(WHATSAPP_BUBBLE_SEPARATOR);
+  return `${hello} Hoje no seu plano: ${bold(listTitles(titles))}.\n\nAbra aqui para ver o treino e registrar quando terminar: ${link}\n\nSe o dia apertou, tudo bem: conta pra gente e a gente ajusta a semana.`;
 }

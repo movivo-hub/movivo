@@ -19,6 +19,7 @@ interface Options {
   outreaches?: object[];
   acquired?: boolean;
   strategy?: string;
+  contact?: Record<string, string>;
 }
 
 function fakeTx(options: Options) {
@@ -46,6 +47,9 @@ function fakeTx(options: Options) {
       options.weight ? [{ day: options.weight.toISOString().slice(0, 10) }] : [],
     ],
     student_reports: [last(options.report)],
+    student_preferences: [
+      Object.entries(options.contact ?? {}).map(([key, value]) => ({ key, value })),
+    ],
   };
   const query = (result: unknown[]) => {
     const chain = Object.assign(Promise.resolve(result), {
@@ -143,6 +147,30 @@ describe('CareService · contato depois de 3 dias sem registro', () => {
       strategy: 'WARM_CHECK_IN',
     });
     expect(pipeline.openCase).not.toHaveBeenCalled();
+  });
+
+  it('quem pediu menos mensagens só é procurado a partir do sexto dia', async () => {
+    const contact = { message_volume: 'FEWER' };
+    const third = build({ workout: at('2026-12-14T19:00'), contact });
+    expect(await third.service.daily(USER, NOW)).toEqual({ status: 'NOTHING_TO_DO' });
+    const sixth = build({ workout: at('2026-12-11T19:00'), contact });
+    expect(await sixth.service.daily(USER, NOW)).toMatchObject({
+      status: 'SILENCE_SENT',
+      level: 1,
+    });
+  });
+
+  it('quem deixou a alimentação de fora não é procurado por causa de refeição', async () => {
+    const { service, runner } = build({
+      workout: at('2026-12-14T19:00'),
+      meal: at('2026-12-13T12:00'),
+      contact: { nutrition_follow_up: 'OFF' },
+    });
+    await service.daily(USER, NOW);
+    expect(runner.run.mock.calls[0]?.[1]).toMatchObject({
+      hasNutritionPlan: false,
+      daysWithoutMealLog: null,
+    });
   });
 
   it('basta um registro recente, de refeição ou de treino, para não mandar', async () => {

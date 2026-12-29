@@ -20,12 +20,12 @@ const ADDED = {
 };
 
 function build(options: {
-  search?: (q: string) => unknown[];
+  found?: unknown;
   resolve?: unknown;
   addEstimated?: ReturnType<typeof vi.fn>;
 }) {
   const foods = {
-    search: vi.fn(async (q: string) => options.search?.(q) ?? []),
+    bestMatches: vi.fn(async (labels: string[]) => labels.map(() => options.found ?? null)),
     candidates: vi.fn().mockResolvedValue([RICE]),
     addEstimated: options.addEstimated ?? vi.fn().mockResolvedValue(ADDED),
   };
@@ -51,7 +51,7 @@ const item = (label: string) => ({ label, grams: 100, portionSource: 'ESTIMATED'
 
 describe('FoodLogService.match · alimento fora da TACO', () => {
   it('o que a busca acha não chama o agente', async () => {
-    const { service, runner } = build({ search: () => [RICE] });
+    const { service, runner } = build({ found: RICE });
     const [matched] = await service.match(USER, [item('arroz')]);
     expect(matched).toMatchObject({ foodItemId: RICE.id, matchedName: RICE.name });
     expect(matched).not.toHaveProperty('estimatedPer100g');
@@ -94,7 +94,7 @@ describe('FoodLogService.match · alimento fora da TACO', () => {
   });
 
   it('alimento que o agente incluiu antes é achado pela busca e continua avisado como estimativa', async () => {
-    const { service, runner } = build({ search: () => [ADDED] });
+    const { service, runner } = build({ found: ADDED });
     const [matched] = await service.match(USER, [item('pizza de calabresa')]);
     expect(matched).toMatchObject({ foodItemId: ADDED.id });
     expect(matched?.estimatedPer100g).toEqual(PIZZA_ESTIMATE);

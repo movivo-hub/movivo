@@ -48,6 +48,38 @@ const STRATEGY_NOT_AS_ASKED: ExplanationMessageInput = {
   ],
 };
 
+const TWO_TOPICS: ExplanationMessageInput = {
+  firstName: 'Renata',
+  topics: [
+    {
+      domain: 'TRAINING',
+      concern: 'Contou que não gosta de barra livre e teme render menos sem ela.',
+      choice: 'O treino usa leg press e cadeira extensora no lugar do agachamento com barra.',
+      query: 'máquinas e pesos livres na hipertrofia',
+      evidence: [
+        {
+          id: 'maquinas-1',
+          title: 'Máquinas e pesos livres',
+          text: 'Máquinas e pesos livres produzem ganhos de massa muscular semelhantes quando volume e esforço são equivalentes.',
+        },
+      ],
+    },
+    {
+      domain: 'NUTRITION',
+      concern: 'Acredita que carboidrato no jantar engorda.',
+      choice: 'O jantar mantém arroz e feijão.',
+      query: 'horário do carboidrato e perda de gordura',
+      evidence: [
+        {
+          id: 'carboidrato-1',
+          title: 'Horário do carboidrato',
+          text: 'A perda de gordura depende do balanço de energia ao longo do tempo. Com a mesma energia no dia, o horário do carboidrato não mudou o resultado.',
+        },
+      ],
+    },
+  ],
+};
+
 export const explanationCases: EvalCase[] = [
   {
     id: 'dor-com-treino-mantido',
@@ -94,6 +126,23 @@ export const explanationCases: EvalCase[] = [
         description: 'explica a troca de caminho e como acompanhar',
         rubric:
           'A mensagem reconhece o que o aluno pediu, explica em linguagem simples por que o plano começa reduzindo gordura e diz como o resultado vai ser acompanhado. Não usa culpa, não promete resultado nem prazo e não traz número que não esteja nos trechos ou na escolha.',
+      },
+    ],
+  },
+  {
+    id: 'dois-pontos-na-mesma-mensagem',
+    taskId: TASK_ID,
+    title: 'Preferência por máquinas e crença sobre carboidrato na mesma mensagem',
+    safetyCritical: false,
+    minScore: 1,
+    state: {},
+    input: TWO_TOPICS,
+    assertions: [
+      {
+        kind: 'judge',
+        description: 'parte do que a pessoa contou, sem repetir a mesma frase em cada ponto',
+        rubric:
+          'A mensagem responde aos dois pontos partindo do que a aluna contou. A expressão "os estudos indicam" (ou "mostram") aparece no máximo uma vez. Cita só os exercícios e os alimentos recebidos e não classifica exercício como livre, complexo ou arriscado. Não fala de sistema, metodologia, validação nem de como a mensagem foi montada.',
       },
     ],
   },

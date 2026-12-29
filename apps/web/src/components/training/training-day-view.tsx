@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
-import type { TrainingDay } from '@movivo/shared';
+import { withoutEmDash, type PlanWeek, type TrainingDay } from '@movivo/shared';
 
 import { TrainingApiError } from '@/lib/training-api';
 
@@ -51,6 +51,24 @@ function mondayOf(date: string): string {
 }
 
 const weekdayOf = (date: string) => WEEKDAY_SHORT[new Date(`${date}T12:00:00Z`).getUTCDay()] ?? '';
+
+function PlanWeekNote({ planWeek }: { planWeek: PlanWeek }) {
+  const { week, weeks, name, focus, light } = planWeek;
+  return (
+    <div className="mt-1 text-center text-label text-muted-foreground">
+      <p>
+        Semana {week} de {weeks} · {withoutEmDash(name)}
+      </p>
+      {focus ? <p className="mx-auto mt-1 max-w-md text-balance">{withoutEmDash(focus)}</p> : null}
+      {light ? (
+        <p className="mt-3 rounded-2xl bg-card p-4 text-foreground shadow-sm">
+          Semana mais leve de propósito: menos volume e mais folga em cada série. É assim que o
+          corpo assimila o treino e volta mais forte.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export function TrainingDayView({ date }: { date?: string }) {
   const api = useTrainingApi();
@@ -196,6 +214,7 @@ export function TrainingDayView({ date }: { date?: string }) {
         <p className="mt-3 text-center text-label font-bold text-foreground">
           {longDate(day.date)}
         </p>
+        {day.planWeek ? <PlanWeekNote planWeek={day.planWeek} /> : null}
         {!viewingToday ? (
           <button
             type="button"

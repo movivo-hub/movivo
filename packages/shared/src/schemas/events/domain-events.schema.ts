@@ -30,8 +30,10 @@ export const domainEventTypeSchema = z.enum([
 ]);
 export type DomainEventType = z.infer<typeof domainEventTypeSchema>;
 
+export const EVENT_TEXT_MAX_CHARS = 1_000;
+
 export const domainEventPayloadSchema = z.record(
   z.string(),
-  z.union([z.string().max(200), z.number(), z.boolean(), z.null()]),
+  z.union([z.string().max(EVENT_TEXT_MAX_CHARS), z.number(), z.boolean(), z.null()]),
 );
 export type DomainEventPayload = z.infer<typeof domainEventPayloadSchema>;

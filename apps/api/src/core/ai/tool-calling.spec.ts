@@ -23,6 +23,7 @@ import {
   anthropicTools,
   chatCompletionsToolFields,
   chatCompletionsTools,
+  hasToolMarkup,
   reasoningFrom,
   reasoningText,
   toolCallsFrom,
@@ -91,6 +92,20 @@ function sentBody(fetchMock: ReturnType<typeof vi.fn>): Record<string, unknown> 
   const init = fetchMock.mock.calls[0]?.[1] as { body: string };
   return JSON.parse(init.body) as Record<string, unknown>;
 }
+
+describe('comando de ferramenta escrito no texto', () => {
+  it.each([
+    ['<｜｜DSML｜｜ calls>', true],
+    ['<｜tool▁calls▁begin｜>', true],
+    ['</｜DSML｜parameter>', true],
+    ['<function_calls><invoke name="x">', true],
+    ['<|im_start|>', true],
+    ['Descanso < 2 min e carga > 20 kg.', false],
+    ['Faça 3 invocações do agachamento', false],
+  ])('%s', (text, expected) => {
+    expect(hasToolMarkup(text)).toBe(expected);
+  });
+});
 
 describe('leitura de chamadas de ferramenta em fluxo', () => {
   it('chat completions junta os pedaços de cada chamada pelo índice, na ordem do índice', async () => {

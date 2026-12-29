@@ -18,6 +18,8 @@ function setup(message: string, reply: FlowReply = { status: 'INFORMED', reply: 
     flow: vi.fn<AgentToolPorts['flow']>(async () => reply),
     moveSession: vi.fn<AgentToolPorts['moveSession']>(async () => reply),
     recordWeight: vi.fn<AgentToolPorts['recordWeight']>(async () => reply),
+    recordWorkout: vi.fn<AgentToolPorts['recordWorkout']>(async () => reply),
+    shoppingList: vi.fn<AgentToolPorts['shoppingList']>(async () => reply),
     openCase: vi.fn<AgentToolPorts['openCase']>(async () => reply),
     evidence: vi.fn<AgentToolPorts['evidence']>(async () => []),
   };
@@ -87,6 +89,124 @@ describe('resultado de um fluxo para o agente', () => {
     expect(
       toolResultOf({ status: 'INFORMED', reply: 'link' }, { informed: 'INFO', verbatim: true }),
     ).toEqual({ status: 'INFO', facts: {}, literal: 'link' });
+  });
+});
+
+describe('lista_de_compras', () => {
+  it('manda a lista calculada para os dias e as opções pedidas', async () => {
+    const { ports, call, gate } = setup('lista do mercado para 15 dias, variando as opções', {
+      status: 'INFORMED',
+      reply: 'Lista de compras para 15 dias',
+    });
+    expect(await call('lista_de_compras', { dias: 15, opcoes: 'TODAS' })).toEqual({
+      status: 'INFO',
+      enviadoAoAluno: 'Lista de compras para 15 dias',
+    });
+    expect(ports.shoppingList).toHaveBeenCalledWith({ days: 15, everyOption: true });
+    expect(gate.literals()).toEqual(['Lista de compras para 15 dias']);
+  });
+
+  it('sem cardápio no plano, diz que não achou em vez de inventar', async () => {
+    const { ports, call } = setup('me passa a lista do mercado');
+    ports.shoppingList.mockResolvedValue(null);
+    expect(await call('lista_de_compras', { dias: 7, opcoes: 'A' })).toMatchObject({
+      status: 'NAO_ENCONTRADO',
+    });
+    expect(ports.shoppingList).toHaveBeenCalledWith({ days: 7, everyOption: false });
+  });
+});
+
+describe('registrar_treino', () => {
+  const planned = { dia: '2026-12-21', treino: 'DO_PLANO', modalidade: 'MUSCULACAO' };
+
+  it('o treino que ele conta vira treino feito, com os números que ele disse', async () => {
+    const said = 'treinei hoje, uns 50 min, esforço oito';
+    const { ports, call } = setup(said, { status: 'EXECUTED', reply: 'Registrei' });
+    expect(
+      await call('registrar_treino', { ...planned, trecho: said, minutos: 50, esforco: 8 }),
+    ).toEqual({ status: 'DONE', resultado: 'Registrei' });
+    expect(ports.recordWorkout).toHaveBeenCalledWith({
+      performedOn: '2026-12-21',
+      plannedOn: '2026-12-21',
+      modality: 'STRENGTH',
+      partial: false,
+      minutes: 50,
+      rpe: 8,
+      metrics: null,
+      said,
+    });
+  });
+
+  it.each([
+    ['corri 5 km em 28 minutos', 5, { distanceMeters: 5_000 }],
+    ['fiz 5,2 km', 5.2, { distanceMeters: 5_200 }],
+    ['corri 800 metros', 0.8, { distanceMeters: 800 }],
+    ['corri no parque', 5, null],
+  ])('a distância só entra se ele disse: %s', async (trecho, distancia_km, metrics) => {
+    const { ports, call } = setup(trecho);
+    await call('registrar_treino', { ...planned, modalidade: 'CORRIDA', trecho, distancia_km });
+    expect(ports.recordWorkout).toHaveBeenCalledWith(expect.objectContaining({ metrics }));
+  });
+
+  it('número que ele não disse fica em branco, sem recusar o registro', async () => {
+    const { ports, call } = setup('corri 5 km ontem, só metade do treino');
+    await call('registrar_treino', {
+      trecho: 'corri 5 km ontem, só metade do treino',
+      dia: '2026-12-20',
+      treino: 'DO_PLANO',
+      marcado_para: '2026-12-22',
+      modalidade: 'CORRIDA',
+      parcial: true,
+      minutos: 40,
+      esforco: 7,
+    });
+    expect(ports.recordWorkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        performedOn: '2026-12-20',
+        plannedOn: '2026-12-22',
+        modality: 'RUNNING',
+        partial: true,
+        minutes: null,
+        rpe: null,
+      }),
+    );
+  });
+
+  it('treino por conta própria não procura a agenda', async () => {
+    const { ports, call } = setup('fiz luta hoje por 1 hora, foi 9');
+    await call('registrar_treino', {
+      trecho: 'fiz luta hoje por 1 hora, foi 9',
+      dia: '2026-12-21',
+      treino: 'POR_CONTA',
+      modalidade: 'OUTRO_ESPORTE',
+      minutos: 60,
+      esforco: 9,
+    });
+    expect(ports.recordWorkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plannedOn: null,
+        modality: 'EXTERNAL_SPORT',
+        minutes: 60,
+        rpe: 9,
+      }),
+    );
+  });
+
+  it.each(['2026-12-22', '2026-12-13'])('dia %s fica fora do prazo', async (dia) => {
+    const { ports, call } = setup('treinei');
+    expect(await call('registrar_treino', { ...planned, trecho: 'treinei', dia })).toMatchObject({
+      status: 'FORA_DO_PRAZO',
+    });
+    expect(ports.recordWorkout).not.toHaveBeenCalled();
+  });
+
+  it('sem treino do plano no dia, devolve o caminho ao agente', async () => {
+    const { ports, call } = setup('treinei');
+    ports.recordWorkout.mockResolvedValue(null);
+    expect(await call('registrar_treino', { ...planned, trecho: 'treinei' })).toMatchObject({
+      status: 'NAO_ENCONTRADO',
+      motivo: expect.stringContaining('POR_CONTA'),
+    });
   });
 });
 
@@ -214,7 +334,8 @@ describe('treino e agenda', () => {
     ['2026-12-22', '2026-12-24', 'DONE'],
     ['2026-12-20', '2026-12-24', 'FORA_DO_PRAZO'],
     ['2026-12-22', '2026-12-28', 'FORA_DO_PRAZO'],
-    ['2026-12-28', '2026-12-24', 'FORA_DO_PRAZO'],
+    ['2026-12-28', '2026-12-24', 'DONE'],
+    ['2027-01-04', '2026-12-24', 'FORA_DO_PRAZO'],
     ['2026-12-22', '2026-12-20', 'FORA_DO_PRAZO'],
     ['2026-12-22', '2026-12-22', 'INVALIDO'],
   ])('mover de %s para %s: %s', async (de, para, status) => {

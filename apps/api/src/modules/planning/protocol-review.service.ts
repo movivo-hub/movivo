@@ -17,6 +17,7 @@ import {
   TenantDatabase,
   type TenantTransaction,
 } from '../../core/database/tenant-database.service';
+import { studentNow } from '../../core/time/student-clock';
 import type { CatalogExercise } from '../catalog/exercises/exercise-catalog';
 import { ExerciseCatalogProvider } from '../catalog/exercises/exercise-catalog-provider.service';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
@@ -40,9 +41,10 @@ import {
   goalStrategyOf,
   insertPlanSessions,
   baseWeekOf,
-  latestTrainingSessions,
+  latestTrainingWeek,
   scheduleWeek,
 } from './plan-publisher.service';
+import { planStartOn, trainedAround } from './plan-start';
 import { nextDeliveredVersion } from './plan-versions';
 import { parseStateView, type StateView } from './state-view';
 import { outputLanguageViolations } from './tasks/common';
@@ -124,7 +126,7 @@ export class ProtocolReviewService {
     const kind = protocolKindOf(action);
     const plan = await this.plan(userId, action);
     const strategy = await this.strategyOf(userId, plan.goalId);
-    const { view, today } = await this.readState(userId, now);
+    const { view, today, clock } = await this.readState(userId, now);
     const base = {
       planId: plan.id,
       version:
@@ -169,13 +171,21 @@ export class ProtocolReviewService {
       (await this.methodology.publishedOf('HYBRID'))?.parameters,
       (await this.methodology.publishedOf('RUNNING'))?.parameters,
     );
-    const weekStart = mondayOf(today);
-    const week = scheduleWeek(structure, schedule, weekStart, today);
+    const from =
+      plan.status === 'ACTIVE'
+        ? today
+        : planStartOn(clock, (await this.activeAction(userId, 'TRAINING')) !== null);
+    const weekStart = mondayOf(from);
+    const trained = await this.db.runAsSystem((tx) =>
+      trainedAround(tx, userId, { weekStart, today, from }),
+    );
+    const week = scheduleWeek(structure, schedule, weekStart, from, trained);
     const byKey = new Map(structure.sessions.map((s) => [s.key, s]));
     const model = baseWeekOf(structure, schedule, weekStart);
     return {
       kind,
       ...base,
+      startsOn: plan.status === 'ACTIVE' ? plan.startsOn : from,
       structure,
       weekModel: {
         sessions: model.sessions.map((s) => ({
@@ -192,7 +202,7 @@ export class ProtocolReviewService {
       },
       weekPreview: {
         weekStart,
-        startsOn: today,
+        startsOn: from,
         sessions: week.assignments.flatMap((a) => {
           const session = byKey.get(a.planSessionKey);
           return session
@@ -259,10 +269,9 @@ export class ProtocolReviewService {
       ];
       rejectIfAny(violations);
       const catalog = this.catalog.getAll();
-      const advisories = violations.filter((v) => !isBlocking(v)).map((v) => v.message);
       return {
         kind: 'TRAINING',
-        ...(advisories.length > 0 ? { advisories } : {}),
+        ...advisoriesOf(violations),
         structure: withPaceReferences(
           {
             ...request.structure,
@@ -278,8 +287,9 @@ export class ProtocolReviewService {
     const strategy = await this.strategyOf(userId, plan.goalId);
     const base = nutritionInputOf(view, doc.parameters, {
       strategy: request.structure.strategy,
-      sessions: await this.db.runAsSystem((tx) => latestTrainingSessions(tx, userId)),
+      week: await this.db.runAsSystem((tx) => latestTrainingWeek(tx, userId)),
       enduranceFocus: (strategy?.modalityFocus[0] ?? 'STRENGTH') !== 'STRENGTH',
+      learnedKcal: request.structure.energyAdjustmentKcal ?? 0,
     });
     if (!base) {
       throw new ConflictException('Faltam dados do aluno para conferir o plano alimentar.');
@@ -296,7 +306,7 @@ export class ProtocolReviewService {
     const rebuilt = rebuildNutrition(request.structure, input);
     violations.push(...rebuilt.violations);
     rejectIfAny(violations);
-    return { kind: 'NUTRITION', structure: rebuilt.structure };
+    return { kind: 'NUTRITION', ...advisoriesOf(violations), structure: rebuilt.structure };
   }
 
   async replaceDraft(
@@ -390,6 +400,7 @@ export class ProtocolReviewService {
       view,
       slices: state.slices as Record<string, unknown>,
       today: todayIn(timezone ?? null, now),
+      clock: studentNow(now, timezone),
     };
   }
 
@@ -433,6 +444,11 @@ export function exerciseOptionsOf(
       equipment: [...e.equipment],
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+function advisoriesOf(violations: readonly Violation[]): { advisories?: string[] } {
+  const advisories = violations.filter((v) => !isBlocking(v)).map((v) => v.message);
+  return advisories.length > 0 ? { advisories } : {};
 }
 
 export function rejectIfAny(violations: readonly Violation[]): void {

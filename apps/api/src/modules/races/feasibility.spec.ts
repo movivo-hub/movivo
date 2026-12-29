@@ -197,6 +197,55 @@ describe('assessRace', () => {
   });
 });
 
+describe('de onde parte o volume', () => {
+  const race = {
+    kind: 'ROAD_RUN' as const,
+    date: '2027-02-22',
+    distanceMeters: 10_000,
+    goalType: 'FINISH' as const,
+  };
+  const athlete = {
+    ageYears: 30,
+    level: 'BEGINNER' as const,
+    declaredWeeklyKm: 18,
+    bodyMassKg: 70,
+  };
+
+  it('aluno novo, com um treino registrado, não perde a base que declarou nem parece irregular', () => {
+    const assessment = assessRace(
+      input({ race, athlete, runs: runs(1, [{ meters: 5_000, seconds: 1_750 }]) }),
+      NOW,
+    );
+    expect(assessment.volume.currentWeeklyKm).toBe(18);
+    expect(assessment.risks).not.toContain('LOW_CONSISTENCY');
+    expect(assessment.basis).toMatchObject({ weeklyKm: 18, longestRunKm: 5 });
+  });
+
+  it('com três semanas de corrida, vale o que ele vem correndo', () => {
+    const assessment = assessRace(
+      input({
+        race,
+        athlete,
+        runs: runs(3, [
+          { meters: 8_000, seconds: 2_800 },
+          { meters: 12_000, seconds: 4_300 },
+          { meters: 6_000, seconds: 2_050 },
+        ]),
+      }),
+      NOW,
+    );
+    expect(assessment.volume.currentWeeklyKm).toBe(26);
+    expect(assessment.readiness).toBe('READY');
+  });
+
+  it('quem corre há mais de um mês e falta semanas aparece como irregular', () => {
+    const [recent] = runs(1, [{ meters: 6_000, seconds: 2_100 }]);
+    const old = { date: '2026-10-20', meters: 6_000, seconds: 2_100 };
+    const assessment = assessRace(input({ race, athlete, runs: recent ? [recent, old] : [] }), NOW);
+    expect(assessment.risks).toContain('LOW_CONSISTENCY');
+  });
+});
+
 describe('volume que a distância pede', () => {
   it('cresce com a distância e o prazo mínimo a partir do zero é maior para a maratona', () => {
     expect(distanceDemand(10_000).peakKm).toBeGreaterThan(distanceDemand(5_000).peakKm);

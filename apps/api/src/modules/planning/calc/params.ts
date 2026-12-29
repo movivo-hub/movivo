@@ -92,6 +92,17 @@ export function strengthRules(params: Params, level: RulesLevel): StrengthRules 
   };
 }
 
+export interface RecoveryDose {
+  setsFactor: number;
+  minRir: number;
+}
+
+export function recoveryDose(params: Params): RecoveryDose {
+  const reductionPct = asNumber(field(params, 'periodization', 'deloadVolumeReductionPct')) ?? 40;
+  const rir = rowsAsRanges(params, 'intensity', 'rirByPhase', 'rir')['DELOAD'];
+  return { setsFactor: 1 - reductionPct / 100, minRir: rir?.min ?? 4 };
+}
+
 export interface RunningRules {
   easySharePct: number | null;
   qualitySessionsPerWeekMax: number | null;

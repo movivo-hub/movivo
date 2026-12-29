@@ -1,6 +1,6 @@
+import { splitWhatsappBubbles } from '@movivo/shared';
 import { describe, expect, it } from 'vitest';
 
-import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
 import { languageViolations } from '../planning/tasks/common';
 import { dailyLinkMessage, greetingFor, listTitles } from './messages';
 
@@ -17,20 +17,31 @@ describe('mensagem do link diário', () => {
     expect(listTitles(['A', 'B', 'C'])).toBe('A, B e C');
   });
 
-  it('traz o link em balões separados e respeita os guardrails de linguagem', () => {
-    const text = dailyLinkMessage('Ana', ['Força A'], 'https://movivo.test/hoje/abc', 'Bom dia');
-    expect(text.split(WHATSAPP_BUBBLE_SEPARATOR)).toHaveLength(3);
+  const day = {
+    firstName: 'Ana',
+    greeting: 'Bom dia',
+    link: 'https://movivo.test/hoje/abc',
+    nutrition: true,
+  };
+
+  it('chega às 4h como uma mensagem só e respeita os guardrails de linguagem', () => {
+    const text = dailyLinkMessage({ ...day, titles: ['Força A'] });
+    expect(splitWhatsappBubbles(text)).toEqual([text]);
+    expect(text).toContain('Bom dia, *Ana*! Hoje no seu plano: *Força A*.');
     expect(text).toContain('https://movivo.test/hoje/abc');
     expect(languageViolations(text, 'text')).toEqual([]);
     expect(text).not.toMatch(/falhou|preguiça|perdeu/i);
   });
 
   it('em dia sem treino, convida para o check-in, a alimentação e a evolução, sem falar em iniciar treino', () => {
-    const text = dailyLinkMessage('Ana', [], 'https://movivo.test/hoje/abc', 'Bom dia');
-    expect(text.split(WHATSAPP_BUBBLE_SEPARATOR)).toEqual([
-      'Bom dia, *Ana*! Hoje não tem treino no seu plano.',
-      'Abra aqui para contar como você está, registrar suas refeições e ver sua evolução: https://movivo.test/hoje/abc',
-    ]);
+    const text = dailyLinkMessage({ ...day, titles: [] });
+    expect(text).toBe(
+      'Bom dia, *Ana*! Hoje não tem treino no seu plano.\n\nAbra aqui para contar como você está, registrar suas refeições e ver sua evolução: https://movivo.test/hoje/abc',
+    );
     expect(languageViolations(text, 'text')).toEqual([]);
+  });
+
+  it('quem deixou a alimentação de fora não é convidado a registrar refeição', () => {
+    expect(dailyLinkMessage({ ...day, titles: [], nutrition: false })).not.toMatch(/refeiç/);
   });
 });

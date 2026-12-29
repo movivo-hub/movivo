@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { defineAgentTask, type AgentTask, type Violation } from '../../../core/agents/agent-task';
 import { withConversationV2 } from '../../../core/agents/text-output';
 
-export const professionalInstructionSchema = z.string().trim().min(1).max(1_000).optional();
+export const professionalInstructionSchema = z.string().trim().min(1).max(6_000).optional();
 
 export const PROFESSIONAL_INSTRUCTION_RULE =
   'Se "professionalInstruction" vier preenchida, é a orientação do profissional responsável que revisou este protocolo: siga-a com prioridade sobre preferências e escolhas de estilo, mas NUNCA acima da segurança e das limitações do aluno.';

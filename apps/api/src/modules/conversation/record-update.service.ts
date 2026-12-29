@@ -20,17 +20,27 @@ import { TenantDatabase } from '../../core/database/tenant-database.service';
 import { ExerciseCatalogProvider } from '../catalog/exercises/exercise-catalog-provider.service';
 import { DecisionExecutor } from '../coaching/decision/decision-executor.service';
 import { DomainEventRecorder } from '../domain-events/domain-event-recorder';
-import { FOOD_CHANGE_DOMAIN, planMentionsFood } from '../planning/food-change';
+import { FOOD_CHANGE_DOMAIN, planMentionsFood, planOffersAllergen } from '../planning/food-change';
 import { PublishedMethodologyReader } from '../methodology/published-methodology.reader';
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { fold } from '../planning/tasks/common';
+import { CommitmentService } from '../student-state/commitment.service';
+import {
+  CONTACT_DOMAIN,
+  MESSAGE_VOLUME,
+  NUTRITION_FOLLOW_UP,
+} from '../student-state/contact-preferences';
+import { FoodAllergyService } from '../student-state/food-allergy.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { saveDailyCheckIn } from '../training/daily-check-in';
+import { cameFromChat } from '../training/workout-log';
+import { WorkoutLogService } from '../training/workout-log.service';
 import { DomainCommands } from './domain-commands.service';
 import { KEEP_ORDER_AFTER_MISS } from '../student-state/onboarding-projection';
 import {
   recordUpdateTask,
+  type FoodOperation,
   type RecordOperation,
   type RecordUpdateInput,
 } from './record-update-task';
@@ -65,7 +75,7 @@ const CHECKIN_LABELS = {
   sleep: 'sono',
   soreness: 'corpo',
   mood: 'ânimo',
-  stress: 'estresse',
+  stress: 'tranquilidade',
 } as const;
 const NUTRITION_LABELS = { ON_TRACK: 'dentro do plano', PARTIAL: 'em parte', OFF: 'fora do plano' };
 const RESTRICTION_LABELS: Record<
@@ -80,6 +90,13 @@ const RESTRICTION_LABELS: Record<
   KOSHER: 'kosher',
   OTHER: 'restrição alimentar',
 };
+const CONTACT_LABELS = {
+  FEWER:
+    'Vou te mandar menos mensagens, e mais curtas: ficam o link nos dias de treino, a conversa de domingo e as respostas ao que você mandar',
+  NORMAL: 'Volto a te acompanhar no ritmo de antes',
+  OFF: 'Não pergunto mais sobre a sua alimentação. Quando quiser voltar, é só me dizer',
+  ON: 'Volto a acompanhar a sua alimentação com você',
+};
 const COOKING_LABELS = { NONE: 'não cozinha', BASIC: 'cozinha o básico', GOOD: 'cozinha bem' };
 
 export const FOOD_PLAN_REBUILD_MESSAGE =
@@ -89,7 +106,14 @@ export const FOOD_PLAN_UNCHANGED_MESSAGE =
 export const FOOD_CONTEXT_MESSAGE =
   'Isso já vale para as próximas sugestões e para o seu próximo plano alimentar. Se quiser trocar algo do cardápio atual, é só me pedir.';
 
-export type FoodChange = { kind: 'RESTRICTION'; label: string } | { kind: 'DISLIKE'; food: string };
+const enumerate = new Intl.ListFormat('pt-BR');
+export const leaveOutMessage = (foods: readonly string[]) =>
+  `Até ele chegar, não coma nada com ${enumerate.format(foods)}, mesmo que apareça no plano de agora.`;
+
+export type FoodChange =
+  | { kind: 'RESTRICTION'; label: string }
+  | { kind: 'ALLERGY'; food: string }
+  | { kind: 'DISLIKE'; food: string };
 
 export function foodChangeOf(operation: RecordOperation): FoodChange | null {
   if (operation.type === 'DIETARY_RESTRICTION') {
@@ -98,10 +122,23 @@ export function foodChangeOf(operation: RecordOperation): FoodChange | null {
       label: operation.description ?? RESTRICTION_LABELS[operation.restriction],
     };
   }
+  if (operation.type === 'FOOD_ALLERGY') return { kind: 'ALLERGY', food: operation.allergen };
   if (operation.type === 'FOOD_PREFERENCE' && operation.value === 'DISLIKES') {
     return { kind: 'DISLIKE', food: operation.food };
   }
   return null;
+}
+
+function changeText(change: FoodChange): string {
+  if (change.kind === 'RESTRICTION') return `passou a seguir ${change.label}`;
+  return `${change.kind === 'ALLERGY' ? 'não pode comer' : 'não come'} ${change.food}`;
+}
+
+function touchesPlan(change: FoodChange, planStructure: unknown): boolean {
+  if (change.kind === 'RESTRICTION') return true;
+  return change.kind === 'ALLERGY'
+    ? planOffersAllergen(planStructure, change.food)
+    : planMentionsFood(planStructure, change.food);
 }
 
 export function foodChangesToApply(
@@ -109,10 +146,7 @@ export function foodChangesToApply(
   planStructure: unknown,
 ): string[] {
   if (planStructure === null || planStructure === undefined) return [];
-  return changes.flatMap((change) => {
-    if (change.kind === 'RESTRICTION') return [`passou a seguir ${change.label}`];
-    return planMentionsFood(planStructure, change.food) ? [`não come ${change.food}`] : [];
-  });
+  return changes.filter((change) => touchesPlan(change, planStructure)).map(changeText);
 }
 
 export function foodPreferenceKey(food: string): string {
@@ -149,6 +183,9 @@ export class RecordUpdateService {
     private readonly commands: DomainCommands,
     private readonly catalog: ExerciseCatalogProvider,
     private readonly events: DomainEventRecorder,
+    private readonly workouts: WorkoutLogService,
+    private readonly commitments: CommitmentService,
+    private readonly allergies: FoodAllergyService,
     private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(RecordUpdateService.name);
@@ -184,11 +221,9 @@ export class RecordUpdateService {
       const line = await this.apply(userId, operation, snapshot);
       if (!line) continue;
       lines.push(line);
-      if (operation.type === 'FOOD_PREFERENCE' || operation.type === 'DIETARY_RESTRICTION') {
-        contextChanged = true;
-      }
       const change = foodChangeOf(operation);
       if (change) foodChanges.push(change);
+      if (change || operation.type === 'FOOD_PREFERENCE') contextChanged = true;
     }
     const foodPlan =
       foodChanges.length > 0 ? await this.requestFoodRebuild(userId, foodChanges) : null;
@@ -205,8 +240,15 @@ export class RecordUpdateService {
     const blocks: string[] = [];
     if (lines.length > 0) {
       blocks.push(`Pronto, atualizei:\n${lines.map((line) => `- ${line}`).join('\n')}`);
-      if (foodPlan === 'REBUILD') blocks.push(FOOD_PLAN_REBUILD_MESSAGE);
-      else if (foodPlan === 'UNCHANGED') blocks.push(FOOD_PLAN_UNCHANGED_MESSAGE);
+      if (foodPlan === 'REBUILD') {
+        const forbidden = foodChanges.flatMap((c) => (c.kind === 'ALLERGY' ? [c.food] : []));
+        blocks.push(
+          [
+            FOOD_PLAN_REBUILD_MESSAGE,
+            ...(forbidden.length > 0 ? [leaveOutMessage(forbidden)] : []),
+          ].join(' '),
+        );
+      } else if (foodPlan === 'UNCHANGED') blocks.push(FOOD_PLAN_UNCHANGED_MESSAGE);
       else if (contextChanged) blocks.push(FOOD_CONTEXT_MESSAGE);
     }
     if (output.clarification) blocks.push(output.clarification);
@@ -232,6 +274,22 @@ export class RecordUpdateService {
       snapshot,
     );
     return { status: 'EXECUTED', reply };
+  }
+
+  async recordFood(
+    userId: string,
+    operations: readonly FoodOperation[],
+    now: Date = new Date(),
+  ): Promise<string[]> {
+    const snapshot = await this.snapshot(userId, now);
+    const recorded: string[] = [];
+    for (const operation of operations) {
+      if (!(await this.apply(userId, operation, snapshot))) continue;
+      const change = foodChangeOf(operation);
+      if (change) recorded.push(changeText(change));
+      else if (operation.type === 'FOOD_PREFERENCE') recorded.push(`gosta de ${operation.food}`);
+    }
+    return recorded;
   }
 
   private async requestFoodRebuild(
@@ -273,6 +331,7 @@ export class RecordUpdateService {
           modality: sessionExecutions.modality,
           rpe: sessionExecutions.rpe,
           durationMinutes: sessionExecutions.durationMinutes,
+          source: sessionExecutions.source,
           title: planSessions.title,
         })
         .from(sessionExecutions)
@@ -311,6 +370,7 @@ export class RecordUpdateService {
           modality: execution.modality,
           rpe: execution.rpe,
           durationMinutes: execution.durationMinutes,
+          toldInChat: cameFromChat(execution.source),
           exercises: [...byExercise.entries()].slice(0, 24).map(([exerciseId, rows]) => ({
             exerciseId,
             name: nameOf(exerciseId),
@@ -496,6 +556,14 @@ export class RecordUpdateService {
         ].filter(Boolean);
         return `Treino de ${ddmm(workout.date)}: ${parts.join(' e ')}`;
       }
+      case 'WORKOUT_REMOVE': {
+        const executionId = snapshot.executionIds.get(operation.workoutRef);
+        const workout = input.workouts.find((w) => w.ref === operation.workoutRef);
+        if (!executionId || !workout) return null;
+        return (await this.workouts.remove(userId, executionId))
+          ? `Treino de ${ddmm(workout.date)}: apaguei o registro`
+          : null;
+      }
       case 'DAILY_CHECKIN': {
         const { type: _type, date, ...answers } = operation;
         await this.db.runAsUser(userId, 'USER', (tx) =>
@@ -503,7 +571,10 @@ export class RecordUpdateService {
         );
         const parts = (Object.keys(CHECKIN_LABELS) as (keyof typeof CHECKIN_LABELS)[])
           .filter((key) => typeof answers[key] === 'number')
-          .map((key) => `${CHECKIN_LABELS[key]} ${answers[key]}`);
+          .map((key) => {
+            const score = Number(answers[key]);
+            return `${CHECKIN_LABELS[key]} ${key === 'stress' ? 6 - score : score}`;
+          });
         if (answers.nutrition) parts.push(`alimentação ${NUTRITION_LABELS[answers.nutrition]}`);
         return `Check-in de ${ddmm(date)}: ${parts.join(', ')}`;
       }
@@ -578,12 +649,27 @@ export class RecordUpdateService {
         const outcome = await this.executor.decideAndRun(
           userId,
           recordUpdateTask.id,
-          proposal(action, 'O aluno informou uma restrição alimentar pelo WhatsApp.'),
+          proposal(action, 'O aluno informou uma restrição alimentar.'),
           (tx) => this.commands.recordConstraint(tx, userId, action, input.today),
         );
         if (outcome.verdict !== 'EXECUTE') return null;
         const label = RESTRICTION_LABELS[operation.restriction] ?? 'restrição alimentar';
         return `Registrei a sua restrição: ${operation.description ?? label}`;
+      }
+      case 'FOOD_ALLERGY': {
+        const { allergen, severity } = operation;
+        if (await this.allergies.add(userId, { allergen, severity })) {
+          return `${severity === 'INTOLERANCE' ? 'Intolerância' : 'Alergia'} a ${allergen}: anotada`;
+        }
+        const recorded = await this.recordPreference(userId, {
+          domain: 'FOOD',
+          key: foodPreferenceKey(allergen),
+          value: 'DISLIKES',
+          strength: 'STRONG',
+          origin: 'DECLARED',
+          confidence: 95,
+        });
+        return recorded ? `Anotei que você não come ${allergen}` : null;
       }
       case 'SCHEDULE_PREFERENCE': {
         const recorded = await this.recordPreference(userId, {
@@ -598,6 +684,28 @@ export class RecordUpdateService {
         return operation.keepOrderAfterMiss
           ? 'Combinado: se você faltar um treino, os dias seguintes continuam como estão, sem reorganizar nem repor.'
           : 'Combinado: se você faltar um treino, eu te ajudo a reorganizar o resto da semana.';
+      }
+      case 'CONTACT_PREFERENCE': {
+        const { messages, nutrition } = operation;
+        const requests = [
+          { key: MESSAGE_VOLUME, value: messages },
+          { key: NUTRITION_FOLLOW_UP, value: nutrition },
+        ];
+        const lines: string[] = [];
+        for (const { key, value } of requests) {
+          if (!value) continue;
+          const recorded = await this.recordPreference(userId, {
+            domain: CONTACT_DOMAIN,
+            key,
+            value,
+            strength: 'STRONG',
+            origin: 'DECLARED',
+            confidence: 95,
+          });
+          if (recorded) lines.push(CONTACT_LABELS[value]);
+        }
+        if (nutrition === 'OFF') await this.commitments.drop(userId, 'NUTRITION');
+        return lines.join('. ') || null;
       }
       case 'PROFILE': {
         const changed = await this.db.runAsUser(userId, 'USER', async (tx) => {
@@ -647,11 +755,8 @@ export class RecordUpdateService {
     const outcome = await this.executor.decideAndRun(
       userId,
       recordUpdateTask.id,
-      proposal(
-        { type: 'RECORD_PREFERENCE', preference },
-        'O aluno declarou esta preferência pelo WhatsApp.',
-      ),
-      (tx) => this.commands.recordPreference(tx, userId, preference, ['whatsapp']),
+      proposal({ type: 'RECORD_PREFERENCE', preference }, 'O aluno declarou esta preferência.'),
+      (tx) => this.commands.recordPreference(tx, userId, preference, ['relato do aluno']),
     );
     return outcome.verdict === 'EXECUTE';
   }

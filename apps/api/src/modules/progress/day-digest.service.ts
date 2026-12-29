@@ -13,7 +13,11 @@ import {
   studentDayDigests,
 } from '../../core/database/schema';
 import { TenantDatabase } from '../../core/database/tenant-database.service';
-import { mergeObservationScales, type DayScales } from '../student-state/observations';
+import {
+  mergeObservationScales,
+  sleepHoursOf,
+  type DayScales,
+} from '../student-state/observations';
 import { ObservationService } from '../student-state/observation.service';
 import { buildDayDigest, type DayDigest } from './day-digest';
 
@@ -102,9 +106,7 @@ export class DayDigestService {
         date,
         scales: mergeObservationScales(base, reports),
         nutritionCheck: (check?.nutrition as DayDigest['nutritionCheck']) ?? null,
-        checkInSleepHours: check?.sleepMinutes
-          ? Math.round((check.sleepMinutes / 60) * 10) / 10
-          : null,
+        checkInSleepHours: sleepHoursOf(check?.sleepMinutes),
         observations: reports,
         sessions,
         executions,

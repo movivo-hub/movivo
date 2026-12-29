@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ageOn,
+  daysBetween,
   DEFAULT_TIMEZONE,
   localDate,
   shiftDate,
@@ -51,6 +52,8 @@ describe('relógio do aluno', () => {
   it('anda dias no calendário sem depender do fuso do servidor', () => {
     expect(shiftDate('2026-12-31', 1)).toBe('2027-01-01');
     expect(shiftDate('2026-03-01', -1)).toBe('2026-02-28');
+    expect(daysBetween('2026-12-23', '2027-01-02')).toBe(10);
+    expect(daysBetween('2026-12-23', '2026-12-20')).toBe(-3);
   });
 
   it('conta a idade pela data local, completando anos no dia do aniversário', () => {

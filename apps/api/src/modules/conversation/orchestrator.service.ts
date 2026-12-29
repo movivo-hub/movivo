@@ -80,6 +80,7 @@ import {
   contraindicationsOf,
   dislikedExerciseIds,
   exercisePreference,
+  venueOf,
 } from '../planning/inputs';
 import { fold, healthRecords } from '../planning/tasks/common';
 import { parseStateView } from '../planning/state-view';
@@ -130,7 +131,7 @@ import { questionTopicOf, type QuestionTopic } from './question-domains';
 import { modelPolicyFor, withPolicy, type Difficulty } from './model-policy';
 import { PENDING_FLOW } from './pending-flows';
 import { withReplyTo } from './reply-context';
-import { isSlotOnlyChange, slotLabel } from './routine-change';
+import { alreadyInSlot, isSlotOnlyChange, planInstruction, slotLabel } from './routine-change';
 import {
   dayLabel,
   nearestFreeDay,
@@ -175,6 +176,7 @@ import {
   yesOrNo,
 } from './conversation-guards';
 import { ExecutionService } from '../training/execution.service';
+import { WorkoutLogService, type StudentClock } from '../training/workout-log.service';
 import {
   FAILED,
   joinBubbles,
@@ -195,6 +197,8 @@ import {
 } from './route-task';
 
 const PROCESSED_TTL_SECONDS = 86_400;
+const LEFT_WITHOUT_ANSWER_SUMMARY =
+  'Mensagem do aluno ficou sem resposta: foram várias tentativas em cerca de 25 minutos, todas com falha. Leia a conversa e responda pelo painel.';
 const ALERT_REPEAT_WINDOW_SECONDS = 30 * 60;
 const GREETING_INTRO_TTL_SECONDS = 365 * 86_400;
 const WORKOUT_LINK_TTL_SECONDS = 3 * 3600;
@@ -350,6 +354,7 @@ export class ConversationOrchestrator {
     private readonly records: RecordUpdateService,
     private readonly links: TrainingLinkService,
     private readonly executions: ExecutionService,
+    private readonly workouts: WorkoutLogService,
     private readonly outbox: OutboxRelay,
     private readonly observations: ObservationService,
     private readonly queues: QueueManager,
@@ -372,6 +377,29 @@ export class ConversationOrchestrator {
   }
 
   async handle(input: HandleInput): Promise<HandleResult> {
+    const processed = input.messageIds.map((id) =>
+      this.keys.forUser(input.userId, 'conversation', 'processed', id),
+    );
+    if (processed.length > 0 && (await this.redis.exists(...processed)) === processed.length) {
+      return { status: 'DUPLICATE', reply: null };
+    }
+    const result = await this.respond(input);
+    for (const key of processed) await this.redis.set(key, '1', 'EX', PROCESSED_TTL_SECONDS);
+    return result;
+  }
+
+  async leftWithoutAnswer(userId: string): Promise<void> {
+    await this.openCase(
+      userId,
+      'NO_APPLICABLE_POLICY',
+      'GENERAL',
+      LEFT_WITHOUT_ANSWER_SUMMARY,
+      'HIGH',
+      { source: 'WHATSAPP', cause: 'LEFT_WITHOUT_ANSWER' },
+    );
+  }
+
+  private async respond(input: HandleInput): Promise<HandleResult> {
     const result = await this.route(input);
     if (!result.situation) return result;
     const { situation, ...rest } = result;
@@ -420,15 +448,6 @@ export class ConversationOrchestrator {
   private async route(input: HandleInput): Promise<HandleResult> {
     const { userId, text } = input;
     const now = input.now ?? new Date();
-
-    const fresh: string[] = [];
-    for (const id of input.messageIds) {
-      const key = this.keys.forUser(userId, 'conversation', 'processed', id);
-      if ((await this.redis.set(key, '1', 'EX', PROCESSED_TTL_SECONDS, 'NX')) !== null)
-        fresh.push(id);
-    }
-    if (input.messageIds.length > 0 && fresh.length === 0)
-      return { status: 'DUPLICATE', reply: null };
     const proposal = await this.takeScheduleProposal(userId, input.receivedAt);
 
     const sources = withReplyTo(this.sources(userId, now), input.replyTo);
@@ -465,7 +484,7 @@ export class ConversationOrchestrator {
     const confirmedWeek = await this.availabilityAnswer(userId, text, view, today, now);
     if (confirmedWeek) return confirmedWeek;
 
-    const closed = await this.openWorkoutAnswer(userId, text, now);
+    const closed = await this.openWorkoutAnswer(userId, text, { now, today });
     if (closed) return closed;
 
     const clarified = await this.scheduleClarifyAnswer(userId, text, view, today, speaker);
@@ -635,6 +654,13 @@ export class ConversationOrchestrator {
           this.dispatch(factsCtx, classificationOf({ ...intent, text: excerpt }, routed), excerpt),
         moveSession: (from, to) => this.moveByDate(userId, from, to, ctx.today, text),
         recordWeight: (kg) => this.records.recordWeight(userId, kg, ctx.now),
+        recordWorkout: async (report) => {
+          const logged = await this.workouts.record(userId, report, ctx);
+          return (
+            logged && { status: 'EXECUTED', reply: msg.workoutLoggedMessage(logged, ctx.today) }
+          );
+        },
+        shoppingList: (request) => this.mealCoach.shoppingList(userId, request),
         openCase: async (summary) => {
           const domain = holdDomainOf(agentTopicsOf(routed.items).topic);
           await this.openCase(userId, 'NO_APPLICABLE_POLICY', domain, summary, 'NORMAL');
@@ -766,7 +792,7 @@ export class ConversationOrchestrator {
     }
     const settled = asking ? withAskingRecord(plan, setAside) : plan;
     const flow = asking ?? (settled.flow ? await this.outcomeOf(ctx, settled.flow, routed) : null);
-    const link = plan.link ? msg.linkMessage(await this.links.shortUrl(ctx.userId)) : null;
+    const link = plan.link ? msg.linkMessage(await this.links.current(ctx.userId, ctx.now)) : null;
     const executed = [...records, ...(flow ? [flow] : [])].map((outcome) => outcome.status);
     const literal = records.map((outcome) => outcome.reply);
     if (!needsVoice(settled, records)) {
@@ -830,7 +856,7 @@ export class ConversationOrchestrator {
       (intent.intent === 'RECORD_UPDATE' || intent.intent === 'WORKOUT_REPORT') &&
       mentionsUnfinishedWorkout(text)
     ) {
-      return this.workoutReport(userId, text, speaker, today, now, intent.intent);
+      return this.workoutReport(userId, text, speaker, { now, today }, intent.intent);
     }
 
     switch (intent.intent) {
@@ -919,11 +945,11 @@ export class ConversationOrchestrator {
         };
       }
       case 'WORKOUT_REPORT':
-        return this.workoutReport(userId, text, speaker, today, now, intent.intent);
+        return this.workoutReport(userId, text, speaker, { now, today }, intent.intent);
       case 'LINK_REQUEST':
         return {
           status: 'INFORMED',
-          reply: msg.linkMessage(await this.links.shortUrl(userId)),
+          reply: msg.linkMessage(await this.links.current(userId, now)),
           intent: intent.intent,
         };
       case 'HUMAN_REVIEW':
@@ -1109,7 +1135,7 @@ export class ConversationOrchestrator {
       fallback: msg.PAIN_MESSAGE,
     });
     if (!asksForLink(text) || !result.reply) return result;
-    const link = msg.linkMessage(await this.links.shortUrl(userId));
+    const link = msg.linkMessage(await this.links.current(userId));
     return { ...result, reply: `${result.reply}${WHATSAPP_BUBBLE_SEPARATOR}${link}` };
   }
 
@@ -1139,19 +1165,19 @@ export class ConversationOrchestrator {
     userId: string,
     text: string,
     speaker: Speaker,
-    today: string,
-    now: Date,
+    clock: StudentClock,
     intentLabel: string,
   ): Promise<HandleResult> {
+    const { today } = clock;
     const recent = await this.recentExecutions(userId, today);
     const open = recent.find((execution) => execution.status === 'IN_PROGRESS');
     if (open) {
-      const minutes = minutesOf(text);
-      if (minutes !== null) return this.closeOpenWorkout(userId, open, minutes, now);
-      if (saysWorkoutNotDone(text)) return this.abandonOpenWorkout(userId, open, now);
+      const closed = await this.settleOpenWorkout(userId, open, text, clock);
+      if (closed) return closed;
+      const { id, title, performedOn } = open;
       await this.redis.set(
         this.openWorkoutKey(userId),
-        JSON.stringify({ id: open.id, title: open.title }),
+        JSON.stringify({ id, title, performedOn } satisfies msg.OpenWorkout),
         'EX',
         OPEN_WORKOUT_TTL_SECONDS,
       );
@@ -1159,12 +1185,12 @@ export class ConversationOrchestrator {
         return this.answer(userId, text, 'TRAINING', speaker, intentLabel, {
           situation: {
             kind: 'OPEN_WORKOUT',
-            facts: { title: open.title ?? 'treino de hoje' },
+            facts: { workout: msg.openWorkoutName(open, today) },
             mustInclude: [],
           },
         });
       }
-      return { status: 'ASKED', reply: msg.workoutOpenMessage(open.title), intent: intentLabel };
+      return { status: 'ASKED', reply: msg.workoutOpenMessage(open, today), intent: intentLabel };
     }
     const doneToday = recent.some(
       (execution) =>
@@ -1192,21 +1218,28 @@ export class ConversationOrchestrator {
   private async openWorkoutAnswer(
     userId: string,
     text: string,
-    now: Date,
+    clock: StudentClock,
   ): Promise<HandleResult | null> {
     const raw = await this.redis.get(this.openWorkoutKey(userId));
     if (!raw || !isShortAnswer(text)) return null;
-    const open = JSON.parse(raw) as { id: string; title: string | null };
+    return this.settleOpenWorkout(userId, JSON.parse(raw) as msg.OpenWorkout, text, clock);
+  }
+
+  private async settleOpenWorkout(
+    userId: string,
+    open: msg.OpenWorkout,
+    text: string,
+    clock: StudentClock,
+  ): Promise<HandleResult | null> {
     const minutes = minutesOf(text);
-    if (minutes !== null) return this.closeOpenWorkout(userId, open, minutes, now);
-    if (saysWorkoutNotDone(text)) return this.abandonOpenWorkout(userId, open, now);
-    return null;
+    if (minutes !== null) return this.closeOpenWorkout(userId, open, minutes, clock);
+    return saysWorkoutNotDone(text) ? this.abandonOpenWorkout(userId, open, clock) : null;
   }
 
   private async abandonOpenWorkout(
     userId: string,
-    open: { id: string; title: string | null },
-    now: Date,
+    open: msg.OpenWorkout,
+    { now, today }: StudentClock,
   ): Promise<HandleResult> {
     await this.redis.del(this.openWorkoutKey(userId));
     try {
@@ -1224,7 +1257,7 @@ export class ConversationOrchestrator {
     }
     return {
       status: 'EXECUTED',
-      reply: msg.workoutAbandonedMessage(open.title),
+      reply: msg.workoutAbandonedMessage(open, today),
       intent: 'WORKOUT_REPORT',
     };
   }
@@ -1239,9 +1272,9 @@ export class ConversationOrchestrator {
 
   private async closeOpenWorkout(
     userId: string,
-    open: { id: string; title: string | null },
+    open: msg.OpenWorkout,
     minutes: number,
-    now: Date,
+    { now, today }: StudentClock,
   ): Promise<HandleResult> {
     await this.redis.del(this.openWorkoutKey(userId));
     try {
@@ -1267,7 +1300,7 @@ export class ConversationOrchestrator {
     }
     return {
       status: 'EXECUTED',
-      reply: msg.workoutClosedMessage(open.title, minutes),
+      reply: msg.workoutClosedMessage(open, today, minutes),
       intent: 'WORKOUT_REPORT',
     };
   }
@@ -1517,7 +1550,13 @@ export class ConversationOrchestrator {
   ): Promise<HandleResult> {
     const intent = 'SESSION_MOVE';
     const week = await this.weekSessions(userId, today);
-    const planned = week.filter((session) => session.date === from);
+    const broughtForward = mondayOf(from) !== mondayOf(today);
+    const taken = broughtForward ? week.find((session) => session.date === to) : undefined;
+    if (taken) {
+      return { status: 'ANSWERED', reply: msg.dayTakenMessage(taken.title, dayLabel(to, today)) };
+    }
+    const source = broughtForward ? await this.weekSessions(userId, from) : week;
+    const planned = source.filter((session) => session.date === from);
     const [session] = planned;
     if (session && planned.length === 1) {
       return this.applyMove(userId, session, to, week, today, intent, null, saysCannotTrain(text));
@@ -1558,7 +1597,7 @@ export class ConversationOrchestrator {
     }
     const action = {
       type: 'RESCHEDULE_WEEK' as const,
-      weekStart: mondayOf(today),
+      weekStart: mondayOf(session.date),
       assignments: [
         { planSessionKey: session.planSessionKey, date: target, slot: session.slot },
         ...(occupant && occupantDay
@@ -1768,7 +1807,12 @@ export class ConversationOrchestrator {
             maxSessionsPerWeek: view.availability.maxSessionsPerWeek,
           }
         : null,
-      modalities: view.training.modalities.map((m) => ({ modality: m.modality, level: m.level })),
+      modalities: view.training.modalities.map(({ modality, level }) => ({
+        modality,
+        level,
+        venue: venueOf(view, modality),
+      })),
+      currentGoal: view.goal?.declared.primary ?? null,
     };
     return { week, sessions, extra, input };
   }
@@ -1904,6 +1948,9 @@ export class ConversationOrchestrator {
       if (!constraint) return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
       const action = { type: 'RECORD_CONSTRAINT' as const, constraint };
       if (routine.slot && isSlotOnlyChange(routine, view.availability)) {
+        if (alreadyInSlot(routine.slot, view.availability)) {
+          return this.answer(userId, text, 'TRAINING', speaker, intentLabel);
+        }
         const slot = slotLabel(routine.slot);
         const kept = await this.executor.decideAndRun(
           userId,
@@ -1930,8 +1977,8 @@ export class ConversationOrchestrator {
         'conversation.change_routine',
         proposalOf(
           action,
-          `O aluno pediu para mudar a rotina de treinos: ${routine.instruction}`,
-          'O protocolo é refeito com a rotina nova (dias, tempo e modalidades).',
+          `O aluno pediu para mudar a rotina de treinos: ${planInstruction(routine)}`,
+          'O protocolo é refeito com o que ele pediu.',
         ),
         (tx) =>
           this.commands.changeRoutine(
@@ -1941,7 +1988,9 @@ export class ConversationOrchestrator {
             {
               addModality,
               removeModalities: routine.removeModalities ?? [],
-              instruction: routine.instruction,
+              goal: routine.goal ?? null,
+              venues: routine.venues ?? [],
+              instruction: planInstruction(routine),
             },
             today,
           ),

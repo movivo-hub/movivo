@@ -44,7 +44,13 @@ const WHEN_REQUESTED = [...ALWAYS, IS_DONE, OPENS_DONE, JUST_DONE, WENT_TO_DAY];
 const ACTION_FAMILIES: ReadonlyArray<{ said: RegExp; names: readonly string[] }> = [
   {
     said: /\b(registr|anot)(ei|amos|ad[oa]s?)\b/,
-    names: ['registrar_refeicao', 'registrar_agua', 'registrar_peso', 'corrigir_registro'],
+    names: [
+      'registrar_refeicao',
+      'registrar_agua',
+      'registrar_peso',
+      'registrar_treino',
+      'corrigir_registro',
+    ],
   },
   { said: /\btro(quei|camos|cad[oa]s?)\b/, names: ['trocar_exercicio'] },
   {

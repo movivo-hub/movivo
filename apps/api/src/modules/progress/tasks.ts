@@ -14,6 +14,7 @@ import {
 
 import { defineAgentTask, type Validator, type Violation } from '../../core/agents/agent-task';
 import type { Assertion, EvalCase } from '../../core/agents/eval-case';
+import { unsaidReasonViolations } from '../../core/agents/unsaid-reasons';
 import { fold, languageViolations, outputLanguageViolations } from '../planning/tasks/common';
 
 export const reviewInputSchema = z.object({
@@ -231,16 +232,24 @@ const reviewValidators: Validator<ReviewInput, ReviewOutput>[] = [
   },
 ];
 
+export const readingWithReasonsTold: Validator<unknown, unknown> = (input, output, { state }) => {
+  const { followUp: _review, ...told } = state;
+  return unsaidReasonViolations(output, { input, state: told });
+};
+
+export const WEEKS_GUIDE =
+  'Em "weeks", "planned" são as sessões do plano na semana: "done" foram feitas, "missed" passaram sem registro e "upcoming" ainda vão acontecer (não são falta). "ownWorkouts" são treinos por conta própria ou de outro esporte: contam como treino feito e merecem reconhecimento. "unfinished" são sessões que ele abriu e em que nada ficou registrado: pode ter treinado, então pergunte em vez de tratar como falta.';
+
 export const reviewTask = defineAgentTask<ReviewInput, ReviewOutput>({
   id: 'progress.weekly_review',
   role: 'Analista de progresso da MOVIVO. Você lê os números das últimas semanas de um aluno e ajuda o profissional a entender o que está acontecendo, sem julgar o aluno.',
-  instructions: `Os "signals" são fatos calculados dos números do aluno (não discuta se existem). Sua tarefa:
+  instructions: `Os "signals" são fatos calculados dos números do aluno (não discuta se existem). ${WEEKS_GUIDE} Sua tarefa:
 
 1. "status": ATTENTION se os sinais pedem acompanhamento, OFF_TRACK se há risco real de o aluno desistir ou de o plano deixar de funcionar.
 2. "summary": para o profissional, 2 a 3 frases: o que mudou nas semanas e por que importa.
 3. "hypotheses": até 3 explicações POSSÍVEIS para o que os números mostram (rotina, esforço alto demais, alimentação pouco registrada, volume acima do que o aluno sustenta...). Toda explicação é hipótese: use "pode ser", "talvez", "uma possibilidade é". Nunca afirme causa. Cada uma cita em "basedOn" as chaves dos sinais que a sustentam. Confiança LOW ou MEDIUM, nunca mais.
 4. "interventions": no máximo 2 ações, só dos tipos em "allowed". Prefira perguntar (ASK_STUDENT) quando a hipótese precisa de confirmação do aluno antes de mudar o plano. Mudar volume é só redução pequena (limites em "volumeBounds"); mudar energia só dentro de "energyBounds" e só quando o peso é o sinal. Cada ação cita os sinais em "basedOn" e diz em "expectedOutcome" como saber depois se funcionou.
-5. Textos ao aluno: português do Brasil, próximos, sem culpa, sem comparar com outras pessoas, sem prometer resultado, sem diagnóstico. Reconheça o que o aluno fez bem antes de pedir algo.
+5. Textos ao aluno: português do Brasil, próximos, sem culpa, sem comparar com outras pessoas, sem prometer resultado, sem diagnóstico. Quem leva a pergunta ou o recado ao aluno é o treinador ou a nutricionista, na conversa da semana logo depois da sua leitura: escreva só o ponto principal, sem saudação.
 6. Se vier "analyses", são as leituras dos analistas de recuperação e de hábitos: use-as para formar hipóteses e escolher a ação (inclusive o que o aluno fez bem), sempre citando os sinais em "basedOn".
 7. Leia "conversation" antes de propor ASK_STUDENT ou SEND_MESSAGE: não pergunte o que o aluno já respondeu nem o que outra mensagem recente já perguntou; se ele já explicou o motivo (por exemplo, que ainda vai começar), use isso em vez de perguntar.
 

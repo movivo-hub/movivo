@@ -418,6 +418,19 @@ describe('EvolutionHttpTransport (WhatsappTransport)', () => {
     expect(body.delay).toBeLessThanOrEqual(20_000);
   });
 
+  it('toda chamada tem prazo, maior que o "digitando" que a Evolution segura por 20 s', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetchSpy = mockConnectedSendFlow();
+    const t = new EvolutionHttpTransport('http://localhost:8081', 'k', logger);
+
+    await t.send({ to: '+5541999999999', text: 'oi' });
+
+    expect(fetchSpy.mock.calls.map(([, init]) => init?.signal)).toEqual(
+      timeout.mock.results.map(({ value }) => value as AbortSignal),
+    );
+    expect(timeout.mock.calls.every(([ms]) => ms > 20_000)).toBe(true);
+  });
+
   it('sendTemplate: PHONE_VERIFICATION_TEMPLATE renderiza o texto real e envia (com humanização)', async () => {
     randomSpy.mockReturnValue(0);
     const fetchSpy = mockConnectedSendFlow();

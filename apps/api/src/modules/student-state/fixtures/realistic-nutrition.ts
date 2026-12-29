@@ -1,5 +1,6 @@
 import type { DailyTargets, FreeMeals } from '@movivo/shared';
 
+import type { WeightOutlook } from '../../planning/calc/energy';
 import { nutritionToday, type TodayFoodLog } from '../nutrition-today';
 import { REALISTIC_LOCAL_TODAY } from './realistic-conversation';
 
@@ -161,7 +162,7 @@ const TODAY_LOGS: TodayFoodLog[] = [
       { label: 'Ovo mexido', grams: 100 },
       { label: 'Café com leite sem lactose', grams: 200 },
     ],
-    totals: { energyKcal: 380, proteinG: 22, carbsG: 45, fatG: 12 },
+    totals: { energyKcal: 380, proteinG: 22, carbsG: 45, fatG: 12, fiberG: 3 },
   },
   {
     meal: 'MORNING_SNACK',
@@ -169,7 +170,7 @@ const TODAY_LOGS: TodayFoodLog[] = [
       { label: 'Iogurte natural sem lactose', grams: 170 },
       { label: 'Banana', grams: 90 },
     ],
-    totals: { energyKcal: 190, proteinG: 12, carbsG: 22, fatG: 6 },
+    totals: { energyKcal: 190, proteinG: 12, carbsG: 22, fatG: 6, fiberG: 2 },
   },
   {
     meal: 'LUNCH',
@@ -179,7 +180,7 @@ const TODAY_LOGS: TodayFoodLog[] = [
       { label: 'Peito de frango grelhado', grams: 100 },
       { label: 'Salada de folhas com azeite', grams: 60 },
     ],
-    totals: { energyKcal: 550, proteinG: 30, carbsG: 60, fatG: 18 },
+    totals: { energyKcal: 550, proteinG: 30, carbsG: 60, fatG: 18, fiberG: 9 },
   },
 ];
 
@@ -220,6 +221,14 @@ export const REALISTIC_NUTRITION = {
     version: 3,
     strategy: 'RECOMPOSITION',
     targets: { trainingDay: TRAINING_DAY_TARGETS, restDay: REST_DAY_TARGETS },
+    restDayNote:
+      'Nos dias sem treino, coma metade da porção de arroz, massa, batata, mandioca ou pão no almoço e no jantar. O resto do cardápio continua igual.',
+    guidelines: [
+      'Beba água ao longo do dia e leve uma garrafa para os treinos.',
+      'Quando comer fora, monte o prato com uma proteína, uma porção de arroz ou massa e salada.',
+      'Se pular uma refeição, siga a próxima como está no cardápio.',
+    ],
+    supplements: [{ name: 'Creatina', guidance: '3 g por dia, em qualquer horário.' }],
     freeMeals: FREE_MEALS,
     meals: NUTRITION_MEALS,
   },
@@ -232,4 +241,5 @@ export const REALISTIC_NUTRITION = {
     logs: TODAY_LOGS,
   }),
   raceFueling: RACE_FUELING,
+  outlook: { weeks: 12, direction: 'LOSS', kg: { min: 1, max: 3 } } satisfies WeightOutlook,
 };

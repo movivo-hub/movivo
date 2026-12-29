@@ -13,6 +13,9 @@ import {
   type ReferencePerformance,
 } from '@movivo/shared';
 
+import { daysBetween } from '../../core/time/student-clock';
+import { WEEKS_READ, currentWeeklyKm } from '../planning/calc/running-volume';
+
 export type AthleteLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
 
 export interface FeasibilityRun {
@@ -53,6 +56,7 @@ export interface FeasibilityInput {
 type Range = { fastSeconds: number; slowSeconds: number };
 
 const DAY_MS = 86_400_000;
+const CONSISTENCY_WEEKS = 4;
 const RIEGEL = 1.06;
 const RIEGEL_LOW_VOLUME = 1.08;
 const RIEGEL_FAR_EXTRAPOLATION = 1.1;
@@ -92,10 +96,6 @@ const isRunningRace = (kind: RaceKind) => kind === 'ROAD_RUN' || kind === 'TRAIL
 
 export function taperWeeksFor(meters: number): number {
   return meters <= 10_000 ? 1 : 2;
-}
-
-export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 }
 
 function addDays(day: string, days: number): string {
@@ -174,7 +174,8 @@ interface ChosenReference {
 }
 
 interface WeeklyStats {
-  weeklyKm: number | null;
+  recorded: boolean;
+  trackedWeeks: number;
   longestRunKm: number | null;
   runningWeeksLast8: number;
 }
@@ -184,9 +185,10 @@ function weeklyStats(runs: readonly FeasibilityRun[], today: string): WeeklyStat
     const age = daysBetween(run.date, today);
     return age >= 0 && age < days;
   };
-  const last4 = runs.filter((run) => inWindow(run, 28));
-  const weeklyKm =
-    last4.length > 0 ? round1(last4.reduce((sum, run) => sum + run.meters, 0) / 4000) : null;
+  const trackedWeeks = Math.max(
+    0,
+    ...runs.map((run) => Math.floor(daysBetween(run.date, today) / 7) + 1),
+  );
   const last6 = runs.filter((run) => inWindow(run, 42));
   const longestRunKm =
     last6.length > 0 ? round1(Math.max(...last6.map((run) => run.meters)) / 1000) : null;
@@ -195,7 +197,12 @@ function weeklyStats(runs: readonly FeasibilityRun[], today: string): WeeklyStat
       .filter((run) => inWindow(run, 56))
       .map((run) => Math.floor(daysBetween(run.date, today) / 7)),
   );
-  return { weeklyKm, longestRunKm, runningWeeksLast8: weeks.size };
+  return {
+    recorded: runs.some((run) => inWindow(run, 28)),
+    trackedWeeks,
+    longestRunKm,
+    runningWeeksLast8: weeks.size,
+  };
 }
 
 function chooseReference(
@@ -313,9 +320,16 @@ export function assessRace(input: FeasibilityInput, now: Date = new Date()): Rac
   const buildWeeks = Math.max(0, weeksAvailable - taper);
 
   const stats = weeklyStats(input.runs, input.today);
-  const weeklyKm = stats.weeklyKm ?? athlete.declaredWeeklyKm;
+  const weeklyKm = currentWeeklyKm(
+    input.runs.map(({ date, meters }) => ({ date, km: meters / 1_000 })),
+    athlete.declaredWeeklyKm,
+    input.today,
+  );
   const currentKm = weeklyKm ?? 0;
-  const longestKm = stats.longestRunKm ?? round1(currentKm * 0.4);
+  const longestKm =
+    stats.longestRunKm !== null && stats.trackedWeeks >= WEEKS_READ
+      ? stats.longestRunKm
+      : Math.max(stats.longestRunKm ?? 0, round1(currentKm * 0.4));
   const demand = running ? distanceDemand(race.distanceMeters) : { peakKm: 0, longKm: 0 };
   const reach = reachableVolume(currentKm, longestKm, buildWeeks, increasePct);
   const readiness = readinessOf({ running, weeksAvailable, currentKm, longestKm, demand, reach });
@@ -323,7 +337,8 @@ export function assessRace(input: FeasibilityInput, now: Date = new Date()): Rac
     ? minWeeksFor(race.distanceMeters, currentKm, longestKm, increasePct, taper)
     : 8;
 
-  const lowConsistency = stats.weeklyKm !== null && stats.runningWeeksLast8 < 4;
+  const lowConsistency =
+    stats.trackedWeeks >= CONSISTENCY_WEEKS && stats.runningWeeksLast8 < CONSISTENCY_WEEKS;
   const risks: RaceRisk[] = [];
   if (input.risks.activePainOrInjury) risks.push('ACTIVE_PAIN_OR_INJURY');
   if (input.risks.blockingSignal) risks.push('SAFETY_SIGNAL');
@@ -385,7 +400,7 @@ export function assessRace(input: FeasibilityInput, now: Date = new Date()): Rac
     chosen.reference.source !== 'EXECUTION' &&
     chosen.ageWeeks <= STALE_REFERENCE_WEEKS &&
     chosen.ratio <= 2.5 &&
-    stats.weeklyKm !== null
+    stats.recorded
   ) {
     confidence = 'HIGH';
   } else if (chosen && chosen.ageWeeks <= 26 && chosen.ratio <= MAX_RELIABLE_RATIO) {
@@ -479,7 +494,7 @@ function gapsOf(
           },
     );
   }
-  if (ctx.running && ctx.stats.weeklyKm === null && input.athlete.declaredWeeklyKm === null) {
+  if (ctx.running && !ctx.stats.recorded && input.athlete.declaredWeeklyKm === null) {
     gaps.push({
       key: 'WEEKLY_VOLUME',
       importance: 'ESSENTIAL',

@@ -12,6 +12,7 @@ import {
 
 import { foodItems } from '../../../core/database/schema';
 import { TenantDatabase } from '../../../core/database/tenant-database.service';
+import { bestFood, findFoods } from './food-ranking';
 import { aiFoodCode, aiFoodName, computeTotals, searchName, searchTerms } from './food-totals';
 import type { TacoFood } from './taco-csv';
 
@@ -28,9 +29,7 @@ const SEARCH_LIMIT = 10;
 export class FoodCatalogService {
   constructor(private readonly db: TenantDatabase) {}
 
-  async search(query: string, limit = SEARCH_LIMIT): Promise<FoodMatch[]> {
-    const terms = searchTerms(query);
-    if (terms.length === 0) return [];
+  private activeFoods(): Promise<FoodMatch[]> {
     return this.db.runAsSystem((tx) =>
       tx
         .select({
@@ -40,18 +39,19 @@ export class FoodCatalogService {
           per100g: foodItems.per100g,
         })
         .from(foodItems)
-        .where(
-          and(
-            eq(foodItems.active, true),
-            ...terms.map((term) => ilike(foodItems.searchName, `%${term}%`)),
-          ),
-        )
-        .orderBy(
-          sql`case when ${foodItems.searchName} like ${`${terms[0]}%`} then 0 else 1 end`,
-          sql`length(${foodItems.searchName})`,
-        )
-        .limit(Math.min(limit, 50)),
+        .where(eq(foodItems.active, true)),
     );
+  }
+
+  async search(query: string, limit = SEARCH_LIMIT): Promise<FoodMatch[]> {
+    if (searchTerms(query).length === 0) return [];
+    return findFoods(query, await this.activeFoods()).slice(0, Math.min(limit, 50));
+  }
+
+  async bestMatches(labels: readonly string[]): Promise<(FoodMatch | null)[]> {
+    if (labels.length === 0) return [];
+    const foods = await this.activeFoods();
+    return labels.map((label) => bestFood(label, foods));
   }
 
   async candidates(query: string, limit = 10): Promise<FoodMatch[]> {

@@ -43,4 +43,15 @@ describe('asksAboutProduct', () => {
     expect(asksAboutProduct('Tem aplicativo para baixar?')).toBe(true);
     expect(asksAboutProduct('quantas séries de costas?')).toBe(false);
   });
+
+  it.each([
+    ['o que é essa reavaliação?', true],
+    ['quando começa o próximo ciclo?', true],
+    ['quando termina meu plano?', true],
+    ['quando acaba esse protocolo?', true],
+    ['meu ciclo atrasou', false],
+    ['que horas termina o treino?', false],
+  ])('fim do ciclo também é dúvida sobre o produto: %s', (message, expected) => {
+    expect(asksAboutProduct(message)).toBe(expected);
+  });
 });

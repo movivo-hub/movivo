@@ -119,6 +119,8 @@ export const explanationMessageOutputSchema = z.object({
 });
 export type ExplanationMessageOutput = z.infer<typeof explanationMessageOutputSchema>;
 
+const STUDY_PHRASE = /\b(?:estudos|pesquisas) (?:indicam|mostram|sugerem|apontam)\b/gi;
+
 export const explanationMessageValidators: Validator<
   ExplanationMessageInput,
   ExplanationMessageOutput
@@ -133,6 +135,18 @@ export const explanationMessageValidators: Validator<
         : [{ path: `sourceIds.${i}`, message: 'cite só ids dos trechos de evidência recebidos' }],
     );
   },
+  (_input, output) =>
+    asAdvisory(
+      (output.message.match(STUDY_PHRASE) ?? []).length > 1
+        ? [
+            {
+              path: 'message',
+              message:
+                'diga "os estudos indicam" uma vez só; nos outros pontos, conte o que se sabe com outras palavras',
+            },
+          ]
+        : [],
+    ),
   (_input, output) =>
     output.message.includes('—')
       ? [
@@ -160,7 +174,9 @@ Para cada ponto, nesta ordem e em linguagem simples:
 O item 3 e o item 4 valem para pontos de dor ou de saúde; em pontos só de alimentação ou de estratégia, diga como o resultado vai ser acompanhado.
 
 Regras:
-- Tom acolhedor e seguro, frases curtas, sem jargão. Comece pelo primeiro nome se vier.
+- Tom acolhedor e seguro, frases curtas, sem jargão. Comece pelo primeiro nome se vier e vá direto ao que o aluno contou ou pediu ("concern"), que é o motivo da mensagem.
+- Cite exercícios, alimentos, dias e números só como estão em "choice" e nos trechos. Não classifique exercício por conta própria (livre, complexo, arriscado).
+- Com mais de um ponto, "os estudos indicam" aparece uma vez só: nos outros, conte o que se sabe com outras palavras.
 - Diga que é o que os estudos indicam ("os estudos indicam o exercício bem dosado como a principal recomendação para dor no joelho como a sua"), nunca como certeza absoluta nem como promessa.
 - Não diagnostique e não use as palavras diagnóstico, tratamento ou cura. Não prometa resultado.
 - Não cite nomes de documentos nem diga "base de conhecimento". Não use travessão.

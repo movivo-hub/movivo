@@ -15,6 +15,7 @@ export interface WeekOccurrence {
   intenseRun: boolean;
   strength?: boolean;
   fixedOn?: string;
+  done?: boolean;
 }
 
 export interface WindowOfDay {
@@ -31,6 +32,7 @@ export interface WeekInput {
   minEasyDaysBetweenIntense: number;
   modalities: readonly string[];
   combinations?: readonly SessionCombination[];
+  proportional?: boolean;
 }
 
 export interface Assignment {
@@ -60,6 +62,10 @@ const PRIORITY_WEIGHT: Record<SessionPriority, number> = {
 };
 const SLOT_ORDER: Record<DaySlot, number> = { MORNING: 0, AFTERNOON: 1, EVENING: 2, ANY: 3 };
 const NODE_LIMIT = 300_000;
+const DOES_NOT_FIT =
+  'não coube na semana sem violar a disponibilidade ou o espaçamento entre sessões intensas';
+const WEEK_ALREADY_STARTED =
+  'a semana já começou: entram só as sessões que cabem com folga nos dias que restam';
 
 export function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00.000Z`);
@@ -119,14 +125,17 @@ export function planWeek(input: WeekInput): WeekPlan {
 
   const fixed: Placed[] = [];
   const free: PlacementUnit[] = [];
-  for (const occurrence of combineOccurrences(input.occurrences, input.combinations)) {
+  const units = combineOccurrences(input.occurrences, input.combinations);
+  for (const occurrence of units) {
     if (occurrence.fixedOn) {
       const day = Math.round(
         (Date.parse(`${occurrence.fixedOn}T00:00:00Z`) -
           Date.parse(`${input.weekStart}T00:00:00Z`)) /
           86_400_000,
       );
-      if (day >= firstDay && day <= 6) fixed.push({ occurrence, day, slot: 'ANY' });
+      if (day <= 6 && (occurrence.done || day >= firstDay)) {
+        fixed.push({ occurrence, day, slot: 'ANY' });
+      }
     } else {
       free.push(occurrence);
     }
@@ -138,6 +147,13 @@ export function planWeek(input: WeekInput): WeekPlan {
       a.planSessionKey.localeCompare(b.planSessionKey) ||
       a.occurrence - b.occurrence,
   );
+
+  const midweek = input.proportional === true && firstDay > 0;
+  const trained = fixed.filter((p) => p.occurrence.done);
+  const trainedDays = new Set(trained.map((p) => p.day).filter((day) => day >= 0)).size;
+  const share = Math.max(1, Math.round((free.length * (7 - firstDay)) / 7));
+  const left = units.length - fixed.length - trainedDays;
+  const room = midweek ? Math.max(0, Math.min(share, left)) : free.length;
 
   const dayWindows = (day: number) => input.windows[at(WEEKDAYS, day)] ?? [];
 
@@ -216,7 +232,8 @@ export function planWeek(input: WeekInput): WeekPlan {
       }
       if (score + at(suffixWeight, index) < best.score) return;
       const occ = at(free, index);
-      for (let day = firstDay; day <= 6; day += 1) {
+      const full = placed.length - fixed.length >= room;
+      for (let day = firstDay; day <= 6 && !full; day += 1) {
         if (!compatible(placed, day, occ, relaxed)) continue;
         const slots = slotsFor(placed, day, occ);
         if (!slots) continue;
@@ -232,10 +249,11 @@ export function planWeek(input: WeekInput): WeekPlan {
 
   const strict = bestPlacement(false);
   const everything = fixedScore + at(suffixWeight, 0);
-  const loose = strict.score < everything ? bestPlacement(true) : strict;
+  const loose = strict.score < everything && !midweek ? bestPlacement(true) : strict;
   const relaxedSpacing = loose.score > strict.score;
   let result = relaxedSpacing ? loose.placed : strict.placed;
-  const occupiedDays = () => new Set(result.map((p) => p.day)).size;
+  const occupiedDays = () =>
+    new Set(result.filter((p) => !p.occurrence.done).map((p) => p.day)).size;
   const availableDays = 7 - firstDay;
   if (rules.minRestDaysPerWeek !== null && firstDay === 0) {
     while (availableDays - occupiedDays() < rules.minRestDaysPerWeek) {
@@ -251,6 +269,7 @@ export function planWeek(input: WeekInput): WeekPlan {
 
   const placedUnits = new Set(result.map((p) => p.occurrence));
   const assignments: Assignment[] = result
+    .filter((p) => !p.occurrence.done)
     .flatMap((p) =>
       p.occurrence.members.map((member) => ({
         planSessionKey: member.planSessionKey,
@@ -266,8 +285,7 @@ export function planWeek(input: WeekInput): WeekPlan {
       unit.members.map((member) => ({
         planSessionKey: member.planSessionKey,
         occurrence: member.occurrence,
-        reason:
-          'não coube na semana sem violar a disponibilidade ou o espaçamento entre sessões intensas',
+        reason: midweek ? WEEK_ALREADY_STARTED : DOES_NOT_FIT,
       })),
     );
   return { assignments, dropped, relaxedSpacing };

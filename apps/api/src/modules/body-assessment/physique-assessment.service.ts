@@ -9,7 +9,7 @@ import {
   type PhotoAngle,
 } from '@movivo/shared';
 
-import { AgentRunner, AgentTaskError } from '../../core/agents/agent-runner';
+import { AgentRunner, AgentTaskError, type AgentRunResult } from '../../core/agents/agent-runner';
 import { HealthCipherService } from '../../core/database/health-cipher.service';
 import { HealthConsentService } from '../../core/database/health-consent.service';
 import {
@@ -65,6 +65,18 @@ export function profileOf(view: StateView): PhysiqueInput['profile'] {
     routine: routine || null,
     complaint: complaint ? complaint.slice(0, 300) : null,
   };
+}
+
+interface StoredPhoto {
+  angle: string;
+  format: string;
+  content: Buffer;
+}
+
+export interface PhotoReading {
+  photos: readonly StoredPhoto[];
+  photoIds: readonly string[];
+  assessedOn: string;
 }
 
 @Injectable()
@@ -123,34 +135,41 @@ export class PhysiqueAssessmentService {
             ),
           )
           .orderBy(desc(bodyPhotos.createdAt));
-        return { photos, galleryIds: gallery.map((row) => row.id) };
+        return { photos, photoIds: gallery.map((row) => row.id), assessedOn: today };
       });
-      if (!loaded) return false;
+      return loaded ? await this.assess(userId, loaded) : false;
+    } catch (err: unknown) {
+      this.logger.warn({ userId, err }, 'avaliação física inicial não concluída');
+      return false;
+    }
+  }
 
-      const ordered = [...loaded.photos].sort(
-        (a, b) =>
-          ANGLE_ORDER.indexOf(a.angle as PhotoAngle) - ANGLE_ORDER.indexOf(b.angle as PhotoAngle),
-      );
-      const parts: Array<{ type: 'image'; mediaType: ImageMediaType; base64: string }> = [];
-      for (const photo of ordered) {
-        const base64 = await this.cipher.decryptHealth(photo.content);
-        parts.push({
-          type: 'image',
-          mediaType: MEDIA_OF[photo.format as keyof typeof MEDIA_OF],
-          base64,
-        });
-      }
-
-      const state = await this.stateReader.read(userId, [
-        'identity',
-        'goals',
-        'body',
-        'training',
-        'availability',
-        'safety',
-      ]);
-      const view = parseStateView(state.slices as Record<string, unknown>);
-      const run = await this.runner.run(
+  async assess(userId: string, { photos, photoIds, assessedOn }: PhotoReading): Promise<boolean> {
+    const ordered = [...photos].sort(
+      (a, b) =>
+        ANGLE_ORDER.indexOf(a.angle as PhotoAngle) - ANGLE_ORDER.indexOf(b.angle as PhotoAngle),
+    );
+    const parts: Array<{ type: 'image'; mediaType: ImageMediaType; base64: string }> = [];
+    for (const photo of ordered) {
+      const base64 = await this.cipher.decryptHealth(photo.content);
+      parts.push({
+        type: 'image',
+        mediaType: MEDIA_OF[photo.format as keyof typeof MEDIA_OF],
+        base64,
+      });
+    }
+    const state = await this.stateReader.read(userId, [
+      'identity',
+      'goals',
+      'body',
+      'training',
+      'availability',
+      'safety',
+    ]);
+    const view = parseStateView(state.slices as Record<string, unknown>);
+    let run: AgentRunResult<PhysiqueOutput>;
+    try {
+      run = await this.runner.run(
         physiqueTask,
         { order: ordered.map((p) => ({ angle: p.angle as PhotoAngle })), profile: profileOf(view) },
         {
@@ -162,36 +181,34 @@ export class PhysiqueAssessmentService {
           images: parts,
         },
       );
-      const output = run.output;
-      if (!output.analyzable) {
-        this.logger.info({ userId, event: 'physique_not_analyzable' }, 'fotos sem leitura válida');
-        return false;
-      }
-      const result: BodyAssessmentResult = {
-        bodyFatRange: output.bodyFatRange,
-        confidence: output.confidence,
-        comparison: null,
-        observationsForProfessional: observationsOf(output),
-        limitations: output.limitations,
-        physique: output.physique,
-      };
-      await this.db.runAsUser(userId, 'USER', (tx) =>
-        tx.insert(bodyAssessments).values({
-          userId,
-          assessedOn: today,
-          photoIds: loaded.galleryIds,
-          modelRunId: run.modelRunIds[0] ?? null,
-          result,
-        }),
-      );
-      this.logger.info({ userId, event: 'physique_assessed' }, 'avaliação física inicial gravada');
-      return true;
     } catch (error) {
-      this.logger.warn(
-        { userId, err: error instanceof AgentTaskError ? error.taskId : error },
-        'avaliação física inicial não concluída',
-      );
+      if (!(error instanceof AgentTaskError)) throw error;
+      this.logger.warn({ userId, taskId: error.taskId }, 'fotos sem avaliação física válida');
       return false;
     }
+    const { output } = run;
+    if (!output.analyzable) {
+      this.logger.info({ userId, event: 'physique_not_analyzable' }, 'fotos sem leitura válida');
+      return false;
+    }
+    const result: BodyAssessmentResult = {
+      bodyFatRange: output.bodyFatRange,
+      confidence: output.confidence,
+      comparison: null,
+      observationsForProfessional: observationsOf(output),
+      limitations: output.limitations,
+      physique: output.physique,
+    };
+    await this.db.runAsUser(userId, 'USER', (tx) =>
+      tx.insert(bodyAssessments).values({
+        userId,
+        assessedOn,
+        photoIds: [...photoIds],
+        modelRunId: run.modelRunIds[0] ?? null,
+        result,
+      }),
+    );
+    this.logger.info({ userId, event: 'physique_assessed' }, 'avaliação física gravada');
+    return true;
   }
 }

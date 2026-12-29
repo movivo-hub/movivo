@@ -6,7 +6,7 @@ import { FollowUpWorker } from './follow-up.worker';
 const USER = '11111111-1111-4111-8111-111111111111';
 const at = (local: string) => new Date(`${local}-03:00`);
 
-function build(options: { started?: boolean } = {}) {
+function build(options: { started?: boolean; contact?: object; urgent?: boolean } = {}) {
   const ok = (status: string) => vi.fn().mockResolvedValue({ status });
   const deps = {
     handlers: { register: vi.fn() },
@@ -27,7 +27,7 @@ function build(options: { started?: boolean } = {}) {
       answerTimeout: ok('ASSUMED'),
     },
     specialistDaily: { handle: ok('DAILY_READ') },
-    snapshots: {},
+    snapshots: { capture: vi.fn().mockResolvedValue(true) },
     care: {
       nightly: ok('NIGHTLY'),
       closeDigest: vi.fn().mockResolvedValue({ days: 1 }),
@@ -44,10 +44,17 @@ function build(options: { started?: boolean } = {}) {
       sendFixedText: vi.fn().mockResolvedValue(undefined),
     },
     followUpStart: { allows: vi.fn().mockResolvedValue(options.started ?? true) },
+    contact: {
+      of: vi.fn().mockResolvedValue({ nutrition: true, fewerMessages: false, ...options.contact }),
+    },
+    forms: {
+      urgentComment: vi.fn().mockResolvedValue(options.urgent ?? false),
+      changeRequest: vi.fn().mockResolvedValue(undefined),
+    },
     logger: { setContext: vi.fn(), info: vi.fn(), warn: vi.fn() },
   };
   const worker = new FollowUpWorker(
-    ...(Object.values(deps) as ConstructorParameters<typeof FollowUpWorker>),
+    ...(Object.values(deps) as unknown as ConstructorParameters<typeof FollowUpWorker>),
   );
   return { worker, ...deps };
 }
@@ -106,6 +113,22 @@ describe('FollowUpWorker', () => {
     expect(pain.handle).toHaveBeenCalled();
   });
 
+  it('o que o aluno pediu para não receber não sai; o resto do acompanhamento segue', async () => {
+    const declined = { status: 'SKIPPED', reason: 'DECLINED_BY_STUDENT' };
+    const nutrition: FollowUpJob = { kind: 'NUTRITION_FOLLOW_UP', userId: USER };
+    const summary: FollowUpJob = { kind: 'DAY_SUMMARY', userId: USER };
+    const training: FollowUpJob = { kind: 'TRAINING_FOLLOW_UP', userId: USER };
+
+    const noFood = build({ contact: { nutrition: false } });
+    expect(await noFood.worker.process(nutrition)).toEqual(declined);
+    expect(await noFood.worker.process(summary)).toEqual(declined);
+    expect(await noFood.worker.process(training)).toEqual({ status: 'TRAINING' });
+
+    const fewer = build({ contact: { fewerMessages: true } });
+    expect(await fewer.worker.process(summary)).toEqual(declined);
+    expect(await fewer.worker.process(nutrition)).toEqual({ status: 'NUTRITION' });
+  });
+
   it('mensagem adiada pelo limite volta a passar pelo mensageiro', async () => {
     const { worker, messenger } = build();
     const job: FollowUpJob = {
@@ -152,6 +175,66 @@ describe('FollowUpWorker', () => {
     await worker.onModuleInit();
     const types = handlers.register.mock.calls.flatMap(([handler]) => handler.eventTypes);
     expect(types).toEqual(['SessionExecuted', 'CheckInSubmitted']);
+  });
+
+  it('treino contado no chat entra no retrato, sem comentário nem leitura repetida', async () => {
+    const { worker, handlers, queues, snapshots } = build();
+    await worker.onModuleInit();
+    const { handle } = handlers.register.mock.calls[0]?.[0] as {
+      handle: (event: unknown) => Promise<void>;
+    };
+    const executed = (quiet: boolean) => ({
+      type: 'SessionExecuted',
+      userId: USER,
+      payload: { executionId: 'e', painCount: 0, status: 'COMPLETED', quiet },
+    });
+    await handle(executed(true));
+    expect(snapshots.capture).toHaveBeenCalledWith(USER, 'e');
+    expect(queues.enqueue).not.toHaveBeenCalled();
+    await handle(executed(false));
+    expect(queues.enqueue).toHaveBeenCalledWith(
+      expect.any(String),
+      'workout-feedback',
+      { kind: 'WORKOUT_FEEDBACK', userId: USER, executionId: 'e' },
+      expect.anything(),
+    );
+  });
+
+  const eventHandlers = async (options: Parameters<typeof build>[0] = {}) => {
+    const built = build(options);
+    await built.worker.onModuleInit();
+    const [executed, answered] = built.handlers.register.mock.calls.map(
+      ([handler]) => (handler as { handle: (event: unknown) => Promise<void> }).handle,
+    );
+    return { ...built, executed, answered };
+  };
+
+  it('comentário que pede resposta na hora vai para a conversa no lugar do retorno', async () => {
+    const { executed, forms, queues } = await eventHandlers({ urgent: true });
+    const finished = { executionId: 'e', painCount: 0, status: 'COMPLETED', quiet: false };
+    await executed?.({ userId: USER, payload: finished });
+    await executed?.({ userId: USER, payload: { ...finished, status: 'ABANDONED' } });
+    expect(forms.urgentComment).toHaveBeenCalledTimes(2);
+    expect(queues.enqueue).not.toHaveBeenCalled();
+    await executed?.({ userId: USER, payload: { ...finished, painCount: 1 } });
+    expect(queues.enqueue).toHaveBeenCalledWith(
+      expect.any(String),
+      'pain-guidance',
+      { kind: 'PAIN', userId: USER, executionId: 'e' },
+      expect.anything(),
+    );
+  });
+
+  it('check-in do dia pede leitura; o da semana leva o pedido de mudança à conversa', async () => {
+    const { answered, forms, queues } = await eventHandlers();
+    await answered?.({ userId: USER, payload: { scope: 'DAILY', onDate: '2026-12-22' } });
+    expect(queues.enqueue).toHaveBeenCalledOnce();
+    expect(forms.changeRequest).not.toHaveBeenCalled();
+    await answered?.({ userId: USER, payload: { checkInId: 'c', kind: 'WEEKLY' } });
+    expect(forms.changeRequest).toHaveBeenCalledWith(USER, 'c');
+    await answered?.({ userId: null, payload: { checkInId: 'c' } });
+    expect(forms.changeRequest).toHaveBeenCalledOnce();
+    expect(queues.enqueue).toHaveBeenCalledOnce();
   });
 
   it('o prazo da pergunta leva o registro', async () => {

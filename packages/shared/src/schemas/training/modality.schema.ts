@@ -73,10 +73,14 @@ export function paceClock(secondsPerKm: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+export function pacePerKm(secondsPerKm: number): string {
+  return `${paceClock(secondsPerKm)}/km`;
+}
+
 export function paceRangeLabel(range: { min: number; max: number }): string {
   return range.min === range.max
-    ? `${paceClock(range.min)}/km`
-    : `${paceClock(range.min)}–${paceClock(range.max)}/km`;
+    ? pacePerKm(range.min)
+    : `${paceClock(range.min)}–${pacePerKm(range.max)}`;
 }
 
 export function treadmillSpeedKmh(secondsPerKm: number): number {

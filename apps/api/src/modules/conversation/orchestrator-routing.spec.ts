@@ -19,6 +19,7 @@ function fakeRedis() {
     }),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
     del: vi.fn(async (key: string) => store.delete(key)),
+    exists: vi.fn(async (...keys: string[]) => keys.filter((key) => store.has(key)).length),
   };
 }
 
@@ -99,7 +100,14 @@ function build(options: {
     faq: { match: vi.fn(async () => null) },
     guardrails: { evaluate: vi.fn(async () => []) },
     retrieval: null,
-    links: { shortUrl: vi.fn(async () => 'https://movivo/hoje/x') },
+    links: {
+      shortUrl: vi.fn(async () => 'https://movivo/hoje/x'),
+      current: vi.fn(async () => ({
+        day: 'https://movivo/hoje/x',
+        reassessment: null,
+        checkIn: null,
+      })),
+    },
     executions: { finish },
     executor: { decideAndRun },
     foodChat: {
@@ -127,7 +135,7 @@ function build(options: {
       }),
     },
   });
-  const handle = (text: string) =>
+  const handle = (text: string, messageIds = [`m-${Math.random()}`]) =>
     (
       o as unknown as {
         handle: (input: unknown) => Promise<{ status: string; reply: string | null }>;
@@ -135,7 +143,7 @@ function build(options: {
     ).handle.call(o, {
       userId: 'u1',
       text,
-      messageIds: [`m-${Math.random()}`],
+      messageIds,
       correlationId: 'c1',
       now: new Date('2026-11-25T23:00:00Z'),
     });
@@ -147,8 +155,11 @@ function build(options: {
         answerFoodPhoto: (u: string, q: string, f: string[], n: Date) => Promise<string>;
       }
     ).answerFoodPhoto.call(o, 'u1', question, foods, new Date('2026-11-25T23:00:00Z'));
+  const leaveWithoutAnswer = () =>
+    ConversationOrchestrator.prototype.leftWithoutAnswer.call(o as never, 'u1');
   return {
     handle,
+    leaveWithoutAnswer,
     answerFoodPhoto,
     calls,
     openCase,
@@ -161,6 +172,37 @@ function build(options: {
     inputs,
   };
 }
+
+describe('mensagem entregue de novo', () => {
+  it('já respondida, não é respondida outra vez', async () => {
+    const { handle, calls } = build({ classify: { intent: 'LINK_REQUEST' } });
+    expect((await handle('me manda o link', ['m1'])).reply).toContain('https://movivo/hoje/x');
+    const asked = calls.length;
+    expect(await handle('me manda o link', ['m1'])).toEqual({ status: 'DUPLICATE', reply: null });
+    expect(calls).toHaveLength(asked);
+    expect((await handle('o link e a dieta', ['m1', 'm2'])).status).not.toBe('DUPLICATE');
+  });
+
+  it('se a primeira vez caiu no meio, a segunda responde', async () => {
+    const { handle, redis } = build({ classify: { intent: 'LINK_REQUEST' } });
+    redis.get.mockRejectedValueOnce(new Error('redis fora'));
+    await expect(handle('me manda o link', ['m1'])).rejects.toThrow('redis fora');
+    expect((await handle('me manda o link', ['m1'])).reply).toContain('https://movivo/hoje/x');
+  });
+
+  it('sem resposta depois de todas as tentativas, a equipe recebe um caso', async () => {
+    const { leaveWithoutAnswer, openCase } = build({ classify: { intent: 'LINK_REQUEST' } });
+    await leaveWithoutAnswer();
+    expect(openCase).toHaveBeenCalledWith(
+      'u1',
+      'NO_APPLICABLE_POLICY',
+      'GENERAL',
+      expect.stringContaining('sem resposta'),
+      'HIGH',
+      { source: 'WHATSAPP', cause: 'LEFT_WITHOUT_ANSWER' },
+    );
+  });
+});
 
 describe('segurança no chat', () => {
   it('reação alérgica: o especialista de saúde escreve, com SAMU 192 obrigatório', async () => {
@@ -276,7 +318,13 @@ describe('cumprimento e relato de treino', () => {
       expect.objectContaining({ status: 'COMPLETED', durationMinutes: 45 }),
       expect.any(Date),
     );
-    expect(result.reply).toBe(msg.workoutClosedMessage('Corpo inteiro A', 45));
+    expect(result.reply).toBe(
+      msg.workoutClosedMessage(
+        { id: 'e1', title: 'Corpo inteiro A', performedOn: '2026-11-25' },
+        '2026-11-25',
+        45,
+      ),
+    );
   });
 
   it('treino aberto sem duração: pergunta e fecha com a resposta', async () => {
@@ -285,7 +333,7 @@ describe('cumprimento e relato de treino', () => {
       executions: [{ id: 'e1', status: 'IN_PROGRESS', performedOn: '2026-11-25', title: null }],
     });
     expect((await handle('Opa, na verdade esqueci de finalizar o treino')).reply).toBe(
-      msg.workoutOpenMessage(null),
+      msg.workoutOpenMessage({ id: 'e1', title: null, performedOn: '2026-11-25' }, '2026-11-25'),
     );
     await handle('50 minutos');
     expect(finish).toHaveBeenCalledWith(
@@ -303,14 +351,14 @@ describe('cumprimento e relato de treino', () => {
     });
     const result = await handle('Acabei de terminar o treino de hoje, foi muito bom');
     expect(calls).toContain('training.answer_question');
-    expect(result.reply).not.toContain('registre aqui');
+    expect(result.reply).not.toContain('Registre aqui');
   });
 
   it('relato série a série: o link sai uma vez, depois o treinador responde', async () => {
     const { handle, calls } = build({ classify: { intent: 'WORKOUT_REPORT' }, executions: [] });
-    expect((await handle('supino sentado 15kg 12 repetições')).reply).toContain('registre aqui');
+    expect((await handle('supino sentado 15kg 12 repetições')).reply).toContain('Registre aqui');
     const second = await handle('leg press 40kg 12rep, 50kg 12rep');
-    expect(second.reply).not.toContain('registre aqui');
+    expect(second.reply).not.toContain('Registre aqui');
     expect(calls).toContain('training.answer_question');
   });
 });
@@ -557,6 +605,8 @@ describe('treino a mais e mudança de rotina (pedido real do beta, 2026-11-05)',
       {
         addModality: { modality: 'RUNNING', level: 'BEGINNER', wantsToStart: true },
         removeModalities: [],
+        goal: null,
+        venues: [],
         instruction: 'Sexta: corrida leve de cerca de 5 km e core; no máximo 60 min no total.',
       },
       expect.any(String),
@@ -674,23 +724,19 @@ describe('laços da bateria 2 (2026-11-26)', () => {
   });
 
   it('treino aberto: a duração é perguntada uma vez; depois o treinador conversa', async () => {
+    const open = { id: 'e1', title: 'Membros Inferiores A', performedOn: '2026-11-24' };
     const { handle, situationOf } = build({
       classify: { intent: 'WORKOUT_REPORT' },
-      executions: [
-        {
-          id: 'e1',
-          status: 'IN_PROGRESS',
-          performedOn: '2026-11-25',
-          title: 'Membros Inferiores A',
-        },
-      ],
+      executions: [{ ...open, status: 'IN_PROGRESS' }],
     });
-    expect((await handle('To começando a fazer mobilidade')).reply).toBe(
-      msg.workoutOpenMessage('Membros Inferiores A'),
-    );
+    const question = msg.workoutOpenMessage(open, '2026-11-25');
+    expect((await handle('To começando a fazer mobilidade')).reply).toBe(question);
     const second = await handle('O treino foi muito bom mesmo com o cansaço, gostei deste dia');
-    expect(second.reply).not.toBe(msg.workoutOpenMessage('Membros Inferiores A'));
-    expect(situationOf('training.answer_question').at(-1)).toMatchObject({ kind: 'OPEN_WORKOUT' });
+    expect(second.reply).not.toBe(question);
+    expect(situationOf('training.answer_question').at(-1)).toMatchObject({
+      kind: 'OPEN_WORKOUT',
+      facts: { workout: 'de ontem (Membros Inferiores A)' },
+    });
   });
 
   it('treino aberto e "hoje não consegui realizar o treino": encerra como não feito', async () => {
@@ -705,7 +751,12 @@ describe('laços da bateria 2 (2026-11-26)', () => {
       expect.objectContaining({ status: 'ABANDONED', durationMinutes: null }),
       expect.any(Date),
     );
-    expect(result.reply).toBe(msg.workoutAbandonedMessage(null));
+    expect(result.reply).toBe(
+      msg.workoutAbandonedMessage(
+        { id: 'e1', title: null, performedOn: '2026-11-25' },
+        '2026-11-25',
+      ),
+    );
   });
 
   const strengthWeek = [

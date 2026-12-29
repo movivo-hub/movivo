@@ -4,6 +4,7 @@ import { addDays } from '../planning/calc/week-planner';
 import {
   computeLoadMetrics,
   dailySeries,
+  loadMetricsView,
   readinessScore,
   type LoadDay,
   type ReadinessDay,
@@ -63,6 +64,26 @@ describe('computeLoadMetrics', () => {
     const m = computeLoadMetrics({ ...base, executions });
     expect(m.acwr).toBeGreaterThan(1.5);
     expect(m.risks.map((r) => r.kind)).toEqual(expect.arrayContaining(['ACWR_HIGH', 'LOAD_SPIKE']));
+  });
+
+  it('semana cheia depois de uma fraca não é pico quando a carga é a do plano', () => {
+    const executions = days([
+      [0, 300],
+      [2, 300],
+      [4, 300],
+      [9, 300],
+    ]);
+    const planned = [0, 2, 4].map((ago) => ({ date: addDays(ASOF, -ago), load: 300 }));
+    const kinds = (plan: typeof planned) =>
+      computeLoadMetrics({
+        ...base,
+        firstTrainingDay: addDays(ASOF, -10),
+        executions,
+        planned: plan,
+      }).risks.map((r) => r.kind);
+    expect(kinds(planned)).not.toContain('LOAD_SPIKE');
+    expect(kinds(planned.slice(0, 2))).toContain('LOAD_SPIKE');
+    expect(kinds([])).toContain('LOAD_SPIKE');
   });
 
   it('sem 3 semanas de histórico a razão aguda:crônica não é calculada', () => {
@@ -136,6 +157,34 @@ describe('computeLoadMetrics', () => {
     expect(m.risks.map((r) => r.kind)).toEqual(
       expect.arrayContaining(['SLEEP_LOW', 'STRESS_HIGH']),
     );
+    expect(m.risks.find((r) => r.kind === 'SLEEP_LOW')?.detail).toContain('nota média 2 de 5');
+  });
+
+  it('separa a nota do sono das horas dormidas', () => {
+    const m = computeLoadMetrics({
+      ...base,
+      executions: [],
+      checkIns: [
+        { ...checkIn(0, { sleep: 4 }), sleepMinutes: 480 },
+        { ...checkIn(1, { sleep: 5 }), sleepMinutes: 420 },
+        checkIn(2, { sleep: 4 }),
+      ],
+    });
+    expect(loadMetricsView(m).readiness).toMatchObject({
+      sleepQualityAvg7d: 4.3,
+      sleepHoursAvg7d: 7.5,
+    });
+  });
+
+  it('estresse alto com todo o resto ótimo não vira risco', () => {
+    const m = computeLoadMetrics({
+      ...base,
+      executions: [],
+      checkIns: [0, 1, 2].map((ago) =>
+        checkIn(ago, { energy: 5, sleep: 5, soreness: null, mood: 5, stress: 5 }),
+      ),
+    });
+    expect(m.risks.map((r) => r.kind)).not.toContain('STRESS_HIGH');
   });
 });
 

@@ -18,6 +18,7 @@ import { TrainingAccessService } from './training-access.service';
 import { TrainingController } from './training.controller';
 import { TrainingDailyScheduler } from './training-daily.scheduler';
 import { TrainingLinkService } from './training-link.service';
+import { WorkoutLogService } from './workout-log.service';
 
 @Module({
   imports: [
@@ -40,7 +41,14 @@ import { TrainingLinkService } from './training-link.service';
     StravaService,
     ShareCardRenderer,
     ShareCardService,
+    WorkoutLogService,
   ],
-  exports: [ExecutionService, ScheduleService, TrainingAccessService, TrainingLinkService],
+  exports: [
+    ExecutionService,
+    ScheduleService,
+    TrainingAccessService,
+    TrainingLinkService,
+    WorkoutLogService,
+  ],
 })
 export class TrainingModule {}

@@ -4,7 +4,6 @@ import {
   dateLabel,
   durationLabel,
   enduranceLines,
-  paceLabel,
   referenceNote,
   segmentLine,
   targetLabel,
@@ -12,8 +11,6 @@ import {
 
 describe('formatação do treino', () => {
   it('formata ritmo, alvo e duração', () => {
-    expect(paceLabel(330)).toBe('5:30');
-    expect(paceLabel(305)).toBe('5:05');
     expect(targetLabel({ by: 'ZONE', zone: 'Z2' })).toBe('zona 2');
     expect(targetLabel({ by: 'PACE', secondsPerKm: { min: 300, max: 315 } })).toBe(
       'ritmo 5:00–5:15 /km',

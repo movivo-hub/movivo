@@ -14,6 +14,12 @@ describe('cycle-end', () => {
     expect(lastDayOfCycle('2026-09-07', [1])).toBe('2026-09-13');
   });
 
+  it('plano que começa no meio ou no fim da semana fecha no domingo da última semana dele', () => {
+    expect(lastDayOfCycle('2026-12-09', [4])).toBe('2027-01-03');
+    expect(lastDayOfCycle('2026-12-12', [4])).toBe('2027-01-10');
+    expect(lastDayOfCycle('2026-12-13', [5, 1])).toBe('2027-01-24');
+  });
+
   it('protocolo alimentar sem treino segue o prazo padrão', () => {
     expect(nutritionLastDay('2026-09-07')).toBe(
       lastDayOfCycle('2026-09-07', [NUTRITION_CYCLE_WEEKS]),

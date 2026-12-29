@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { AgentTaskError } from '../../core/agents/agent-runner';
+import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
+import {
+  dailyCheckIns,
+  foodLogs,
+  nutritionPlans,
+  scheduledSessions,
+} from '../../core/database/schema';
+import type { DayReviewInput } from './meal-routine-tasks';
 import { MealRoutineService } from './meal-routine.service';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -115,5 +124,161 @@ describe('MealRoutineService · prazo da pergunta da refeição', () => {
       reason: 'ANSWERED',
     });
     expect(messenger.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('MealRoutineService · fechamento do dia', () => {
+  const targets = {
+    energyKcal: { min: 1_700, max: 1_800 },
+    proteinG: 100,
+    carbsG: 180,
+    fatG: 60,
+    fiberG: 28,
+    waterMl: 2_500,
+  };
+  const structure = {
+    strategy: 'DEFICIT',
+    trainingDay: targets,
+    restDay: targets,
+    meals: [{ slot: 'LUNCH' }, { slot: 'DINNER' }],
+  };
+  const eaten = (
+    loggedOn: string,
+    meal: string,
+    energyKcal: number,
+    { food = 'Arroz com feijão', unmatchedItems = 0 } = {},
+  ) => ({
+    loggedOn,
+    meal,
+    items: [{ foodItemId: null, label: food, grams: 200, portionSource: 'DECLARED' }],
+    totals: { energyKcal, proteinG: 50, carbsG: 80, fatG: 25, fiberG: 6, unmatchedItems },
+    createdAt: at(`${loggedOn}T12:00:00`),
+  });
+  const NIGHT = at('2026-12-14T23:30:00');
+
+  function closing(
+    logs: unknown[],
+    run: (input: DayReviewInput) => unknown,
+    { restDayNote, trainsToday = false }: { restDayNote?: string; trainsToday?: boolean } = {},
+  ) {
+    const { db } = fakeTransaction([
+      [nutritionPlans, [{ structure: { ...structure, restDayNote }, startsOn: '2026-12-01' }]],
+      [scheduledSessions, trainsToday ? [{ date: '2026-12-14' }] : []],
+      [foodLogs, logs],
+      [dailyCheckIns, [{ waterMl: 1_000 }]],
+    ]);
+    const inputs: DayReviewInput[] = [];
+    const messenger = { send: vi.fn(async () => undefined) };
+    const logger = { setContext: vi.fn(), warn: vi.fn() };
+    const redis = { set: vi.fn(async () => 'OK'), del: vi.fn(async () => 1) };
+    const service = new MealRoutineService(
+      db,
+      {} as never,
+      {
+        run: vi.fn(async (_task: unknown, input: DayReviewInput) => {
+          inputs.push(input);
+          return { output: run(input), modelRunIds: [] };
+        }),
+      } as never,
+      { read: async () => ({ slices: { identity: { biologicalSex: 'FEMALE' } } }) } as never,
+      {} as never,
+      { loadUser: async () => ({ firstName: 'Ana', timezone: 'America/Sao_Paulo' }) } as never,
+      messenger as never,
+      {} as never,
+      redis as never,
+      { forUser: (...parts: string[]) => parts.join(':') } as never,
+      logger as never,
+    );
+    return { service, inputs, messenger, logger, redis };
+  }
+
+  it('entrega à nutricionista os alimentos, a fibra e o que mais pesou no dia', async () => {
+    const { service, inputs, messenger } = closing(
+      [
+        eaten('2026-12-12', 'LUNCH', 900),
+        eaten('2026-12-13', 'LUNCH', 1_100),
+        eaten('2026-12-14', 'LUNCH', 1_300, { food: 'Suco de laranja' }),
+        eaten('2026-12-14', 'DINNER', 900, { food: 'Suco de uva' }),
+      ],
+      () => ({ note: 'Amanhã, troque os sucos pela fruta inteira.' }),
+    );
+
+    expect(await service.daySummary(USER, NIGHT)).toEqual({ status: 'SENT', kind: 'DAY_SUMMARY' });
+    expect(inputs[0]).toMatchObject({
+      dayType: 'REST',
+      targets: { fiberG: 28 },
+      consumed: { energyKcal: 2_200, fiberG: 12 },
+      waterMl: 1_000,
+      missingMeals: [],
+      signals: [
+        { kind: 'ENERGY_HIGH' },
+        { kind: 'FIBER_LOW' },
+        { kind: 'SWEET_DRINKS', foods: ['Suco de laranja', 'Suco de uva'] },
+        { kind: 'WATER_LOW' },
+      ],
+      last7DaysAverage: { days: 2, energyKcal: 1_000, proteinG: 50 },
+    });
+    expect(inputs[0]?.meals[0]).toEqual({
+      label: 'Almoço',
+      energyKcal: 1_300,
+      proteinG: 50,
+      foods: ['Suco de laranja'],
+    });
+    expect(messenger.send).toHaveBeenCalledWith(
+      USER,
+      [
+        expect.stringContaining('Calorias consumidas: 2.200 kcal'),
+        'Amanhã, troque os sucos pela fruta inteira.',
+      ],
+      'day-summary_2026-12-14',
+    );
+  });
+
+  it('refeição sem registro ou alimento sem número não vira "comeu pouco"', async () => {
+    const missing = closing([eaten('2026-12-14', 'LUNCH', 600)], () => ({ note: 'Bom almoço.' }));
+    await missing.service.daySummary(USER, NIGHT);
+    expect(missing.inputs[0]).toMatchObject({ missingMeals: ['Jantar'], signals: [] });
+    expect(missing.inputs[0]?.last7DaysAverage).toBeNull();
+
+    const unknownFood = closing(
+      [
+        eaten('2026-12-14', 'LUNCH', 600),
+        eaten('2026-12-14', 'DINNER', 200, { unmatchedItems: 1 }),
+      ],
+      () => ({ note: 'Bom almoço.' }),
+    );
+    await unknownFood.service.daySummary(USER, NIGHT);
+    expect(unknownFood.inputs[0]?.signals).toEqual([]);
+  });
+
+  it('dia de treino usa a meta do treino, e o cardápio de outro dia não entra na leitura', async () => {
+    const { service, inputs } = closing(
+      [eaten('2026-12-14', 'LUNCH', 1_000), eaten('2026-12-14', 'DINNER', 750)],
+      () => ({ note: 'Dia bem fechado.' }),
+      { trainsToday: true, restDayNote: 'Nos dias sem treino, pule o pré-treino.' },
+    );
+    expect(await service.daySummary(USER, NIGHT)).toMatchObject({ status: 'SENT' });
+    expect(inputs[0]).toMatchObject({ dayType: 'TRAINING', consumed: { energyKcal: 1_750 } });
+  });
+
+  it('sem a leitura da nutricionista, os números do dia seguem mesmo assim', async () => {
+    const { service, messenger, logger } = closing([eaten('2026-12-14', 'LUNCH', 600)], () => {
+      throw new AgentTaskError('nutrition.review_day', [], []);
+    });
+    expect(await service.daySummary(USER, NIGHT)).toMatchObject({ status: 'SENT' });
+    expect(messenger.send).toHaveBeenCalledWith(
+      USER,
+      [expect.stringContaining('Calorias consumidas: 600 kcal')],
+      'day-summary_2026-12-14',
+    );
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('falha inesperada libera o fechamento para uma nova tentativa', async () => {
+    const { service, redis } = closing([eaten('2026-12-14', 'LUNCH', 600)], () => {
+      throw new Error('banco fora do ar');
+    });
+    await expect(service.daySummary(USER, NIGHT)).rejects.toThrow('banco fora do ar');
+    expect(redis.del).toHaveBeenCalled();
   });
 });

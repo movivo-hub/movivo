@@ -27,6 +27,7 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { addDays } from '../planning/calc/week-planner';
 import { todayIn } from '../planning/plan-generation.service';
 import { CommitmentService } from '../student-state/commitment.service';
+import { readContactPreferences } from '../student-state/contact-preferences';
 import { FollowUpStartService } from '../student-state/follow-up-start.service';
 import { OutreachService } from '../student-state/outreach.service';
 import { StudentStateReader } from '../student-state/student-state.reader';
@@ -82,6 +83,9 @@ export class CareService {
       this.silenceFacts(tx, userId, today, timezone, startsOn),
     );
     if (!facts) return { status: 'SKIPPED', reason: 'NO_PLAN' };
+    if (facts.fewerMessages && facts.daysSilent < stepOf(2).minDays) {
+      return { status: 'NOTHING_TO_DO' };
+    }
 
     const recent = await this.outreach.recent(userId, 12);
     const level = levelToSend({
@@ -235,6 +239,7 @@ export class CareService {
       .from(trainingPlans)
       .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
     if (!plan) return null;
+    const contact = await readContactPreferences(tx, userId);
 
     const stamps: Array<{ kind: SignalKind; at: Date | null }> = [];
     const latest = async (kind: SignalKind, query: Promise<Array<{ at: Date | null }>>) => {
@@ -347,8 +352,9 @@ export class CareService {
         14,
         plan.structure.sessions.reduce((total, s) => total + s.weeklyFrequency, 0),
       ),
-      hasNutritionPlan: nutritionDays.length > 0 || lastMeal !== undefined,
-      daysWithoutMealLog: lastMeal ? daysBetween(lastMeal.day, today) : null,
+      fewerMessages: contact.fewerMessages,
+      hasNutritionPlan: contact.nutrition && (nutritionDays.length > 0 || lastMeal !== undefined),
+      daysWithoutMealLog: contact.nutrition && lastMeal ? daysBetween(lastMeal.day, today) : null,
       daysSinceWeight: lastWeight ? daysBetween(lastWeight.day, today) : null,
     };
   }

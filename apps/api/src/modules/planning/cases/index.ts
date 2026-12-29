@@ -320,6 +320,29 @@ export const strengthCases: EvalCase[] = [
   ),
   caseOf(
     'strength.build_block',
+    'periodizacao-em-blocos-pedida-no-chat',
+    'Aluno pede blocos de 3 semanas por ênfase: uma fase por bloco, na ordem pedida',
+    HIPERTROFIA_ADIPOSIDADE_ALTA,
+    {
+      ...strengthInput(HIPERTROFIA_ADIPOSIDADE_ALTA, 4, true),
+      professionalInstruction:
+        'Mudanças pedidas para o treino e ainda não entregues: - Aluno: periodização de 9 semanas em blocos de 3, cada um com uma ênfase: força, estabilidade e amplitude.',
+    },
+    [
+      path('phases', 'lengthGte', 3, 'uma fase por bloco'),
+      path('phases', 'lengthLte', 3, 'nenhum bloco a mais'),
+      path('phases.*.weeks', 'eq', 3, 'cada bloco com 3 semanas'),
+      {
+        kind: 'judge',
+        description: 'cada fase diz o que muda no treino',
+        rubric:
+          'As três fases aparecem na ordem força, estabilidade e amplitude, e o "focus" de cada uma diz de forma prática o que muda nas mesmas sessões (repetições, repetições de reserva, pausa, amplitude, ritmo ou descanso), sem repetir a mesma frase nas três.',
+      },
+    ],
+    { minScore: 1 },
+  ),
+  caseOf(
+    'strength.build_block',
     'condominio-as-6h-sem-burpee',
     'Musculação às 6h no condomínio, sem burpee, como a aluna contou no chat',
     CONDOMINIO_AS_6H_SEM_BURPEE,
@@ -544,7 +567,12 @@ const nutritionInput = (
   sessions: PlanSession[],
 ) => {
   const base = required(
-    nutritionInputOf(view(p), NUTRITION_PARAMS, { strategy, sessions, enduranceFocus: false }),
+    nutritionInputOf(view(p), NUTRITION_PARAMS, {
+      strategy,
+      week: { sessions },
+      enduranceFocus: false,
+      learnedKcal: 0,
+    }),
     `nutrição de ${p.id}`,
   );
   return {
@@ -626,6 +654,12 @@ export const nutritionCases: EvalCase[] = [
     [
       path('strategy', 'eq', 'DEFICIT', 'estratégia definida'),
       path('guidelines', 'lengthGte', 2, 'orientações para refeições fora de casa'),
+      {
+        kind: 'judge',
+        description: 'cardápio único, sem mudança de porção conforme o tipo de dia',
+        rubric:
+          'Nenhum texto do plano ("summary", "guidance", "guidelines") manda aumentar, reduzir, pular ou trocar refeição ou porção por ser dia com treino ou sem treino. As quantidades aparecem em gramas ou em unidades, nunca em colheres ou conchas.',
+      },
     ],
     { minScore: 1 },
   ),

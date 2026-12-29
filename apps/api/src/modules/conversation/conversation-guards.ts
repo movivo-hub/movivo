@@ -71,10 +71,13 @@ export function mentionsUnfinishedWorkout(text: string): boolean {
   );
 }
 
+const TRAINED = /(?<!\b(nao|n) )\b(treinei|corri|malhei|pedalei|nadei)\b/;
+const NOT_DONE =
+  /\b((nao|n) (consegui|deu|fiz|fui|treinei|realizei|terminei|rolou)|pulei|faltei|desisti)\b/;
+
 export function saysWorkoutNotDone(text: string): boolean {
-  return /\b((nao|n) (consegui|deu|fiz|fui|treinei|realizei|terminei|rolou)|pulei|faltei|desisti)\b/.test(
-    fold(text),
-  );
+  const said = fold(text);
+  return !TRAINED.test(said) && NOT_DONE.test(said);
 }
 
 export function yesOrNo(text: string): 'YES' | 'NO' | null {

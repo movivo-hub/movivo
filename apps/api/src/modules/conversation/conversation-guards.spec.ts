@@ -6,6 +6,7 @@ import {
   isLifeEvent,
   mentionsUnfinishedWorkout,
   minutesOf,
+  saysWorkoutNotDone,
   yesOrNo,
 } from './conversation-guards';
 
@@ -111,5 +112,22 @@ describe('sim ou não', () => {
     ['o que muda?', null],
   ])('"%s" → %s', (text, expected) => {
     expect(yesOrNo(text)).toBe(expected);
+  });
+});
+
+describe('treino não feito', () => {
+  it.each(['Hoje n consegui realizar o treino', 'pulei o treino', 'não treinei hoje'])(
+    '"%s" é treino não feito',
+    (text) => {
+      expect(saysWorkoutNotDone(text)).toBe(true);
+    },
+  );
+
+  it.each([
+    'Treinei costas e bíceps, não fiz os exercícios do protocolo',
+    'corri hoje mas não consegui terminar',
+    'treino feito',
+  ])('"%s" é treino feito', (text) => {
+    expect(saysWorkoutNotDone(text)).toBe(false);
   });
 });

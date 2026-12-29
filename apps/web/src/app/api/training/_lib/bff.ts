@@ -49,7 +49,7 @@ export async function exchangeMagicToken(token: string): Promise<void> {
   });
   const payload = (await body(response)) as { sessionToken?: unknown } | null;
   if (!response.ok || typeof payload?.sessionToken !== 'string') {
-    throw new TrainingBffError(response.status, 'Este link expirou ou ja foi utilizado.');
+    throw new TrainingBffError(response.status, 'Este link expirou ou já foi usado.');
   }
   (await cookies()).set(COOKIE, payload.sessionToken, {
     httpOnly: true,

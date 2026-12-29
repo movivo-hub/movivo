@@ -1,6 +1,9 @@
-import { CHAT_REPLY, FIXED_CHAT_REPLY_KINDS, type FixedChatReply } from '@movivo/shared';
+import { CHAT_REPLY, FIXED_CHAT_REPLY_KINDS, paceClock, type FixedChatReply } from '@movivo/shared';
 
 import { WHATSAPP_BUBBLE_SEPARATOR } from '../jobs/whatsapp-outbound.contract';
+import { addDays } from '../planning/calc/week-planner';
+import type { StudentLinks } from '../training/training-link.service';
+import type { LoggedWorkout } from '../training/workout-log';
 
 export const EMERGENCY_MESSAGE =
   'O que você descreveu pode ser sério. Pare qualquer atividade agora e procure atendimento médico imediatamente (SAMU 192 ou o pronto-socorro mais próximo). Já avisei a equipe de profissionais da MOVIVO e vamos falar com você assim que possível.';
@@ -96,23 +99,33 @@ export const SCHEDULE_PROPOSAL_STALE_MESSAGE =
 export const SESSIONS_ON_SAME_DAY_MESSAGE =
   'Há mais de um treino nesse dia, então nenhum mudou de lugar.';
 
-export const NO_SESSION_THAT_DAY_MESSAGE = 'Não há treino marcado nesse dia nesta semana.';
+export const NO_SESSION_THAT_DAY_MESSAGE = 'Não há treino marcado nesse dia.';
+
+export function dayTakenMessage(title: string, day: string): string {
+  return `O dia pedido (${day}) já tem ${title}, então nenhum treino mudou de lugar.`;
+}
 
 export const PHOTO_CHECK_DISCARDED_MESSAGE =
-  'Tudo bem, não registrei essa foto. Quando quiser, me manda de novo ou me conta o que comeu.';
+  'Tudo bem, deixei isso de fora. Se faltou alguma coisa, é só me contar o que você comeu.';
 
 export const SHORT_GREETING_MESSAGE = 'Oi! Como posso te ajudar hoje?';
 
-export function workoutOpenMessage(title: string | null): string {
-  return `Seu treino de hoje${title ? ` (${title})` : ''} ficou aberto no link. Quanto tempo ele durou? Eu fecho por aqui para você.`;
+export interface OpenWorkout {
+  id: string;
+  title: string | null;
+  performedOn: string;
 }
 
-export function workoutAbandonedMessage(title: string | null): string {
-  return `Tudo bem, marquei o treino de hoje${title ? ` (${title})` : ''} como não feito, sem contar como treino. Quando quiser, me diz como seguimos.`;
+export function workoutOpenMessage(open: OpenWorkout, today: string): string {
+  return `Seu treino ${openWorkoutName(open, today)} ficou aberto no link. Quanto tempo ele durou? Eu fecho por aqui para você.`;
 }
 
-export function workoutClosedMessage(title: string | null, minutes: number): string {
-  return `Pronto, fechei o seu treino de hoje${title ? ` (${title})` : ''} com ${minutes} minutos. Já já chega o retorno do treino por aqui.`;
+export function workoutAbandonedMessage(open: OpenWorkout, today: string): string {
+  return `Tudo bem, marquei o treino ${openWorkoutName(open, today)} como não feito, sem contar como treino. Quando quiser, me diz como seguimos.`;
+}
+
+export function workoutClosedMessage(open: OpenWorkout, today: string, minutes: number): string {
+  return `Pronto, fechei o seu treino ${openWorkoutName(open, today)} com ${minutes} minutos. Já já chega o retorno do treino por aqui.`;
 }
 
 export const FALLBACK_MESSAGE = 'Recebi sua mensagem e já te respondo.';
@@ -272,12 +285,72 @@ export const FOOD_QUERY_CLARIFICATION =
 export const NO_SESSION_TODAY_MESSAGE =
   'Hoje você não tem treino marcado no plano, então não há o que encurtar.';
 
-export function linkMessage(link: string): string {
-  return `Aqui está o seu link: ${link}`;
+export function linkMessage({ day, reassessment, checkIn }: StudentLinks): string {
+  return [
+    `Aqui está o seu link: ${day}`,
+    reassessment &&
+      `A reavaliação do fim do ciclo também está aberta, leva uns 5 minutos: ${reassessment}`,
+    checkIn && `O check-in da semana também está aberto, leva uns 3 minutos: ${checkIn}`,
+  ]
+    .filter(Boolean)
+    .join(WHATSAPP_BUBBLE_SEPARATOR);
 }
 
 export function workoutReportMessage(link: string): string {
-  return `Que bom que você contou! Para o treino contar de verdade no seu acompanhamento, registre aqui (leva um minuto): ${link}`;
+  return `Que bom que você contou! Registre aqui com as suas cargas, leva um minuto: ${link}`;
+}
+
+function trainedDay(date: string, today: string): string {
+  if (date === today) return 'de hoje';
+  if (date === addDays(today, -1)) return 'de ontem';
+  return `do dia ${date.slice(8, 10)}/${date.slice(5, 7)}`;
+}
+
+export function openWorkoutName({ title, performedOn }: OpenWorkout, today: string): string {
+  return `${trainedDay(performedOn, today)}${title ? ` (${title})` : ''}`;
+}
+
+const kilometers = (meters: number): string =>
+  `${(meters / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} km`;
+
+function missingEffort({ minutes, rpe }: Pick<LoggedWorkout, 'minutes' | 'rpe'>): string {
+  const effort = 'de 0 a 10, quanto foi puxado?';
+  if (minutes === null) {
+    return rpe === null ? ` Quanto tempo durou e, ${effort}` : ' Quanto tempo durou?';
+  }
+  return rpe === null ? ` ${capitalizeFirst(effort)}` : '';
+}
+
+export function workoutLoggedMessage(logged: LoggedWorkout, today: string): string {
+  const { title, performedOn, partial, minutes, rpe, metrics, known, moved, stillPlanned } = logged;
+  const { distanceMeters, avgPaceSecondsPerKm: pace } = metrics ?? {};
+  const day = trainedDay(performedOn, today);
+  const workout = title
+    ? `o seu treino ${day} (${title})`
+    : `o seu treino por conta própria ${day}`;
+  const numbers = [
+    distanceMeters ? kilometers(distanceMeters) : null,
+    minutes === null ? null : `${minutes} minutos`,
+    pace ? `ritmo de ${paceClock(pace)} por km` : null,
+    rpe === null ? null : `esforço ${rpe} de 10`,
+  ].filter(Boolean);
+  return [
+    known ? `${capitalizeFirst(workout)} está registrado` : `Registrei ${workout}`,
+    partial ? ' como feito em parte' : '',
+    numbers.length > 0 ? `: ${numbers.join(', ')}.` : '.',
+    moved ? ` ${moved.title} passou para ${weekdayName(moved.to)}.` : '',
+    stillPlanned ? ` ${stillPlanned}, marcado para hoje, continua na sua agenda.` : '',
+    missingEffort(logged),
+  ].join('');
+}
+
+export const UNREADABLE_PRINT_MESSAGE =
+  'Não consegui ler os números desse print. Me conta qual foi o treino, quanto tempo durou e, se tiver, a distância, que eu registro por aqui.';
+export const CHECK_PRINT_MESSAGE =
+  'Se eu li algum número errado no print, me conta o certo que eu corrijo.';
+
+export function oldPrintMessage(date: string): string {
+  return `Vi pelo print que esse treino é do dia ${date.slice(8, 10)}/${date.slice(5, 7)}, então não registrei na sua semana. Se foi em outro dia, me conta quando foi.`;
 }
 
 export const ASK_AVAILABLE_DAYS_MESSAGE = 'Em quais dias você consegue treinar nesta semana?';
@@ -291,6 +364,18 @@ export function askMealMessage(labels: readonly string[]): string {
 
 export const MEAL_SUGGESTION_FAILED_MESSAGE =
   'Não consegui fechar as quantidades dessa refeição agora. Me diga o alimento que você quer usar e mais ou menos quanto (ex.: "uma concha de lentilha") que eu calculo com você.';
+
+interface MealOption {
+  items: readonly { name: string; grams: number }[];
+}
+
+export function mealFromPlanMessage(meal: string, options: readonly MealOption[]): string {
+  if (options.length === 0) return MEAL_SUGGESTION_FAILED_MESSAGE;
+  const lines = options.map(
+    ({ items }) => `- ${items.map(({ name, grams }) => `${grams} g de ${name}`).join(', ')}`,
+  );
+  return `Não consegui montar uma combinação nova agora, mas estas do seu plano já servem para ${meal.toLowerCase()}:\n${lines.join('\n')}\nSe faltar algum desses alimentos, me conta o que você tem aí que eu ajusto com você.`;
+}
 
 export const MEAL_SUGGESTION_UNCOUNTED_NOTE =
   'Essas quantidades são uma referência: não consegui fechar as calorias exatas dessa combinação agora. Se comer, me conta que eu registro certinho.';

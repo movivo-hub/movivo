@@ -8,8 +8,8 @@ import {
   MediaRouterService,
   OTHER_IMAGE_MESSAGE,
   PHOTO_QUESTION_FALLBACK,
-  WORKOUT_SCREEN_MESSAGE,
 } from './media-router.service';
+import { UNREADABLE_PRINT_MESSAGE } from './messages';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const event = (over: Record<string, unknown> = {}) => ({
@@ -43,6 +43,7 @@ function build(output: Record<string, unknown> | Error = { kind: 'MEAL', confide
   const store = { persistTurn: vi.fn().mockResolvedValue(undefined) };
   const queues = { enqueue: vi.fn().mockResolvedValue(undefined) };
   const orchestrator = { answerFoodPhoto: vi.fn().mockResolvedValue('Pode sim, com moderação.') };
+  const prints = { record: vi.fn().mockResolvedValue('Registrei a sua corrida.') };
   const logger = { setContext: vi.fn(), warn: vi.fn() };
   const router = new MediaRouterService(
     events as never,
@@ -51,10 +52,11 @@ function build(output: Record<string, unknown> | Error = { kind: 'MEAL', confide
     store as never,
     queues as never,
     orchestrator as never,
+    prints as never,
     logger as never,
   );
   const sent = () => queues.enqueue.mock.calls.map((call) => (call[2] as { text: string }).text);
-  return { router, events, runner, foodChat, store, queues, orchestrator, sent };
+  return { router, events, runner, foodChat, store, queues, orchestrator, prints, sent };
 }
 
 describe('MediaRouterService', () => {
@@ -134,7 +136,6 @@ describe('MediaRouterService', () => {
   });
 
   it.each([
-    ['WORKOUT_SCREEN', WORKOUT_SCREEN_MESSAGE],
     ['BODY', BODY_PHOTO_MESSAGE],
     ['OTHER', OTHER_IMAGE_MESSAGE],
   ])('%s responde com a orientação fixa', async (kind, text) => {
@@ -144,6 +145,25 @@ describe('MediaRouterService', () => {
     expect(store.persistTurn).toHaveBeenCalledWith(
       expect.objectContaining({ direction: 'OUTBOUND', content: text }),
     );
+  });
+
+  it('print de treino é registrado na hora, com a legenda', async () => {
+    const { router, prints, sent } = build({ kind: 'WORKOUT_SCREEN', confidence: 'HIGH' });
+    expect(await router.route(event({ caption: 'corrida de ontem' }))).toBe(true);
+    expect(prints.record).toHaveBeenCalledWith(USER, {
+      image: PHOTO,
+      caption: 'corrida de ontem',
+      messageKey: 'msg-1',
+    });
+    expect(sent()).toEqual(['Registrei a sua corrida.']);
+  });
+
+  it('falha ao ler o print pede os números por texto', async () => {
+    const { router, prints, sent } = build({ kind: 'WORKOUT_SCREEN', confidence: 'HIGH' });
+    prints.record.mockRejectedValueOnce(new Error('visão fora'));
+    await router.route(event({ caption: undefined }));
+    expect(prints.record).toHaveBeenCalledWith(USER, expect.objectContaining({ caption: null }));
+    expect(sent()).toEqual([UNREADABLE_PRINT_MESSAGE]);
   });
 
   it('exame e classificação que falha seguem para a leitura de exame', async () => {

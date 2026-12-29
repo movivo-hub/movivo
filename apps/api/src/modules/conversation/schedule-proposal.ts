@@ -1,5 +1,6 @@
-import { SESSION_MODALITY_LABELS } from '@movivo/shared';
+import { DECLARED_GOAL_LABELS, SESSION_MODALITY_LABELS } from '@movivo/shared';
 
+import { venuePlace } from '../student-state/training-venue';
 import { yesOrNo } from './conversation-guards';
 import { weekdayList } from './messages';
 import { slotLabel } from './routine-change';
@@ -22,7 +23,14 @@ type Routine = NonNullable<ScheduleRequestOutput['routine']>;
 
 function routineChanges(routine: Routine): string {
   const removed = routine.removeModalities.map((modality) => SESSION_MODALITY_LABELS[modality]);
+  const moved = routine.venues.map(
+    ({ modality, venue }) =>
+      `${SESSION_MODALITY_LABELS[modality].toLowerCase()} ${venuePlace(venue)}`,
+  );
   return [
+    routine.goal
+      ? `o objetivo principal passa a ser *${DECLARED_GOAL_LABELS[routine.goal]}*`
+      : null,
     routine.weekdays.length > 0 ? `treinos ${weekdayList(routine.weekdays)}` : null,
     routine.daysPerWeek ? `${routine.daysPerWeek} treinos por semana` : null,
     routine.sessionMinutes ? `até ${routine.sessionMinutes} min por treino` : null,
@@ -31,6 +39,8 @@ function routineChanges(routine: Routine): string {
       ? `entra ${SESSION_MODALITY_LABELS[routine.addModality.modality].toLowerCase()}`
       : null,
     removed.length > 0 ? `sai ${removed.join(' e ').toLowerCase()}` : null,
+    moved.length > 0 ? moved.join(' e ') : null,
+    routine.training ? routine.training.replace(/[\s.]+$/, '') : null,
   ]
     .filter(Boolean)
     .join('; ');
@@ -48,7 +58,7 @@ export function proposalQuestion(
     return `Posso incluir ${titleOf(add.planSessionKey)} a mais nesta semana (${dayLabel(add.date, today)})? ${ANSWER_HINT}`;
   }
   if (decision === 'CHANGE_ROUTINE' && routine) {
-    return `A mudança na sua rotina de treinos fica assim: ${routineChanges(routine)}. Posso fazer? ${ANSWER_HINT}`;
+    return `A mudança no seu plano fica assim: ${routineChanges(routine)}. Posso fazer? ${ANSWER_HINT}`;
   }
   return null;
 }

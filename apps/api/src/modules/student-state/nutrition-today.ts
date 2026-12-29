@@ -5,7 +5,7 @@ import { targetsForDay, type RaceDay } from '../races/race-day';
 export interface TodayFoodLog {
   meal: string;
   items: readonly Pick<FoodLogItem, 'label' | 'grams'>[];
-  totals: Pick<NutrientTotals, 'energyKcal' | 'proteinG' | 'carbsG' | 'fatG'>;
+  totals: Pick<NutrientTotals, 'energyKcal' | 'proteinG' | 'carbsG' | 'fatG' | 'fiberG'>;
 }
 
 export interface NutritionTodayInput {
@@ -16,30 +16,32 @@ export interface NutritionTodayInput {
   logs: readonly TodayFoodLog[];
 }
 
-type Macros = TodayFoodLog['totals'];
+type Totals = TodayFoodLog['totals'];
 
 const left = (target: number, consumed: number) => Math.max(0, Math.round(target - consumed));
 
-function rounded(totals: Macros): Macros {
+function rounded(totals: Totals): Totals {
   return {
     energyKcal: Math.round(totals.energyKcal),
     proteinG: Math.round(totals.proteinG),
     carbsG: Math.round(totals.carbsG),
     fatG: Math.round(totals.fatG),
+    fiberG: Math.round(totals.fiberG),
   };
 }
 
 export function nutritionToday(input: NutritionTodayInput) {
   const dayType = input.trainingDay ? 'TRAINING' : 'REST';
   const targets = targetsForDay(input.plan, dayType, input.raceDay);
-  const consumed = input.logs.reduce<Macros>(
+  const consumed = input.logs.reduce<Totals>(
     (sum, log) => ({
       energyKcal: sum.energyKcal + log.totals.energyKcal,
       proteinG: sum.proteinG + log.totals.proteinG,
       carbsG: sum.carbsG + log.totals.carbsG,
       fatG: sum.fatG + log.totals.fatG,
+      fiberG: sum.fiberG + log.totals.fiberG,
     }),
-    { energyKcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+    { energyKcal: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 },
   );
   return {
     date: input.date,
@@ -55,6 +57,7 @@ export function nutritionToday(input: NutritionTodayInput) {
       proteinG: targets.proteinG,
       carbsG: targets.carbsG,
       fatG: targets.fatG,
+      fiberG: targets.fiberG,
     },
     remaining: {
       energyKcal: {
@@ -64,6 +67,7 @@ export function nutritionToday(input: NutritionTodayInput) {
       proteinG: left(targets.proteinG, consumed.proteinG),
       carbsG: left(targets.carbsG, consumed.carbsG),
       fatG: left(targets.fatG, consumed.fatG),
+      fiberG: left(targets.fiberG, consumed.fiberG),
     },
   };
 }

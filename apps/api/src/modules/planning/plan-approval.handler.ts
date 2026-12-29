@@ -15,7 +15,7 @@ import { PublishedMethodologyReader } from '../methodology/published-methodology
 import { StudentStateReader } from '../student-state/student-state.reader';
 import { scheduleContextOf } from './inputs';
 import { PlanDelivery } from './plan-delivery.service';
-import { PLAN_STATE_SLICES, todayIn } from './plan-generation.service';
+import { PLAN_STATE_SLICES } from './plan-generation.service';
 import { PlanPublisher } from './plan-publisher.service';
 import { isPublishPlanAction, type PublishPlanAction } from './protocol-review.service';
 import { parseStateView } from './state-view';
@@ -78,8 +78,6 @@ export class PlanApprovalHandler implements OnModuleInit {
   private async activateTraining(userId: string, planId: string, decisionId: string) {
     const state = await this.stateReader.read(userId, PLAN_STATE_SLICES);
     const view = parseStateView(state.slices as Record<string, unknown>);
-    const timezone = (state.slices.identity as { timezone?: string | null } | undefined)?.timezone;
-    const today = todayIn(timezone ?? null);
     const hybrid = await this.methodology.publishedOf('HYBRID');
     const running = await this.methodology.publishedOf('RUNNING');
     const schedule = scheduleContextOf(view, hybrid?.parameters, running?.parameters);
@@ -91,12 +89,11 @@ export class PlanApprovalHandler implements OnModuleInit {
         .where(draftOf(trainingPlans, planId, userId))
         .for('update');
       if (!plan) return false;
-      await tx.update(trainingPlans).set({ startsOn: today }).where(eq(trainingPlans.id, planId));
       await this.publisher.activateTraining(tx, {
         userId,
         planId,
         structure: plan.structure,
-        startsOn: today,
+        now: new Date(),
         schedule,
         decisionId,
       });

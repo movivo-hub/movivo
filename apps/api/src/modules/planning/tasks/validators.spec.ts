@@ -12,9 +12,10 @@ import type { ValidationContext, Violation } from '../../../core/agents/agent-ta
 import { devMethodologyParameters } from '../../../core/database/seed-methodology';
 import { hybridValidators, type HybridInput } from './hybrid';
 import { hyroxValidators, type HyroxInput } from './hyrox';
-import type { FoodCandidate } from '../calc/menu';
+import { menuKcal, type FoodCandidate } from '../calc/menu';
 import {
   finalizeNutrition,
+  nutritionEditValidators,
   nutritionValidators,
   rebuildNutrition,
   type NutritionInput,
@@ -1704,6 +1705,7 @@ const nutritionInput = (over: Partial<NutritionInput> = {}): NutritionInput => (
   foods: FOODS,
   dailyBudgetBrl: 40,
   cheapestMenu: false,
+  energyAdjustmentKcal: 0,
   ...over,
 });
 
@@ -1842,6 +1844,17 @@ describe('nutrition.build_plan', () => {
     expect(await run(nutritionValidators, nutritionInput(), nutritionOutput(), ctx)).toEqual([]);
   });
 
+  it('refeição sem cardápio pede as opções', async () => {
+    const plan = nutritionOutput();
+    const [breakfast, ...others] = plan.meals;
+    if (!breakfast) throw new Error('fixture');
+    const { options: _options, ...bare } = breakfast;
+    const output = { ...plan, meals: [bare, ...others] };
+    expect((await run(nutritionValidators, nutritionInput(), output, ctx)).join(' | ')).toContain(
+      'meals.0.options: traga 3 opções de cardápio',
+    );
+  });
+
   it('recusa energia, proteína e gordura fora dos limites', async () => {
     const output = nutritionOutput({
       trainingDay: day([1_500, 1_600], 100, 150, 30),
@@ -1973,9 +1986,50 @@ describe('nutrition.build_plan', () => {
     expect(eggs.unit?.plural).toBe('ovos');
     expect(eggs.grams % 50).toBe(0);
     const swap = at(eggs.swaps, 0);
-    expect(Math.abs(swap.energyKcal - eggs.energyKcal)).toBeLessThanOrEqual(40);
+    expect(Math.abs(swap.energyKcal - eggs.energyKcal)).toBeLessThanOrEqual(eggs.energyKcal * 0.22);
     expect(breakfast.examples[0]).toBe('Ovos com pão e banana');
     expect(plan.estimatedDailyCostBrl).toBeGreaterThan(0);
+  });
+
+  it('o cardápio é o do dia de treino e o plano diz o que muda no dia sem treino', () => {
+    const input = nutritionInput();
+    const plan = finalizeNutrition(nutritionOutput(), input);
+    expect(plan.restDayNote).toMatch(
+      /^Nos dias sem treino, .+ O resto do cardápio continua igual\.$/,
+    );
+    const { min, max } = plan.trainingDay.energyKcal;
+    expect(Math.abs(menuKcal(plan.meals) / ((min + max) / 2) - 1)).toBeLessThan(0.08);
+  });
+
+  it('a dieta guarda o ajuste de calorias aprendido no acompanhamento', () => {
+    const plan = finalizeNutrition(
+      nutritionOutput(),
+      nutritionInput({ energyAdjustmentKcal: -150 }),
+    );
+    expect(plan.energyAdjustmentKcal).toBe(-150);
+    expect(finalizeNutrition(nutritionOutput(), nutritionInput()).energyAdjustmentKcal).toBe(0);
+  });
+
+  it('dias parecidos ficam com um cardápio só, na média, sem orientação extra', () => {
+    const output = nutritionOutput();
+    const plan = finalizeNutrition({ ...output, restDay: output.trainingDay }, nutritionInput());
+    expect(plan.restDayNote).toBeUndefined();
+  });
+
+  it('energia acima do limite avisa, mas não trava a edição da equipe', () => {
+    const input = nutritionInput();
+    const output = nutritionOutput();
+    const { trainingDay } = output;
+    const above = {
+      ...output,
+      trainingDay: { ...trainingDay, energyKcal: { min: 2_100, max: 2_400 }, carbsG: 262 },
+    };
+    const found = nutritionEditValidators.flatMap(
+      (validator) => validator(input, above, ctx) as Violation[],
+    );
+    expect(found).toEqual([
+      expect.objectContaining({ path: 'trainingDay.energyKcal.max', severity: 'ADVISORY' }),
+    ]);
   });
 
   it('recusa cardápio com alimento fora da lista, sem as opções pedidas ou fora da meta', async () => {

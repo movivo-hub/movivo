@@ -6,7 +6,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, lte, ne, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte, ne, notInArray } from 'drizzle-orm';
 
 import {
   ACTION_DOMAIN,
@@ -16,6 +16,7 @@ import {
   domainsForCouncil,
   type Council,
   type EditProtocolRequest,
+  EVENT_TEXT_MAX_CHARS,
   type ExceptionDomain,
   type ExceptionScope,
   type ExceptionsSummary,
@@ -519,11 +520,15 @@ export class ExceptionsService {
       }
       const [proposal] = locked.subject.proposalId
         ? await tx
-            .select({ status: coachingProposals.status })
+            .select()
             .from(coachingProposals)
             .where(eq(coachingProposals.id, locked.subject.proposalId))
         : [];
       if (proposal?.status !== 'PENDING') {
+        return { released: false, userId: locked.userId, applied: null };
+      }
+      if (await this.replacedByNewer(tx, proposal)) {
+        await this.supersede(tx, locked, proposal, now);
         return { released: false, userId: locked.userId, applied: null };
       }
       const applied = await this.applyApproval(tx, locked, { by: 'AUTO_RELEASE' }, now);
@@ -534,6 +539,61 @@ export class ExceptionsService {
       if (outcome.applied) await this.notifyAfterRelease(outcome.userId, id, outcome.applied);
     }
     return { released: outcome.released, userId: outcome.userId };
+  }
+
+  private async replacedByNewer(
+    tx: TenantTransaction,
+    proposal: typeof coachingProposals.$inferSelect,
+  ): Promise<boolean> {
+    if (!isPublishPlanAction(proposal.action)) return false;
+    const [newer] = await tx
+      .select({ id: coachingProposals.id })
+      .from(coachingProposals)
+      .where(
+        and(
+          ne(coachingProposals.id, proposal.id),
+          eq(coachingProposals.userId, proposal.userId),
+          eq(coachingProposals.actionType, proposal.actionType),
+          inArray(coachingProposals.status, ['PENDING', 'ACCEPTED']),
+          isNotNull(coachingProposals.modelRunId),
+          gt(coachingProposals.createdAt, proposal.createdAt),
+        ),
+      )
+      .limit(1);
+    return newer !== undefined;
+  }
+
+  private async supersede(
+    tx: TenantTransaction,
+    row: typeof exceptionCases.$inferSelect,
+    proposal: typeof coachingProposals.$inferSelect,
+    now: Date,
+  ): Promise<void> {
+    if (!isPublishPlanAction(proposal.action)) return;
+    const plans = proposal.action.type === 'PUBLISH_TRAINING_PLAN' ? trainingPlans : nutritionPlans;
+    await tx
+      .update(plans)
+      .set({ status: 'SUPERSEDED' })
+      .where(
+        and(
+          eq(plans.id, proposal.action.planId),
+          eq(plans.userId, row.userId),
+          eq(plans.status, 'DRAFT'),
+        ),
+      );
+    await tx
+      .update(coachingProposals)
+      .set({ status: 'SUPERSEDED' })
+      .where(eq(coachingProposals.id, proposal.id));
+    await tx
+      .update(exceptionCases)
+      .set({
+        status: 'RESOLVED',
+        resolvedAt: now,
+        resolution: { outcome: 'SUPERSEDED', note: 'Substituído por um protocolo mais novo.' },
+      })
+      .where(eq(exceptionCases.id, row.id));
+    await this.recordResolved(tx, row.userId, row.id, row.kind, 'SUPERSEDED');
   }
 
   private async applyApproval(
@@ -1269,7 +1329,7 @@ export class ExceptionsService {
         userId: studentId,
         type: 'RoutineChangeRequested',
         payload: {
-          instruction: instruction.slice(0, 200),
+          instruction: instruction.slice(0, EVENT_TEXT_MAX_CHARS),
           modalityAdded: change.added[0] ?? null,
           requestedBy: 'PROFESSIONAL',
         },
@@ -1423,7 +1483,8 @@ export class ExceptionsService {
       | 'RESOLVED'
       | 'ADJUSTMENT_REQUESTED'
       | 'REGENERATION_REQUESTED'
-      | 'MANUAL_DRAFT',
+      | 'MANUAL_DRAFT'
+      | 'SUPERSEDED',
   ) {
     return this.events.record(tx, {
       userId,

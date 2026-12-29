@@ -19,9 +19,16 @@ import type { BlockOutput } from './blocks';
 import type { StrengthInput } from './strength';
 
 type Rules = ReturnType<typeof strengthRules>;
+type WarmupBlocks = NonNullable<StrengthExercise['warmup']>;
 type StrengthSession = PlanSession & {
   content: Extract<PlanSession['content'], { modality: 'STRENGTH' }>;
 };
+
+const ACCESSORY_REPS = { min: 8, max: 12 };
+const RAMP_UP: WarmupBlocks = [
+  { sets: 1, reps: { min: 10, max: 12 }, restSeconds: 45 },
+  { sets: 1, reps: { min: 4, max: 6 }, restSeconds: 60 },
+];
 
 const isStrength = (session: PlanSession): session is StrengthSession =>
   session.content.modality === 'STRENGTH';
@@ -44,7 +51,11 @@ class BlockRepair {
   }
 
   run(): PlanSession[] {
-    for (const session of this.strengthSessions()) this.fitTime(session);
+    for (const session of this.strengthSessions()) {
+      this.fitAccessoryReps(session);
+      this.warmUpFirstLift(session);
+      this.fitTime(session);
+    }
     this.reinforceEmphasis();
     for (const session of this.strengthSessions()) this.fixEstimate(session);
     return this.sessions;
@@ -64,6 +75,27 @@ class BlockRepair {
 
   private resistance(session: StrengthSession): StrengthExercise[] {
     return session.content.exercises.filter((e) => !this.cardioIds.has(e.exerciseId));
+  }
+
+  private isCompound(exercise: StrengthExercise): boolean {
+    return restKindOf(this.byId.get(exercise.exerciseId)) === 'COMPOUND';
+  }
+
+  private fitAccessoryReps(session: StrengthSession): void {
+    for (const exercise of this.resistance(session)) {
+      if (this.isCompound(exercise) || !exercise.reps) continue;
+      if (exercise.reps.max < ACCESSORY_REPS.min) exercise.reps = { ...ACCESSORY_REPS };
+    }
+  }
+
+  private warmUpFirstLift(session: StrengthSession): void {
+    const exercises = this.resistance(session);
+    if (exercises.some((exercise) => exercise.warmup?.length)) return;
+    const first = exercises.find(
+      (exercise) =>
+        this.isCompound(exercise) && exercise.reps && exercise.loadStrategy !== 'BODYWEIGHT',
+    );
+    if (first) first.warmup = structuredClone(RAMP_UP);
   }
 
   private fitTime(session: StrengthSession): void {

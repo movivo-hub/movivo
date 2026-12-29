@@ -21,6 +21,8 @@ export interface ExecutionRow {
   modality: string;
   status: string;
   load: number | null;
+  numbers?: { distanceKm?: number };
+  plannedKm?: number;
 }
 
 export interface StateView {

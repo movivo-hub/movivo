@@ -3,11 +3,11 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { LINK_DESTINATIONS, type LinkDestination } from '@movivo/shared';
+
 import { AccessScreen, type AccessVariant } from '@/components/training/access-screen';
 
-const ALLOWED_NEXT = ['/hoje', '/alimentacao', '/evolucao', '/check-in', '/reavaliacao'];
-
-function variantOf(next: string): AccessVariant {
+function variantOf(next: LinkDestination): AccessVariant {
   if (next === '/check-in') return 'check-in';
   if (next === '/reavaliacao') return 'reassessment';
   return 'day';
@@ -17,7 +17,7 @@ export function MagicAccess({ fixedNext }: { fixedNext?: '/check-in' | '/reavali
   const router = useRouter();
   const [token, setToken] = useState('');
   const [date, setDate] = useState('');
-  const [next, setNext] = useState<string>(fixedNext ?? '/hoje');
+  const [next, setNext] = useState<LinkDestination>(fixedNext ?? '/hoje');
   const [firstName, setFirstName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -29,8 +29,8 @@ export function MagicAccess({ fixedNext }: { fixedNext?: '/check-in' | '/reavali
     const value = hash.get('token') ?? '';
     const requestedDate = hash.get('date') ?? '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) setDate(requestedDate);
-    const requestedNext = hash.get('next') ?? '';
-    if (!fixedNext && ALLOWED_NEXT.includes(requestedNext)) setNext(requestedNext);
+    const requestedNext = LINK_DESTINATIONS.find((path) => path === hash.get('next'));
+    if (!fixedNext && requestedNext) setNext(requestedNext);
     if (value) {
       setToken(value);
       fetch(`/api/training/access/peek?token=${encodeURIComponent(value)}`, { cache: 'no-store' })
@@ -51,7 +51,9 @@ export function MagicAccess({ fixedNext }: { fixedNext?: '/check-in' | '/reavali
   async function openWorkout() {
     if (!token) {
       if (await hasActiveSession()) return router.replace(workoutPath);
-      setError('Link incompleto. Abra novamente a mensagem recebida no WhatsApp.');
+      setError(
+        'Link incompleto ou antigo. Abra a mensagem mais recente do WhatsApp ou peça um novo por lá.',
+      );
       return;
     }
     setBusy(true);
@@ -78,7 +80,7 @@ export function MagicAccess({ fixedNext }: { fixedNext?: '/check-in' | '/reavali
       const response = await fetch('/api/training/access/resend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({ token, next }),
       });
       const data = (await response.json().catch(() => null)) as { status?: string } | null;
       setResendNotice(
@@ -106,8 +108,8 @@ export function MagicAccess({ fixedNext }: { fixedNext?: '/check-in' | '/reavali
       {error && token ? (
         <div className="mt-4 flex flex-col items-center gap-3">
           <p className="text-label text-muted-foreground">
-            Se você abriu o link em uma guia anônima, ele pode ter sido usado lá. Peça um novo link
-            e abra em uma guia normal.
+            Cada link vale por dois dias e abre uma vez só. Receba um novo e abra no navegador de
+            sempre, fora da guia anônima.
           </p>
           <button
             type="button"

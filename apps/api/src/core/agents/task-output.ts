@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { hasToolMarkup } from '../ai/tool-wire';
 import { asAdvisory, type AgentTask, type ValidationContext, type Violation } from './agent-task';
 import { fitLongTexts } from './fit-texts';
+import { sleepClaimViolations } from './sleep-claims';
 
 export function extractJson(text: string): unknown {
   const trimmed = text.trim();
@@ -39,6 +41,11 @@ export async function readTaskOutput<I, O>(
   text: string,
   context: ValidationContext,
 ): Promise<{ output?: O; found: Violation[] }> {
+  if (hasToolMarkup(text)) {
+    return {
+      found: [{ path: '(raiz)', message: 'escreva só a resposta, sem comandos de ferramenta' }],
+    };
+  }
   let raw: unknown;
   try {
     raw = parseOutput(task, text);
@@ -52,5 +59,6 @@ export async function readTaskOutput<I, O>(
   for (const validator of task.validators) {
     found.push(...(await validator(input, output, context)));
   }
+  found.push(...sleepClaimViolations(output, { input, state: context.state }));
   return { output, found };
 }

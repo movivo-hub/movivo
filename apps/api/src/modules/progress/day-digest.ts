@@ -1,4 +1,4 @@
-import type { DayScales, ObservationView } from '../student-state/observations';
+import { isStressed, type DayScales, type ObservationView } from '../student-state/observations';
 
 export interface DayDigest {
   date: string;
@@ -71,7 +71,7 @@ export function buildDayDigest(input: DayDigestInput): Omit<DayDigest, 'agentAct
   };
   const flags: string[] = [];
   if (input.scales.sleep !== null && input.scales.sleep <= 2) flags.push('SLEEP_LOW');
-  if (input.scales.stress !== null && input.scales.stress >= 4) flags.push('STRESS_HIGH');
+  if (isStressed(input.scales)) flags.push('STRESS_HIGH');
   if (input.scales.energy !== null && input.scales.energy <= 2) flags.push('ENERGY_LOW');
   if (input.scales.mood !== null && input.scales.mood <= 2) flags.push('MOOD_LOW');
   if (input.scales.soreness !== null && input.scales.soreness <= 2) flags.push('BODY_SORE');

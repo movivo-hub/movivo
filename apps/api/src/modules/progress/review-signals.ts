@@ -5,6 +5,8 @@ import type {
   WeekMetrics,
 } from '@movivo/shared';
 
+import { isStressed } from '../student-state/observations';
+
 export type GoalDirection = 'LOSE' | 'GAIN' | 'MAINTAIN' | 'NONE';
 
 export interface ReviewContext {
@@ -39,6 +41,11 @@ export function weightSlope(weeks: readonly WeekMetrics[]): number | null {
   return points.reduce((sum, p) => sum + (p.x - meanX) * (p.y - meanY), 0) / denominator;
 }
 
+export const dueSessions = (week: WeekMetrics): number => week.planned - week.upcoming;
+
+const trainedRate = (week: WeekMetrics): number =>
+  rate(week.done + week.ownWorkouts, dueSessions(week)) ?? 1;
+
 const signal = (kind: ReviewSignalKind, detail: string): ReviewSignal => ({
   key: kind.toLowerCase(),
   kind,
@@ -56,12 +63,13 @@ export function computeSignals(
 
   if (
     recent.length === 2 &&
-    recent.every((w) => w.planned >= 2 && (rate(w.done, w.planned) ?? 1) < ADHERENCE_FLOOR)
+    recent.every((w) => dueSessions(w) >= 2 && trainedRate(w) < ADHERENCE_FLOOR)
   ) {
+    const own = recent.reduce((sum, w) => sum + w.ownWorkouts, 0);
     found.push(
       signal(
         'ADHERENCE_LOW',
-        `Concluiu ${recent.map((w) => `${w.done}/${w.planned}`).join(' e ')} das sessões nas duas últimas semanas.`,
+        `Concluiu ${recent.map((w) => `${w.done}/${dueSessions(w)}`).join(' e ')} das sessões nas duas últimas semanas${own > 0 ? ` e fez ${own} por conta própria` : ''}.`,
       ),
     );
   }
@@ -146,7 +154,12 @@ export function computeSignals(
         ['motivação', checkIn.motivation ?? null],
       ] as const
     ).filter(([, value]) => value !== null && value <= LOW_SCALE);
-    const stressed = checkIn.stress !== null && checkIn.stress !== undefined && checkIn.stress >= 4;
+    const stressed = isStressed({
+      energy: checkIn.energy,
+      sleep: checkIn.sleep,
+      mood: checkIn.motivation ?? null,
+      stress: checkIn.stress ?? null,
+    });
     if (low.length > 0 || stressed || checkIn.intensityFeel === HEAVY) {
       const parts = low.map(([label, value]) => `${label} ${value}/5`);
       if (stressed) parts.push(`estresse ${checkIn.stress}/5`);

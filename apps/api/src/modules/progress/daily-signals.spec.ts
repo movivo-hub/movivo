@@ -20,7 +20,14 @@ const day = (date: string, over: Partial<CheckInDay> = {}): CheckInDay => ({
   ...over,
 });
 const readiness = (score: number | null, delta: number | null) => ({
-  readiness: { score, baseline: 70, delta, sleepAvg7d: null, stressAvg7d: null },
+  readiness: {
+    score,
+    baseline: 70,
+    delta,
+    sleepQualityAvg7d: null,
+    sleepHoursAvg7d: null,
+    stressAvg7d: null,
+  },
   risks: [],
 });
 
@@ -98,7 +105,10 @@ describe('sinais que acordam o bem-estar', () => {
     const run = (overs: Partial<CheckInDay>[]) =>
       wellbeingSignal({ days: days(overs), today: '2026-11-05', load: null, plannedToday: false });
     expect(run([{}, {}, {}, { sleep: 2 }, { sleep: 1 }])).toContain('sono');
-    expect(run([{ stress: 4 }, { stress: 5 }, {}, { stress: 4 }, {}])).toContain('estresse');
+    const tired = { energy: 3 };
+    expect(
+      run([{ ...tired, stress: 4 }, { ...tired, stress: 5 }, {}, { ...tired, stress: 4 }, {}]),
+    ).toContain('estresse');
     expect(run([{}, {}, {}, { mood: 2 }, { mood: 1 }])).toContain('humor');
   });
 });
