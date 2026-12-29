@@ -446,6 +446,7 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
 
   it.each([
     ['Tempo total', '4575', /Confira o tempo total/],
+    ['Tempo total', '210000', /Confira o tempo total/],
     ['Ritmo médio (min/km)', '45', /Confira o ritmo médio/],
     ['Distância (km)', '900', /distância em km/],
   ])('"%s" impossível avisa o que conferir', async (field, text, warning) => {
