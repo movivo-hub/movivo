@@ -63,6 +63,27 @@ describe('o que o aluno contou na reavaliação vira cadastro', () => {
     ]);
   });
 
+  it('rotina que muda só o tempo mantém os dias que ele já tinha', async () => {
+    const { service, commands, state } = build();
+    const windows = [{ weekday: 'TUE', slot: 'MORNING', maxMinutes: 60 }];
+    state.read.mockResolvedValue({
+      slices: {
+        availability: [
+          { kind: 'AVAILABILITY', windows, variesWeekly: false, maxSessionsPerWeek: 1 },
+        ],
+      },
+    });
+    await service.apply(
+      USER,
+      { ...NEW_ROUTINE, weekdays: [], sessionMinutes: 40 },
+      NO_STUDENT_CHANGES,
+      NOW,
+    );
+    expect(commands.recordConstraint.mock.calls[0]?.[2]).toMatchObject({
+      constraint: { windows: [{ weekday: 'TUE', slot: 'MORNING', maxMinutes: 40 }] },
+    });
+  });
+
   it('rotina que não pôde ser aplicada sozinha pede a conferência da equipe', async () => {
     const { service, commands } = build({ verdict: 'ESCALATE' });
     const notes = await service.apply(USER, NEW_ROUTINE, NO_STUDENT_CHANGES, NOW);

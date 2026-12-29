@@ -188,6 +188,29 @@ describe('casos de avaliação do agente do chat', () => {
     });
   });
 
+  it('treino contado e lista de compras também entram na trajetória', async () => {
+    const trained = await runCase('treino-do-plano-adiantado', [
+      [
+        call('registrar_treino', {
+          trecho: 'adiantei o hyrox de amanhã, fiz hoje! 50 minutos, esforço 8',
+          dia: '2026-12-16',
+          treino: 'DO_PLANO',
+          marcado_para: '2026-12-17',
+          modalidade: 'HYROX',
+          minutos: 50,
+          esforco: 8,
+        }),
+      ],
+      'Boa! Treino registrado.',
+    ]);
+    expect(trained.failed).toEqual([]);
+    const shopped = await runCase('lista-de-compras-com-quantidade-calculada', [
+      [call('lista_de_compras', { dias: 7, opcoes: 'A' })],
+      'Aqui está a sua lista.',
+    ]);
+    expect(shopped.result.output).toMatchObject({ actions: ['SHOPPING_LIST'] });
+  });
+
   it('promessa à equipe sem encaminhar é corrigida e conta como rodada de correção', async () => {
     const { result } = await runCase('pedido-de-ontem-nao-refeito', [
       'Vou passar isso para a equipe.',
