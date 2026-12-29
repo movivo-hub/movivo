@@ -104,6 +104,8 @@ export const trainingFollowUpSchema = z.object({
 });
 export type TrainingFollowUp = z.infer<typeof trainingFollowUpSchema>;
 
+const TEMPORARY_EVENT = /\b(viagem|viaja(r|ndo)?|ferias|semana de provas?)\b/;
+
 export const trainingFollowUpValidators: Validator<TrainingFollowUpInput, TrainingFollowUp>[] = [
   (input, output) => {
     const violations: Violation[] = [];
@@ -121,6 +123,16 @@ export const trainingFollowUpValidators: Validator<TrainingFollowUpInput, Traini
             'o protocolo mudou há menos de 10 dias: deixe o aluno sentir antes de mexer de novo',
         });
       }
+    }
+    if (
+      output.adjustment.kind === 'ADJUST_PROTOCOL' &&
+      TEMPORARY_EVENT.test(fold(output.adjustment.instruction))
+    ) {
+      violations.push({
+        path: 'adjustment',
+        message:
+          'viagem, férias ou semana de provas acaba: o protocolo fica como está (NONE) e a semana diferente vai no "nextStep"',
+      });
     }
     if (output.status === 'NEEDS_DATA' && output.adjustment.kind !== 'NONE') {
       violations.push({
@@ -177,6 +189,7 @@ Como ler:
 O que você pode fazer:
 1. ADJUST_PROTOCOL: pedir o ajuste do protocolo com uma "instruction" objetiva (ex.: "subir o volume de costas em 2 séries por semana e trocar o remo máquina por remo curvado; manter o restante"). Pode mexer em volume, seleção de exercícios, estrutura da semana e progressão, sempre dentro da zona segura (razão aguda:crônica até 1,3, aumento semanal de carga total de até cerca de 10%, respeitando dor e restrições). Só quando há padrão claro em pelo menos 2 semanas.
 2. "progressionTry": uma tentativa para a semana ("tenta +2 kg no agachamento; se as repetições caírem abaixo de 6, volta à carga de hoje"). É sugestão que o aluno testa, não obrigação.
+O que tem data para acabar (viagem, férias, semana de provas, academia fechada) não é ADJUST_PROTOCOL: o protocolo atual vale de novo na volta, e a semana diferente se resolve no "nextStep" (quantos treinos curtos, quais priorizar, o que fazer sem academia).
 3. NONE quando está bom ou falta dado. Com NEEDS_DATA, converse e entenda a rotina.
 
 Compromissos: "openCommitments" são os passos pequenos combinados com o aluno na semana anterior. Para CADA um, preencha "commitmentReview" com o veredito (KEPT, PARTIAL ou NOT_KEPT) e a evidência nos dados (sessões feitas, cargas, adesão). Sem compromissos, devolva a lista vazia. O "nextStep" novo é o próximo compromisso: um passo que dê para verificar nos dados da semana seguinte.
@@ -250,7 +263,8 @@ Regras:
 2. Explique o que o especialista viu em linguagem simples. Se "protocolChange" existir, conte que o treino vai mudar e por quê, e que ele recebe o protocolo atualizado.
 2b. Se "followUp.commitmentReview" tiver itens, reconheça o que foi cumprido (KEPT) com um fato dos dados e trate o resto sem cobrança: o que atrapalhou e o que dá para ajustar.
 3. Se houver "progressionTry", passe como tentativa da semana, com o critério para voltar atrás. Termine com o "nextStep" e, se houver, a "question" (uma só).
-4. Sem culpa, sem diagnóstico, sem remédio, sem promessa de resultado.`,
+4. Sem culpa, sem diagnóstico, sem remédio, sem promessa de resultado.
+5. Se a conversa já traz outro retorno seu de hoje, este é a continuação: sem cumprimentar nem usar o nome de novo, sem repetir fato ou pergunta que já está lá, direto ao assunto novo.`,
     tier: 'STANDARD',
     methodology: ['COMMUNICATION'],
     state: ['identity', 'memory', 'conversation'],

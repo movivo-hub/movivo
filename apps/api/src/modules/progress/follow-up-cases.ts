@@ -84,6 +84,34 @@ export const trainingFollowUpCases: EvalCase[] = [
   {
     ...base,
     taskId: trainingFollowUpTask.id,
+    id: 'viagem-nao-refaz-o-protocolo',
+    title: 'Viagem de uma semana avisada no chat: o protocolo fica e a semana ganha um passo',
+    state: {
+      observations: [
+        { kind: 'TRAVEL', text: 'vai viajar na próxima semana e não sabe se terá academia' },
+      ],
+    },
+    input: {
+      goalDirection: 'GAIN',
+      protocol,
+      weeks: [week('2026-10-12'), week('2026-10-19'), week('2026-10-26')],
+      loadMetrics: null,
+      progression: [],
+      daysSinceProtocolChange: 28,
+      sessionHistory: [],
+      openCommitments: [],
+    },
+    assertions: [
+      path('adjustment.kind', 'eq', 'NONE', 'evento temporário não mexe no protocolo'),
+      judge(
+        'a semana de viagem vira um passo possível',
+        'O "nextStep" propõe algo concreto para a semana de viagem (poucos treinos curtos, qual priorizar ou o que fazer sem academia), sem cobrança.',
+      ),
+    ],
+  },
+  {
+    ...base,
+    taskId: trainingFollowUpTask.id,
     id: 'protocolo-recente-nao-se-mexe',
     title: 'Protocolo mudou há 4 dias: o treinador deixa o aluno sentir',
     input: {

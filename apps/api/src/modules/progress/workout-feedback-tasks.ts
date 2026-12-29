@@ -198,7 +198,7 @@ export const workoutFeedbackValidators: Validator<WorkoutFeedbackInput, WorkoutF
 ];
 
 export const NO_REPEAT_RULE =
-  '7. "conversation" traz o que você e o aluno já falaram hoje e nos últimos dias. Se o aluno já contou algo deste treino ou você já comentou um ponto, não repita: retome em poucas palavras ("como você disse") e siga para o que é novo.';
+  '7. "conversation" traz o que você e o aluno já falaram hoje e nos últimos dias. Se o aluno já contou algo deste treino ou você já comentou um ponto, não repita: retome em poucas palavras ("como você disse") e siga para o que é novo. Recado de sono, estresse ou carga que já saiu nos últimos dias só volta se piorou.';
 
 export const workoutFeedbackTask = withConversationV2(
   defineAgentTask<WorkoutFeedbackInput, WorkoutFeedback>({

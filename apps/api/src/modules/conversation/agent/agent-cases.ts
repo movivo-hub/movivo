@@ -325,6 +325,24 @@ const trajectoryCases: EvalCase[] = [
     ],
   }),
   agentCase({
+    id: 'adiantar-treino-pedindo-o-link',
+    title: 'Pede o link do treino de amanhã para adiantar: o treino vem para hoje antes do link',
+    message: 'me manda o link do treino de amanhã, quero adiantar pra hoje',
+    intents: [{ intent: 'LINK_REQUEST' }],
+    outcomes: {
+      MOVE_SESSION: {
+        status: 'EXECUTED',
+        reply: 'Fechado! HYROX ficou para hoje. O link de hoje já abre esse treino.',
+      },
+      LINK_REQUEST: { status: 'INFORMED', reply: 'Aqui está o seu link: https://movivo.test/t/1' },
+    },
+    assertions: [
+      path('actions', 'contains', 'MOVE_SESSION', 'traz o treino para hoje'),
+      path('requests.0.from', 'eq', '2026-12-17', 'sai de quinta, 17/12'),
+      path('requests.0.to', 'eq', '2026-12-16', 'vem para hoje, 16/12'),
+    ],
+  }),
+  agentCase({
     id: 'dia-inteiro-de-refeicoes',
     title: 'As refeições de ontem numa mensagem só viram um registro só, com o dia junto',
     message:

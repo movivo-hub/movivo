@@ -48,14 +48,32 @@ export function mealSlotFromText(text: string | null | undefined): MealSlot | nu
   return mealSlotsInText(text)[0] ?? null;
 }
 
-export function mentionsOlderDay(text: string): boolean {
+const WRITTEN_DATE =
+  /(?:\b(?:dia|hoje|ontem)\s+(\d{1,2})[./](\d{1,2})|(?<![\d.,/])(\d{2})[./](\d{2}))(?!\d|[.,]\d|\s*(?:g|kg|ml|l|kcal)\b)/i;
+const WRITTEN_DATE_MAX_DAYS = 30;
+
+export function writtenDaysAgo(text: string, today: string): number | null {
+  const [, day, month, bareDay, bareMonth] = WRITTEN_DATE.exec(text) ?? [];
+  const monthDay = [month ?? bareMonth, day ?? bareDay].map((part) => part?.padStart(2, '0'));
+  const year = Number(today.slice(0, 4));
+  const thisYear = [year, ...monthDay].join('-');
+  const date = thisYear > today ? [year - 1, ...monthDay].join('-') : thisYear;
+  const days = Math.round((Date.parse(today) - Date.parse(date)) / 86_400_000);
+  return days <= WRITTEN_DATE_MAX_DAYS ? days : null;
+}
+
+export function mentionsOlderDay(text: string, today: string): boolean {
+  const written = writtenDaysAgo(text, today);
+  if (written !== null) return written > 1;
   return /\b(anteontem|(semana|mes) passad[oa]|(outro|outros) dias?|dias atras)\b/.test(
     withoutComparisons(text),
   );
 }
 
-export function mentionsYesterday(text: string | null | undefined): boolean {
+export function mentionsYesterday(text: string | null | undefined, today: string): boolean {
   if (!text) return false;
+  const written = writtenDaysAgo(text, today);
+  if (written !== null) return written === 1;
   const t = withoutComparisons(text);
   return /\bontem\b/.test(t) && !/\banteontem\b/.test(t);
 }

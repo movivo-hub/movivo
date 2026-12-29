@@ -99,7 +99,11 @@ export const SCHEDULE_PROPOSAL_STALE_MESSAGE =
 export const SESSIONS_ON_SAME_DAY_MESSAGE =
   'Há mais de um treino nesse dia, então nenhum mudou de lugar.';
 
-export const NO_SESSION_THAT_DAY_MESSAGE = 'Não há treino marcado nesse dia nesta semana.';
+export const NO_SESSION_THAT_DAY_MESSAGE = 'Não há treino marcado nesse dia.';
+
+export function dayTakenMessage(title: string, day: string): string {
+  return `O dia pedido (${day}) já tem ${title}, então nenhum treino mudou de lugar.`;
+}
 
 export const PHOTO_CHECK_DISCARDED_MESSAGE =
   'Tudo bem, deixei isso de fora. Se faltou alguma coisa, é só me contar o que você comeu.';

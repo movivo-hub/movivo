@@ -85,6 +85,18 @@ describe('trainingFollowUpValidators', () => {
     expect(violations.map((v) => v.path)).toContain('progressionTry');
   });
 
+  it('viagem não refaz o protocolo: a semana diferente vai no próximo passo', async () => {
+    const violations = await run(input(), {
+      ...adjust,
+      adjustment: {
+        kind: 'ADJUST_PROTOCOL',
+        instruction: 'Reduzir glúteo para uma vez por semana durante a viagem da próxima semana.',
+        reason: 'Semana de viagem com pouco tempo.',
+      },
+    });
+    expect(violations.map((v) => v.message).join(' ')).toMatch(/viagem.*acaba/);
+  });
+
   it('sem dados não se altera o protocolo', async () => {
     const violations = await run(input(), { ...adjust, status: 'NEEDS_DATA' });
     expect(violations.map((v) => v.path)).toContain('adjustment');

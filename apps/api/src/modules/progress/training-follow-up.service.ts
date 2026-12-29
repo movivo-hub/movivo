@@ -22,6 +22,7 @@ import { StudentStateReader } from '../student-state/student-state.reader';
 import { AgentMessenger } from './agent-messenger';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
+import { isQuietWeek } from './quiet-week';
 import { collectWeeks } from './review-data';
 import {
   trainingFollowUpTask,
@@ -175,8 +176,8 @@ export class TrainingFollowUpService {
       .where(and(eq(trainingPlans.userId, userId), eq(trainingPlans.status, 'ACTIVE')));
     if (!plan) return 'NO_PLAN';
 
-    const lastClosedWeek = reviewWeekStart(today);
-    const weeks = await collectWeeks(tx, userId, lastClosedWeek, WEEKS);
+    if (await isQuietWeek(tx, userId, today)) return 'NO_ACTIVITY';
+    const weeks = await collectWeeks(tx, userId, reviewWeekStart(today), WEEKS);
     if (weeks.every((w) => w.planned === 0 && w.load === 0)) return 'NO_ACTIVITY';
 
     const phases = plan.structure.phases;

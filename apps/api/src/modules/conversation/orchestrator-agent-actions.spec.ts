@@ -265,6 +265,27 @@ describe('ações do agente pelos serviços da conversa', () => {
     expect(empty.decideAndRun).not.toHaveBeenCalled();
   });
 
+  it('adianta para hoje um treino da semana que vem, se o dia está livre', async () => {
+    const next = session('n', 'Posterior', '2026-12-28');
+    const chat = build({ planned: [next], act: moving('2026-12-28', '2026-12-27') });
+    await chat.say('quero adiantar o treino de segunda para domingo');
+    expect(chat.acted()).toMatchObject({
+      status: 'EXECUTED',
+      reply: msg.sessionMovedMessage({ title: 'Posterior', day: 'domingo' }, null),
+    });
+    expect(chat.decideAndRun.mock.calls.at(0)?.at(2)).toMatchObject({
+      action: { weekStart: '2026-12-28', assignments: [{ date: '2026-12-27' }] },
+    });
+
+    const busy = build({ planned: [LEGS, next], act: moving('2026-12-28', LEGS.date) });
+    await busy.say('quero adiantar o treino de segunda para amanhã');
+    expect(busy.acted()).toMatchObject({
+      status: 'ANSWERED',
+      reply: msg.dayTakenMessage('Inferiores', 'amanhã'),
+    });
+    expect(busy.decideAndRun).not.toHaveBeenCalled();
+  });
+
   it('treino que tinha ficado de fora volta para a semana', async () => {
     const chat = build({
       skipped: [session('c', 'Corrida', '2026-12-21')],

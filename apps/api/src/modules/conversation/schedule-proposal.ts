@@ -1,5 +1,6 @@
 import { DECLARED_GOAL_LABELS, SESSION_MODALITY_LABELS } from '@movivo/shared';
 
+import { venuePlace } from '../student-state/training-venue';
 import { yesOrNo } from './conversation-guards';
 import { weekdayList } from './messages';
 import { slotLabel } from './routine-change';
@@ -22,6 +23,10 @@ type Routine = NonNullable<ScheduleRequestOutput['routine']>;
 
 function routineChanges(routine: Routine): string {
   const removed = routine.removeModalities.map((modality) => SESSION_MODALITY_LABELS[modality]);
+  const moved = routine.venues.map(
+    ({ modality, venue }) =>
+      `${SESSION_MODALITY_LABELS[modality].toLowerCase()} ${venuePlace(venue)}`,
+  );
   return [
     routine.goal
       ? `o objetivo principal passa a ser *${DECLARED_GOAL_LABELS[routine.goal]}*`
@@ -34,6 +39,7 @@ function routineChanges(routine: Routine): string {
       ? `entra ${SESSION_MODALITY_LABELS[routine.addModality.modality].toLowerCase()}`
       : null,
     removed.length > 0 ? `sai ${removed.join(' e ').toLowerCase()}` : null,
+    moved.length > 0 ? moved.join(' e ') : null,
     routine.training ? routine.training.replace(/[\s.]+$/, '') : null,
   ]
     .filter(Boolean)

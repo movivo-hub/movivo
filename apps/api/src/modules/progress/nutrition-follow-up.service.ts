@@ -33,6 +33,7 @@ import { AgentMessenger } from './agent-messenger';
 import { loadMetricsView } from './load-metrics';
 import { collectLoadMetrics } from './load-metrics-data';
 import { summarizeNutritionWeek } from './nutrition-week';
+import { isQuietWeek } from './quiet-week';
 import {
   nutritionFollowUpTask,
   nutritionTalkTask,
@@ -48,7 +49,8 @@ const ENERGY_FLOOR_KCAL = 1_200;
 export type NutritionFollowUpResult =
   | {
       status: 'SKIPPED';
-      reason: 'NO_PLAN' | 'ALREADY_HANDLED' | 'NO_VALID_READING' | 'NO_VALID_MESSAGE';
+      reason:
+        'NO_PLAN' | 'NO_ACTIVITY' | 'ALREADY_HANDLED' | 'NO_VALID_READING' | 'NO_VALID_MESSAGE';
     }
   | { status: 'SENT'; readingStatus: NutritionFollowUp['status']; adjusted: boolean };
 
@@ -137,7 +139,7 @@ export class NutritionFollowUpService {
     const base = await this.db.runAsUser(userId, 'USER', (tx) =>
       this.buildInput(tx, userId, today, direction),
     );
-    if (!base) return { status: 'SKIPPED', reason: 'NO_PLAN' };
+    if (typeof base === 'string') return { status: 'SKIPPED', reason: base };
     const input: NutritionFollowUpInput = {
       ...base,
       openCommitments: await this.commitments.openForReview(userId, ['NUTRITION'], today),
@@ -239,12 +241,13 @@ export class NutritionFollowUpService {
     userId: string,
     today: string,
     direction: NutritionFollowUpInput['goalDirection'],
-  ): Promise<Omit<NutritionFollowUpInput, 'openCommitments'> | null> {
+  ): Promise<Omit<NutritionFollowUpInput, 'openCommitments'> | 'NO_PLAN' | 'NO_ACTIVITY'> {
     const [plan] = await tx
       .select({ structure: nutritionPlans.structure })
       .from(nutritionPlans)
       .where(and(eq(nutritionPlans.userId, userId), eq(nutritionPlans.status, 'ACTIVE')));
-    if (!plan) return null;
+    if (!plan) return 'NO_PLAN';
+    if (await isQuietWeek(tx, userId, today)) return 'NO_ACTIVITY';
     const from = addDays(today, -6);
     const logs = await tx
       .select({ date: foodLogs.loggedOn, meal: foodLogs.meal, totals: foodLogs.totals })

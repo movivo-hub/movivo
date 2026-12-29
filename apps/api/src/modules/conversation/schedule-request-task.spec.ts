@@ -25,8 +25,8 @@ const output = (over: Partial<ScheduleRequestOutput> = {}): ScheduleRequestOutpu
   ...over,
 });
 
-const violations = async (o: ScheduleRequestOutput) =>
-  (await Promise.all(scheduleRequestValidators.map((v) => v(input, o, ctx)))).flat();
+const violations = async (o: ScheduleRequestOutput, request: ScheduleRequestInput = input) =>
+  (await Promise.all(scheduleRequestValidators.map((v) => v(request, o, ctx)))).flat();
 
 describe('scheduleRequestValidators', () => {
   const moving = scheduleRequestCases.find((c) => c.id === 'descanso-amanha-em-vez-de-sexta')
@@ -105,6 +105,7 @@ describe('scheduleRequestValidators', () => {
           slot: null,
           addModality: { modality: 'STRENGTH', level: 'INTERMEDIATE' },
           removeModalities: [],
+          venues: [],
           goal: null,
           training: null,
           instruction: 'Incluir mais musculação na semana.',
@@ -127,6 +128,7 @@ describe('scheduleRequestValidators', () => {
           slot: null,
           addModality: null,
           removeModalities: [],
+          venues: [],
           goal: null,
           training,
           instruction: 'Periodizar em blocos de 3 semanas.',
@@ -150,6 +152,7 @@ describe('scheduleRequestValidators', () => {
             slot: null,
             addModality: null,
             removeModalities: [],
+            venues: [],
             goal,
             training: null,
             instruction: 'Refazer para o objetivo novo.',
@@ -177,6 +180,43 @@ describe('scheduleRequestValidators', () => {
     ).toContain('routine.addModality');
   });
 
+  it('lugar novo já é uma mudança; só vale onde a modalidade cabe e se ele ainda não treina ali', async () => {
+    const strength = {
+      ...input,
+      modalities: [{ modality: 'STRENGTH', level: 'INTERMEDIATE', venue: 'FULL_GYM' as const }],
+    };
+    const paths = async (venues: Routine['venues'], over: Partial<Routine> = {}) => {
+      const decided = output({
+        decision: 'CHANGE_ROUTINE',
+        add: null,
+        routine: {
+          weekdays: [],
+          sessionMinutes: null,
+          daysPerWeek: null,
+          slot: null,
+          addModality: null,
+          removeModalities: [],
+          goal: null,
+          training: null,
+          instruction: 'Treinar em casa com dois halteres de 10 kg.',
+          ...over,
+          venues,
+        },
+        reply: 'Fechado: seu treino está sendo refeito para fazer em casa.',
+      });
+      return (await violations(decided, strength)).map((v) => v.path);
+    };
+    expect(await paths([{ modality: 'STRENGTH', venue: 'HOME' }])).toEqual([]);
+    expect(await paths([{ modality: 'STRENGTH', venue: 'FULL_GYM' }])).toEqual(['routine.venues']);
+    expect(await paths([{ modality: 'STRENGTH', venue: 'TRACK' }])).toEqual(['routine.venues']);
+    expect(await paths([{ modality: 'RUNNING', venue: 'TRACK' }])).toEqual(['routine.venues']);
+    expect(
+      await paths([{ modality: 'RUNNING', venue: 'TRACK' }], {
+        addModality: { modality: 'RUNNING', level: 'BEGINNER' },
+      }),
+    ).toEqual([]);
+  });
+
   it('troca de modalidade: sai a que existe, entra a nova; nunca fica sem nenhuma', async () => {
     const current = input.modalities.map((m) => m.modality);
     const routine = (patch: object) => ({
@@ -186,6 +226,7 @@ describe('scheduleRequestValidators', () => {
       slot: null,
       addModality: null,
       removeModalities: [],
+      venues: [],
       goal: null,
       training: null,
       instruction: 'Trocar a modalidade do plano.',

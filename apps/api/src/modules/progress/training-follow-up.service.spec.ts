@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
+import { foodLogs, trainingPlans } from '../../core/database/schema';
 import { TrainingFollowUpService } from './training-follow-up.service';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const SUNDAY_10_PM_IN_BRASILIA = new Date('2026-12-21T01:00:00Z');
 
-function build(options: { marked?: boolean } = {}) {
+function build(options: { marked?: boolean; rows?: Parameters<typeof fakeTransaction>[0] } = {}) {
   const redis = {
     set: vi.fn(async () => (options.marked ? null : 'OK')),
     del: vi.fn(async () => 1),
   };
-  const tx = { select: () => ({ from: () => ({ where: async () => [] }) }) };
+  const { tx } = fakeTransaction(options.rows);
   const db = {
     runAsUser: vi.fn(async (_user: string, _role: string, work: (t: typeof tx) => unknown) =>
       work(tx),
@@ -56,6 +58,23 @@ describe('TrainingFollowUpService', () => {
     );
     expect(db.runAsUser).toHaveBeenCalledOnce();
     expect(redis.del).toHaveBeenCalledWith('training-follow-up:week:2026-12-14');
+  });
+
+  it.each([
+    ['sem nenhum registro', []],
+    ['com refeição registrada mas sem treino planejado', [{ on: '2026-12-16' }]],
+  ])('semana %s não gera mensagem do treinador', async (_case, logs) => {
+    const { service } = build({
+      rows: [
+        [trainingPlans, [{ startsOn: '2026-12-14', structure: { phases: [] } }]],
+        [foodLogs, logs],
+      ],
+    });
+
+    await expect(service.handle(USER, SUNDAY_10_PM_IN_BRASILIA)).resolves.toEqual({
+      status: 'SKIPPED',
+      reason: 'NO_ACTIVITY',
+    });
   });
 
   it('semana já tratada não roda de novo', async () => {

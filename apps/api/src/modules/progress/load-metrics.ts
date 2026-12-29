@@ -63,6 +63,7 @@ export interface ReadinessSummary {
 export const MIN_ACWR_HISTORY_DAYS = 21;
 const ACUTE_DAYS = 7;
 const CHRONIC_DAYS = 28;
+const PLANNED_LOAD_TOLERANCE = 1.1;
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 const mean = (values: number[]) => (values.length === 0 ? 0 : sum(values) / values.length);
@@ -177,7 +178,8 @@ export function computeLoadMetrics(input: {
       detail: `a carga recente está abaixo do habitual (${acwr}× a média das últimas semanas)`,
     });
   }
-  if (previousWeeklyLoad > 0 && weeklyLoad > previousWeeklyLoad * 1.3) {
+  const backToPlan = plannedLoad7d > 0 && weeklyLoad <= plannedLoad7d * PLANNED_LOAD_TOLERANCE;
+  if (previousWeeklyLoad > 0 && weeklyLoad > previousWeeklyLoad * 1.3 && !backToPlan) {
     risks.push({
       kind: 'LOAD_SPIKE',
       detail: `a carga semanal subiu ${Math.round((weeklyLoad / previousWeeklyLoad - 1) * 100)}% sobre a semana anterior`,

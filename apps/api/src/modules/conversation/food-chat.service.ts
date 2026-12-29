@@ -149,7 +149,8 @@ export class FoodChatService {
     }
     const mentioned = mealSlotsInText(text);
     const stated = mentioned.length === 1 ? mentioned[0] : undefined;
-    const yesterday = mentionsYesterday(text);
+    const { today } = await this.foods.day(userId, undefined, now);
+    const yesterday = mentionsYesterday(text, today);
     const { drafts, needsClarification } = await this.foods.draftsFromText(userId, { text }, now, {
       ...(stated ? { fallbackMeal: stated } : {}),
       ...(queried ? { queried } : {}),
@@ -160,7 +161,6 @@ export class FoodChatService {
     if (!only) {
       return { status: 'ASKED', messages: [needsClarification ?? msg.FOOD_CLARIFICATION_FALLBACK] };
     }
-    const { today } = await this.foods.day(userId, undefined, now);
     const date = yesterday ? addDays(today, -1) : today;
     const isMore = asksForMore(text);
     const told =

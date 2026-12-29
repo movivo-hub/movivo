@@ -66,6 +66,26 @@ describe('computeLoadMetrics', () => {
     expect(m.risks.map((r) => r.kind)).toEqual(expect.arrayContaining(['ACWR_HIGH', 'LOAD_SPIKE']));
   });
 
+  it('semana cheia depois de uma fraca não é pico quando a carga é a do plano', () => {
+    const executions = days([
+      [0, 300],
+      [2, 300],
+      [4, 300],
+      [9, 300],
+    ]);
+    const planned = [0, 2, 4].map((ago) => ({ date: addDays(ASOF, -ago), load: 300 }));
+    const kinds = (plan: typeof planned) =>
+      computeLoadMetrics({
+        ...base,
+        firstTrainingDay: addDays(ASOF, -10),
+        executions,
+        planned: plan,
+      }).risks.map((r) => r.kind);
+    expect(kinds(planned)).not.toContain('LOAD_SPIKE');
+    expect(kinds(planned.slice(0, 2))).toContain('LOAD_SPIKE');
+    expect(kinds([])).toContain('LOAD_SPIKE');
+  });
+
   it('sem 3 semanas de histórico a razão aguda:crônica não é calculada', () => {
     const m = computeLoadMetrics({
       ...base,

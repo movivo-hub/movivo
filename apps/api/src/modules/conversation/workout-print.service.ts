@@ -30,7 +30,7 @@ const isDate = (text: string | null): text is string =>
 
 function dayOf(printed: string | null, caption: string | null, today: string): string {
   if (isDate(printed) && printed <= today) return printed;
-  return mentionsYesterday(caption) ? shiftDate(today, -1) : today;
+  return mentionsYesterday(caption, today) ? shiftDate(today, -1) : today;
 }
 
 @Injectable()

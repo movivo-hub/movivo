@@ -31,6 +31,7 @@ import { sessionLoad } from '../planning/calc/load';
 import { nextDeliveredVersion, nextPlanVersion } from '../planning/plan-versions';
 import { menuDayKcal, rescaleOption } from '../planning/calc/menu';
 import { changePrimaryGoal } from '../student-state/declared-goal';
+import { withVenues, type VenueChange } from '../student-state/training-venue';
 import { replacedBy } from '../student-state/replaced-constraint';
 import { ScheduleService } from '../training/schedule.service';
 import { shortenedTo } from '../training/session-adjustment';
@@ -112,6 +113,7 @@ export class DomainCommands {
       addModality: ModalityExperience | null;
       removeModalities?: readonly CoachedModality[];
       goal?: DeclaredGoalKind | null;
+      venues?: readonly VenueChange[];
       instruction: string;
     },
     today: string,
@@ -132,6 +134,7 @@ export class DomainCommands {
       }
     }
     if (change.addModality) await this.addModality(tx, userId, change.addModality);
+    if (change.venues?.length) await this.changeVenues(tx, userId, change.venues);
     const goalChanged = change.goal ? await this.changeGoal(tx, userId, change.goal, today) : false;
     await this.events.record(tx, {
       userId,
@@ -161,6 +164,22 @@ export class DomainCommands {
       await this.addModality(tx, userId, { modality, level: 'BEGINNER', wantsToStart: true });
     }
     return changed;
+  }
+
+  private async changeVenues(
+    tx: TenantTransaction,
+    userId: string,
+    changes: readonly VenueChange[],
+  ): Promise<void> {
+    const [row] = await tx
+      .select({ profile: studentProfiles.profile, version: studentProfiles.version })
+      .from(studentProfiles)
+      .where(eq(studentProfiles.userId, userId));
+    if (!row) return;
+    await tx
+      .update(studentProfiles)
+      .set({ profile: withVenues(row.profile, changes), version: row.version + 1 })
+      .where(eq(studentProfiles.userId, userId));
   }
 
   private async addModality(

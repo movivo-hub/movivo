@@ -80,6 +80,7 @@ import {
   contraindicationsOf,
   dislikedExerciseIds,
   exercisePreference,
+  venueOf,
 } from '../planning/inputs';
 import { fold, healthRecords } from '../planning/tasks/common';
 import { parseStateView } from '../planning/state-view';
@@ -1549,7 +1550,13 @@ export class ConversationOrchestrator {
   ): Promise<HandleResult> {
     const intent = 'SESSION_MOVE';
     const week = await this.weekSessions(userId, today);
-    const planned = week.filter((session) => session.date === from);
+    const broughtForward = mondayOf(from) !== mondayOf(today);
+    const taken = broughtForward ? week.find((session) => session.date === to) : undefined;
+    if (taken) {
+      return { status: 'ANSWERED', reply: msg.dayTakenMessage(taken.title, dayLabel(to, today)) };
+    }
+    const source = broughtForward ? await this.weekSessions(userId, from) : week;
+    const planned = source.filter((session) => session.date === from);
     const [session] = planned;
     if (session && planned.length === 1) {
       return this.applyMove(userId, session, to, week, today, intent, null, saysCannotTrain(text));
@@ -1590,7 +1597,7 @@ export class ConversationOrchestrator {
     }
     const action = {
       type: 'RESCHEDULE_WEEK' as const,
-      weekStart: mondayOf(today),
+      weekStart: mondayOf(session.date),
       assignments: [
         { planSessionKey: session.planSessionKey, date: target, slot: session.slot },
         ...(occupant && occupantDay
@@ -1800,7 +1807,11 @@ export class ConversationOrchestrator {
             maxSessionsPerWeek: view.availability.maxSessionsPerWeek,
           }
         : null,
-      modalities: view.training.modalities.map((m) => ({ modality: m.modality, level: m.level })),
+      modalities: view.training.modalities.map(({ modality, level }) => ({
+        modality,
+        level,
+        venue: venueOf(view, modality),
+      })),
       currentGoal: view.goal?.declared.primary ?? null,
     };
     return { week, sessions, extra, input };
@@ -1978,6 +1989,7 @@ export class ConversationOrchestrator {
               addModality,
               removeModalities: routine.removeModalities ?? [],
               goal: routine.goal ?? null,
+              venues: routine.venues ?? [],
               instruction: planInstruction(routine),
             },
             today,

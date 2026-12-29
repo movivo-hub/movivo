@@ -184,8 +184,8 @@ const meal = (ports: AgentToolPorts) =>
     effect: 'WRITE',
     asks: true,
     repeatWindowSeconds: REPEAT_WINDOW_SECONDS,
-    perform: async (_context, { trecho: said }) =>
-      mentionsOlderDay(said)
+    perform: async ({ today }, { trecho: said }) =>
+      mentionsOlderDay(said, today)
         ? refused('FORA_DO_PRAZO', 'o diário aceita hoje e ontem')
         : toolResultOf(await ports.flow({ intent: 'FOOD_LOG' }, said)),
   });
@@ -331,14 +331,17 @@ const move = (ports: AgentToolPorts) =>
   defineAgentTool({
     name: 'mover_sessao',
     description:
-      'Passa um treino desta semana para outro dia desta semana. "de" é a data em que o treino está marcado hoje e "para" é a data nova, as duas em AAAA-MM-DD, pela agenda da ficha. Se o dia novo já tem treino, o outro também muda de dia, e o resultado diz para qual.',
+      'Passa um treino para outro dia desta semana, inclusive para adiantar um que está marcado para a semana que vem ("quero adiantar o treino de amanhã"). "de" é a data em que o treino está marcado hoje e "para" é a data nova, as duas em AAAA-MM-DD, pela agenda da ficha. Se o dia novo já tem treino, o outro também muda de dia, e o resultado diz para qual.',
     input: z.object({ trecho, de: z.iso.date(), para: z.iso.date() }).strict(),
     effect: 'WRITE',
     perform: async ({ today }, { de, para }) => {
       const monday = mondayOf(today);
       const sunday = addDays(monday, 6);
-      if (de < monday || de > sunday || para < today || para > sunday) {
-        return refused('FORA_DO_PRAZO', 'só treinos desta semana, de hoje até domingo');
+      if (de < monday || de > addDays(sunday, 7) || para < today || para > sunday) {
+        return refused(
+          'FORA_DO_PRAZO',
+          'só treinos desta semana e da próxima, para um dia de hoje até domingo',
+        );
       }
       if (de === para) return refused('INVALIDO', 'os dois dias são o mesmo');
       const moved = await ports.moveSession(de, para);
@@ -410,7 +413,7 @@ const flow = (ports: AgentToolPorts) =>
 - RECEITA: quer a receita de um prato ou com o que tem em casa; "prato", "refeicao" e "disponivel" quando ele disser.
 - PROVA: quer se preparar para uma prova, mudar ou desistir dela, ou contou o resultado.
 - ABASTECIMENTO_DE_PROVA: contou como foi o teste de gel, cafeína ou hidratação no treino.
-- LINK: pediu o link do treino, do plano, do dia, do check-in ou da reavaliação, mesmo em dia sem treino. "Me manda o treino de pernas" pede o conteúdo daquele treino, não o link: conte você.
+- LINK: pediu o link do treino, do plano, do dia, do check-in ou da reavaliação, mesmo em dia sem treino. O link abre o treino de hoje: se ele quer adiantar o de outro dia, chame "mover_sessao" antes. "Me manda o treino de pernas" pede o conteúdo daquele treino, não o link: conte você.
 - REVISAO_HUMANA: pediu para falar com uma pessoa da equipe.`,
     input: z
       .object({
@@ -516,7 +519,7 @@ export function agentTools(ports: AgentToolPorts): AgentTool[] {
       ports,
       'mudar_rotina',
       'ROUTINE_CHANGE',
-      'Muda de vez o objetivo dele, a rotina ou o treino em si: dias fixos, quantos dias, tempo por treino, período do dia, modalidade, divisão, grupo em foco, periodização ou volume. A hora em que ele vai fazer um treino ("amanhã vou à tarde, lá pelas 14h") não é rotina: só converse.',
+      'Muda de vez o objetivo dele, a rotina ou o treino em si: dias fixos, quantos dias, tempo por treino, período do dia, lugar onde treina, modalidade, divisão, grupo em foco, periodização ou volume. A hora em que ele vai fazer um treino ("amanhã vou à tarde, lá pelas 14h") não é rotina: só converse.',
     ),
     teamCase(ports),
     flow(ports),

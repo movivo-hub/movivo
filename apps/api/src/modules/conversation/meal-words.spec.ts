@@ -9,7 +9,10 @@ import {
   mealSlotsInText,
   mentionsYesterday,
   mentionsOlderDay,
+  writtenDaysAgo,
 } from './meal-words';
+
+const TODAY = '2026-12-29';
 
 describe('refeição escrita pelo aluno', () => {
   it.each([
@@ -34,11 +37,11 @@ describe('refeição escrita pelo aluno', () => {
   });
 
   it('ontem (e não anteontem)', () => {
-    expect(mentionsYesterday('Ontem foi aniversário do meu amigo, comi 4 fatias de pizza')).toBe(
-      true,
-    );
-    expect(mentionsYesterday('anteontem comi pizza')).toBe(false);
-    expect(mentionsYesterday('comi pizza agora')).toBe(false);
+    expect(
+      mentionsYesterday('Ontem foi aniversário do meu amigo, comi 4 fatias de pizza', TODAY),
+    ).toBe(true);
+    expect(mentionsYesterday('anteontem comi pizza', TODAY)).toBe(false);
+    expect(mentionsYesterday('comi pizza agora', TODAY)).toBe(false);
   });
 });
 
@@ -76,10 +79,10 @@ describe('comparar com outra refeição não diz a refeição (achado de 2026-12
   });
 
   it('"igual ao de ontem" é de hoje; "ontem comi igual ao almoço" é de ontem', () => {
-    expect(mentionsYesterday('café da manhã igual ao de ontem')).toBe(false);
-    expect(mentionsYesterday('almocei o que sobrou de ontem')).toBe(false);
-    expect(mentionsYesterday('ontem no jantar comi igual ao almoço')).toBe(true);
-    expect(mentionsOlderDay('o mesmo de anteontem')).toBe(false);
+    expect(mentionsYesterday('café da manhã igual ao de ontem', TODAY)).toBe(false);
+    expect(mentionsYesterday('almocei o que sobrou de ontem', TODAY)).toBe(false);
+    expect(mentionsYesterday('ontem no jantar comi igual ao almoço', TODAY)).toBe(true);
+    expect(mentionsOlderDay('o mesmo de anteontem', TODAY)).toBe(false);
   });
 });
 
@@ -199,8 +202,30 @@ describe('"comi isso" sem dizer o quê', () => {
 
 describe('dia que o diário não aceita mais', () => {
   it('reconhece anteontem e semana passada, não ontem', () => {
-    expect(mentionsOlderDay('anteontem comi pizza')).toBe(true);
-    expect(mentionsOlderDay('na semana passada comi pizza')).toBe(true);
-    expect(mentionsOlderDay('ontem comi pizza')).toBe(false);
+    expect(mentionsOlderDay('anteontem comi pizza', TODAY)).toBe(true);
+    expect(mentionsOlderDay('na semana passada comi pizza', TODAY)).toBe(true);
+    expect(mentionsOlderDay('ontem comi pizza', TODAY)).toBe(false);
+  });
+});
+
+describe('data escrita no lugar de "ontem"', () => {
+  it.each([
+    ['Refeição de 28.12\nAlmoço: arroz e frango', '2026-12-29', 1],
+    ['Refeições hoje 29/12', '2026-12-29', 0],
+    ['jantar do dia 2/1: pizza', '2027-01-03', 1],
+    ['almoço 31/12: churrasco', '2027-01-02', 2],
+    ['1/2 xícara de arroz e 12.10 g de azeite', '2026-12-29', null],
+    ['comi 180.12 g de arroz', '2026-12-29', null],
+    ['prova em 15/03', '2026-12-29', null],
+    ['arroz e feijão', '2026-12-29', null],
+  ])('%s, em %s: %s', (text, today, days) => {
+    expect(writtenDaysAgo(text, today)).toBe(days);
+  });
+
+  it('a data escrita decide o dia do registro, mesmo sem a palavra ontem', () => {
+    expect(mentionsYesterday('Refeição de 28.12: pão', TODAY)).toBe(true);
+    expect(mentionsYesterday('ontem 27.12 comi pão', TODAY)).toBe(false);
+    expect(mentionsOlderDay('dia 27/12 comi pão', TODAY)).toBe(true);
+    expect(mentionsOlderDay('ontem 28/12 comi pão', TODAY)).toBe(false);
   });
 });
