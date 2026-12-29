@@ -426,7 +426,12 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
         RUNNING,
         running({
           source: 'FIT_FILE',
-          metrics: { distanceMeters: 5_000, movingSeconds: 1_690, avgHeartRate: 152 },
+          metrics: {
+            distanceMeters: 5_000,
+            movingSeconds: 1_690,
+            avgPaceSecondsPerKm: 338,
+            avgHeartRate: 152,
+          },
         }),
       ),
     );
@@ -436,6 +441,7 @@ describe('TrainingDayView · etapa 4 (questionário pós-treino)', () => {
     expect(await screen.findByLabelText('Tempo total')).toHaveValue('00:28:10');
     expect(screen.getByLabelText('Distância (km)')).toHaveValue('5');
     expect(screen.getByLabelText('FC média (bpm)')).toHaveValue('152');
+    expect(screen.getByLabelText('Ritmo médio (min/km)')).toHaveValue('5:38');
   });
 
   it.each([

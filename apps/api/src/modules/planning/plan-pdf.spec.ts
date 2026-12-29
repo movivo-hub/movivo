@@ -171,6 +171,12 @@ describe('plan-pdf', () => {
     if (!strength || !running) throw new Error('fixture');
     strength.weekdays = ['MON', 'THU'];
     running.weekdays = ['THU'];
+    week.training?.structure.phases.push({
+      name: 'Construção',
+      focus: 'Mais volume.',
+      weeks: 2,
+      endsWithDeload: false,
+    });
     const buffer = await trainingPlanPdf(week, {
       fullName: 'Ana Souza Lima',
       ageYears: 34,
@@ -191,9 +197,11 @@ describe('plan-pdf', () => {
       'Fases do treino',
       'Semanas 1 a 4',
       'Técnica e volume baixo.',
+      'Semanas 5 a 6',
     ]) {
       expect(text).toContain(expected);
     }
+    expect(text.match(/é mais leve/g)).toHaveLength(1);
     const compact = text.replace(/\s+/g, '');
     expect(compact).toContain('SEGUNDA');
     expect(compact).toContain('QUINTA');
@@ -601,5 +609,31 @@ describe('protocol-pdf com cardápio', () => {
     });
     expect(withFree.subarray(0, 5).toString()).toBe('%PDF-');
     expect(withFree.length).toBeGreaterThan(pdf.length);
+    const { extractText, getDocumentProxy } = await import('unpdf');
+    const unguided = await nutritionPlanPdf({
+      ...withMenu,
+      nutrition: {
+        ...withMenu.nutrition,
+        structure: {
+          ...structure,
+          freeMeals: {
+            perWeek: 1,
+            options: [
+              {
+                title: 'Pizza',
+                description: '3 fatias',
+                energyKcal: 850,
+                fitTip: 'Jantar simples depois.',
+              },
+            ],
+            guidance: ' ',
+          },
+        },
+      },
+    });
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(unguided)), {
+      mergePages: true,
+    });
+    expect(text).toContain('Tudo bem escolher outra refeição livre.');
   });
 });

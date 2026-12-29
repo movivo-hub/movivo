@@ -159,6 +159,55 @@ describe('RecordUpdateService · alimentação contada na reavaliação', () => 
   });
 });
 
+describe('RecordUpdateService · restrição alimentar', () => {
+  const apply = (verdict: string, description: string | null) => {
+    const recordConstraint = vi.fn();
+    const executor = {
+      decideAndRun: vi.fn(
+        async (_u: string, _t: string, _p: unknown, run: (tx: unknown) => unknown) => {
+          await run('tx');
+          return { verdict };
+        },
+      ),
+    };
+    const { service } = serviceWith([], []);
+    const internals = service as unknown as Record<string, unknown>;
+    internals.executor = executor;
+    internals.commands = { recordConstraint };
+    const real = Object.getPrototypeOf(service) as {
+      apply(user: string, operation: RecordOperation, snapshot: unknown): Promise<string | null>;
+    };
+    const line = real.apply.call(
+      service,
+      USER,
+      { type: 'DIETARY_RESTRICTION', restriction: 'VEGAN', description },
+      { input: { today: '2026-11-11' } },
+    );
+    return { line, recordConstraint };
+  };
+
+  it('fica guardada com as palavras do aluno, ou com o nome dela', async () => {
+    const plain = apply('EXECUTE', null);
+    await expect(plain.line).resolves.toBe('Registrei a sua restrição: alimentação vegana');
+    expect(plain.recordConstraint).toHaveBeenCalledWith(
+      'tx',
+      USER,
+      {
+        type: 'RECORD_CONSTRAINT',
+        constraint: { kind: 'DIETARY_RESTRICTION', restriction: 'VEGAN' },
+      },
+      '2026-11-11',
+    );
+    await expect(apply('EXECUTE', 'vegana, sem mel').line).resolves.toBe(
+      'Registrei a sua restrição: vegana, sem mel',
+    );
+  });
+
+  it('decisão que não executa não diz que registrou', async () => {
+    await expect(apply('ESCALATE', null).line).resolves.toBeNull();
+  });
+});
+
 describe('RecordUpdateService · peso de hoje', () => {
   it.each([
     ['2026-11-11', 'P1'],

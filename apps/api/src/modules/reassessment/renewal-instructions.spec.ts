@@ -121,6 +121,11 @@ describe('renewalOf', () => {
     expect(both.nutritionInstruction).toContain(line);
   });
 
+  it('objetivo novo sem detalhe manda ler o relato', () => {
+    const vague = renewalOf(review, { ...answers, goals: { stillTheSame: false, notes: '' } });
+    expect(vague.trainingInstruction).toContain('O objetivo mudou: ver relato do aluno.');
+  });
+
   it('sem resposta, o ciclo usa só os dados e a Fila fica sabendo', () => {
     const silent = renewalOf(review, null);
     expect(silent.trainingInstruction).toContain('Base aeróbia');

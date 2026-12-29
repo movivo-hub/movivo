@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildOption,
+  candidateOf,
   dailyCost,
   groupOf,
   mealTarget,
@@ -322,6 +323,11 @@ describe('selectFoodCandidates', () => {
     row('9', 'Maçã, fuji', 'Frutas e derivados', 56),
   ];
   const names = (list: FoodCandidate[]) => list.map((f) => f.name);
+
+  it('alimento sem fibra informada entra com zero', () => {
+    const plain = row('10', 'Leite, integral', 'Leite e derivados', 61);
+    expect(candidateOf({ ...plain, per100g: { ...plain.per100g, fiberG: null } }).fiberG).toBe(0);
+  });
 
   it('tira cru, ultraprocessado e bebida; mantém o resto', () => {
     const picked = names(

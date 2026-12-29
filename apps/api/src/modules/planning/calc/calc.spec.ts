@@ -154,6 +154,14 @@ describe('energia', () => {
     expect(bounds.waterMinMl).toBe(2_800);
   });
 
+  it('sem número na metodologia, o dia fica sem mínimo de gordura e de água', () => {
+    const open = { ...rules, fatMinGPerKg: null, waterMlPerKg: null };
+    expect(dayBounds('DEFICIT', 2_400, body, open, 'HEALTH')).toMatchObject({
+      fatMinG: null,
+      waterMinMl: null,
+    });
+  });
+
   it('acima de IMC 30 só um quarto do peso a mais conta nas metas por kg', () => {
     const heavy = { ...body, weightKg: 137.2 };
     expect(referenceWeightKg(body)).toBe(80);

@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AgentTaskError } from '../../core/agents/agent-runner';
 import { fakeTransaction } from '../../core/database/fake-transaction.fixture';
-import { dailyCheckIns, foodLogs, nutritionPlans } from '../../core/database/schema';
+import {
+  dailyCheckIns,
+  foodLogs,
+  nutritionPlans,
+  scheduledSessions,
+} from '../../core/database/schema';
 import type { DayReviewInput } from './meal-routine-tasks';
 import { MealRoutineService } from './meal-routine.service';
 
@@ -151,9 +156,14 @@ describe('MealRoutineService · fechamento do dia', () => {
   });
   const NIGHT = at('2026-12-14T23:30:00');
 
-  function closing(logs: unknown[], run: (input: DayReviewInput) => unknown) {
+  function closing(
+    logs: unknown[],
+    run: (input: DayReviewInput) => unknown,
+    { restDayNote, trainsToday = false }: { restDayNote?: string; trainsToday?: boolean } = {},
+  ) {
     const { db } = fakeTransaction([
-      [nutritionPlans, [{ structure, startsOn: '2026-12-01' }]],
+      [nutritionPlans, [{ structure: { ...structure, restDayNote }, startsOn: '2026-12-01' }]],
+      [scheduledSessions, trainsToday ? [{ date: '2026-12-14' }] : []],
       [foodLogs, logs],
       [dailyCheckIns, [{ waterMl: 1_000 }]],
     ]);
@@ -239,6 +249,16 @@ describe('MealRoutineService · fechamento do dia', () => {
     );
     await unknownFood.service.daySummary(USER, NIGHT);
     expect(unknownFood.inputs[0]?.signals).toEqual([]);
+  });
+
+  it('dia de treino usa a meta do treino, e o cardápio de outro dia não entra na leitura', async () => {
+    const { service, inputs } = closing(
+      [eaten('2026-12-14', 'LUNCH', 1_000), eaten('2026-12-14', 'DINNER', 750)],
+      () => ({ note: 'Dia bem fechado.' }),
+      { trainsToday: true, restDayNote: 'Nos dias sem treino, pule o pré-treino.' },
+    );
+    expect(await service.daySummary(USER, NIGHT)).toMatchObject({ status: 'SENT' });
+    expect(inputs[0]).toMatchObject({ dayType: 'TRAINING', consumed: { energyKcal: 1_750 } });
   });
 
   it('sem a leitura da nutricionista, os números do dia seguem mesmo assim', async () => {

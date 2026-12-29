@@ -128,6 +128,18 @@ describe('treino do plano contado na conversa', () => {
     );
   });
 
+  it('com séries e sem números do relógio também avisa', async () => {
+    const { service, events } = setup([
+      [scheduledSessions, [session({ execution: execution() })]],
+      [executionSets, [{ id: 's1' }]],
+    ]);
+    await service.record(USER, report({ minutes: 40, rpe: 6 }), CLOCK);
+    expect(events.record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: expect.objectContaining({ quiet: false }) }),
+    );
+  });
+
   it('já registrado só ganha a duração e o esforço que ele contar depois', async () => {
     const done = session({ status: 'DONE', execution: execution({ status: 'COMPLETED' }) });
     const { service, written, events } = setup([[scheduledSessions, [done]]]);

@@ -1844,6 +1844,17 @@ describe('nutrition.build_plan', () => {
     expect(await run(nutritionValidators, nutritionInput(), nutritionOutput(), ctx)).toEqual([]);
   });
 
+  it('refeição sem cardápio pede as opções', async () => {
+    const plan = nutritionOutput();
+    const [breakfast, ...others] = plan.meals;
+    if (!breakfast) throw new Error('fixture');
+    const { options: _options, ...bare } = breakfast;
+    const output = { ...plan, meals: [bare, ...others] };
+    expect((await run(nutritionValidators, nutritionInput(), output, ctx)).join(' | ')).toContain(
+      'meals.0.options: traga 3 opções de cardápio',
+    );
+  });
+
   it('recusa energia, proteína e gordura fora dos limites', async () => {
     const output = nutritionOutput({
       trainingDay: day([1_500, 1_600], 100, 150, 30),

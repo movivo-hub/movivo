@@ -29,9 +29,13 @@ type PainReports = (typeof sessionExecutions.$inferSelect)['painReports'];
 
 export type CycleData = Omit<CycleReviewInput, 'answers' | 'photos'>;
 
-function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): [string, T[]][] {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
+function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): [string, [T, ...T[]]][] {
+  const groups = new Map<string, [T, ...T[]]>();
+  for (const row of rows) {
+    const group = groups.get(keyOf(row));
+    if (group) group.push(row);
+    else groups.set(keyOf(row), [row]);
+  }
   return [...groups];
 }
 
@@ -45,8 +49,8 @@ export function measurementsOf(
     const now = last === start ? undefined : last;
     return {
       kind,
-      start: start?.value ?? null,
-      startedOn: start?.measuredOn ?? null,
+      start: start.value,
+      startedOn: start.measuredOn,
       now: now?.value ?? null,
       nowOn: now?.measuredOn ?? null,
     };

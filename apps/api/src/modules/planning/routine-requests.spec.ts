@@ -54,6 +54,7 @@ describe('pedidos de mudança no treino', () => {
         request('b', { instruction: '  ' }),
         request('c', { instruction: 'Até 60 minutos.' }),
         request('d', { instruction: 'Blocos de 3 semanas.' }),
+        request('e', {}),
       ]),
     ).toEqual(['Aluno: Até 60 minutos.', 'Aluno: Blocos de 3 semanas.']);
   });

@@ -113,6 +113,16 @@ describe('PDF do relatório mensal', () => {
     );
     expect(gained.weight).toEqual({ first: 70, last: 70.5 });
     expect(isPdf(await monthlyReportPdf(gained))).toBe(true);
+    const trainedAlone = summarize(
+      '2026-11',
+      'Ana',
+      [week('2026-11-02', { ownWorkouts: 2 })],
+      [],
+      [],
+      [],
+    );
+    expect(trainedAlone.sessions.own).toBe(2);
+    expect(isPdf(await monthlyReportPdf(trainedAlone))).toBe(true);
   });
 
   it('compara a taxa de sessões só com o mês anterior do próprio aluno', () => {

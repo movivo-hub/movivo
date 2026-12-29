@@ -84,6 +84,9 @@ describe('treinos recentes para quem acompanha', () => {
     expect(ran).not.toHaveProperty('plannedKm');
     expect(ran).not.toHaveProperty('metrics');
     expect(ran).not.toHaveProperty('content');
+    expect(recentWorkout({ ...WORKOUT, metrics: { distanceMeters: 3_000 } })).toMatchObject({
+      numbers: { distanceKm: 3 },
+    });
   });
 
   it('corrida feita sem distância medida leva a distância prevista naquele dia', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { FoodChatService, unmatchedLabels } from './food-chat.service';
 import { MealTrailStore } from './meal-trail.store';
+import { FOOD_CLARIFICATION_FALLBACK } from './messages';
 import { RepeatedMealService } from './repeated-meal.service';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -277,6 +278,13 @@ describe('FoodChatService · correção de qualquer refeição', () => {
     expect(foods.remove).toHaveBeenCalledWith(USER, 'log-cafe');
     expect(foods.replaceItems).not.toHaveBeenCalled();
     expect(reply?.messages[0]).toMatch(/apaguei o registro do seu café da manhã/);
+
+    foods.day.mockResolvedValue({
+      ...DAY,
+      targets: { energyKcal: { min: 1_700, max: 1_900 }, proteinG: 100 },
+    });
+    const withPlan = await service.correct(USER, 'apaga o café', { meal: 'BREAKFAST' }, NOW);
+    expect(withPlan?.messages[0]).toContain('meta ~1.800');
   });
 
   it('sem registro para corrigir devolve nulo (quem chama trata como registro novo)', async () => {
@@ -1227,6 +1235,18 @@ describe('FoodChatService · a mesma refeição contada de novo (achado de 2026-
       expect(reply?.messages[0]).toMatch(/Qual refeição é essa\?/);
     });
 
+    it('fala da foto que espera a refeição também quando ainda não há outro registro', async () => {
+      const seen = log({ id: 'log-foto', confirmed: false, source: 'PHOTO' });
+      const { service, foods, open } = build({
+        find: findOf(seen),
+        draftsFromText: draftsOf({ mealStated: false, items: [{ ...YOGURT, grams: 160 }] }),
+        day: dayOf(),
+      });
+      open.push({ logId: 'log-foto', choices: ['DINNER'] });
+      await service.correct(USER, '160 g de iogurte', {}, NOW);
+      expect(foods.replaceItems.mock.calls[0]?.[1]).toBe('log-foto');
+    });
+
     it('sem alimento legível, pergunta o que falta', async () => {
       const { service } = build({
         latestLog: vi.fn().mockResolvedValue(log()),
@@ -1235,6 +1255,15 @@ describe('FoodChatService · a mesma refeição contada de novo (achado de 2026-
       expect(await service.correct(USER, 'errado', {}, NOW)).toEqual({
         status: 'ASKED',
         messages: ['Qual alimento mudou?'],
+      });
+
+      const silent = build({
+        latestLog: vi.fn().mockResolvedValue(log()),
+        readText: readingOf({ items: [] }),
+      });
+      expect(await silent.service.correct(USER, 'errado', {}, NOW)).toEqual({
+        status: 'ASKED',
+        messages: [FOOD_CLARIFICATION_FALLBACK],
       });
     });
   });

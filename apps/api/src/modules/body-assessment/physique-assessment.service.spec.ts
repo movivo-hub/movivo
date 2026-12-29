@@ -97,6 +97,14 @@ describe('PhysiqueAssessmentService', () => {
     for (const { stored } of [blurred, invalid]) expect(stored()).toEqual([]);
   });
 
+  it('guarda a avaliação mesmo sem o registro da chamada', async () => {
+    const { service, stored } = build(
+      vi.fn().mockResolvedValue({ output: READING, modelRunIds: [] }),
+    );
+    await expect(service.assessInitial(USER, TODAY)).resolves.toBe(true);
+    expect(stored()).toEqual([expect.objectContaining({ modelRunId: null })]);
+  });
+
   it('erro passageiro sobe na reavaliação, mas não derruba o primeiro plano', async () => {
     const down = () => build(vi.fn().mockRejectedValue(new Error('fetch failed')));
     await expect(

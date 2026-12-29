@@ -195,7 +195,7 @@ export const scheduleRequestValidators: Validator<ScheduleRequestInput, Schedule
           routine.daysPerWeek !== null ||
           routine.slot !== null ||
           routine.addModality !== null ||
-          (routine.removeModalities ?? []).length > 0 ||
+          routine.removeModalities.length > 0 ||
           Boolean(routine.goal) ||
           routine.venues.length > 0 ||
           Boolean(routine.training);
@@ -216,7 +216,7 @@ export const scheduleRequestValidators: Validator<ScheduleRequestInput, Schedule
           });
         }
         const current: string[] = input.modalities.map((m) => m.modality);
-        const removing: string[] = routine.removeModalities ?? [];
+        const removing: string[] = routine.removeModalities;
         if (removing.some((m) => !current.includes(m))) {
           violations.push({
             path: 'routine.removeModalities',

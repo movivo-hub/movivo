@@ -87,6 +87,16 @@ describe('coordination.explain_protocol', () => {
     expect(explanationMessageTask.input.safeParse(input).success).toBe(true);
   });
 
+  it('mensagem que explica sem falar de estudos também passa', async () => {
+    const plain = message.replace('os estudos indicam o exercício', 'o exercício é');
+    expect(plain).not.toBe(message);
+    expect(
+      (await messageViolations(input, { message: plain, sourceIds: ['trecho-1'] })).filter(
+        ({ path }) => path === 'message',
+      ),
+    ).toEqual([]);
+  });
+
   it('só avisa quando a mesma frase sobre estudos se repete a cada ponto', async () => {
     const found = await messageViolations(input, {
       message: `${message} As pesquisas mostram que a progressão aos poucos funciona.`,
